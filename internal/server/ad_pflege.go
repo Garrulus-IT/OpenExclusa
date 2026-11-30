@@ -1,0 +1,382 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package server
+
+import (
+	"context"
+	"encoding/csv"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/garrulus-it/openexclusa/internal/ad"
+)
+
+// Pflege eines Kontos: Angaben, Ablaufdatum, Gruppen, Austritt, Verlauf,
+// Export. Gleiche Regeln wie in ad.go: Rolle Verwalter oder Admin, OU mit
+// Freigabe „schreiben“, kein geschütztes Konto, Dienstkonto nicht
+// privilegiert; jede Änderung ins Audit-Log.
+
+// adWriteContext öffnet die Verbindung und prüft alles, was eine Änderung braucht.
+func (s *Server) adWriteContext(w http.ResponseWriter, r *http.Request, where string) (*adContext, ad.Account, bool) {
+	sess := sessionFrom(r.Context())
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
+	if err != nil {
+		adFail(w, where, err)
+		return nil, ad.Account{}, false
+	}
+	fail := func(err error) (*adContext, ad.Account, bool) {
+		c.close()
+		adFail(w, where, err)
+		return nil, ad.Account{}, false
+	}
+	if c.dir == nil {
+		return fail(errNoDirectory)
+	}
+	if !c.canWrite() {
+		return fail(&apiError{http.StatusForbidden, "Keine Berechtigung."})
+	}
+	if err := s.adServiceGuard(c); err != nil {
+		return fail(err)
+	}
+	a, err := c.account(r.PathValue("id"), true)
+	if err != nil {
+		return fail(err)
+	}
+	if a.Protected {
+		return fail(ad.ErrProtected)
+	}
+	return c, a, true
+}
+
+func berlin() *time.Location {
+	if l, err := time.LoadLocation("Europe/Berlin"); err == nil {
+		return l
+	}
+	return time.Local
+}
+
+func (s *Server) handleADUpdate(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Felder map[string]string `json:"felder"`
+		Grund  string            `json:"grund"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if len(in.Felder) == 0 || len(in.Felder) > len(ad.Editable) || len(in.Grund) > 300 {
+		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
+		return
+	}
+	c, a, ok := s.adWriteContext(w, r, "ad bearbeiten")
+	if !ok {
+		return
+	}
+	defer c.close()
+	guid, _ := ad.ParseGUID(a.GUID)
+	after, changes, err := c.dir.Update(guid, in.Felder)
+	if err != nil {
+		adFail(w, "ad bearbeiten", err)
+		return
+	}
+	if len(changes) > 0 {
+		d := map[string]any{"konto": a.DN, "anmeldename": a.Login, "id": a.GUID, "felder": changes}
+		if in.Grund != "" {
+			d["grund"] = in.Grund
+		}
+		s.adProtocol(r.Context(), sessionFrom(r.Context()).UserID, c.Tenant, "ad.konto.geaendert", d)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"konto": after})
+}
+
+// parseDay liest „JJJJ-MM-TT“; leer = nil.
+func parseDay(s string) (*time.Time, error) {
+	if s == "" {
+		return nil, nil
+	}
+	t, err := time.ParseInLocation("2006-01-02", s, berlin())
+	if err != nil || t.Year() < 2000 || t.Year() > 2200 {
+		return nil, badRequest("Datum bitte als JJJJ-MM-TT.")
+	}
+	return &t, nil
+}
+
+func (s *Server) handleADExpiry(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Datum string `json:"datum"`
+		Grund string `json:"grund"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	day, err := parseDay(in.Datum)
+	if err != nil || len(in.Grund) > 300 {
+		adFail(w, "ad ablauf", err)
+		return
+	}
+	c, a, ok := s.adWriteContext(w, r, "ad ablauf")
+	if !ok {
+		return
+	}
+	defer c.close()
+	guid, _ := ad.ParseGUID(a.GUID)
+	after, err := c.dir.SetExpiry(guid, day, berlin())
+	if err != nil {
+		adFail(w, "ad ablauf", err)
+		return
+	}
+	d := map[string]any{"konto": a.DN, "anmeldename": a.Login, "id": a.GUID, "bis": in.Datum}
+	if in.Datum == "" {
+		d["bis"] = "nie"
+	}
+	if in.Grund != "" {
+		d["grund"] = in.Grund
+	}
+	s.adProtocol(r.Context(), sessionFrom(r.Context()).UserID, c.Tenant, "ad.konto.ablauf_gesetzt", d)
+	writeJSON(w, http.StatusOK, map[string]any{"konto": after})
+}
+
+func (s *Server) handleADMembership(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Gruppe string `json:"gruppe_id"`
+		Aktion string `json:"aktion"` // hinzu oder weg
+		Grund  string `json:"grund"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	group, err := ad.ParseGUID(in.Gruppe)
+	if err != nil || (in.Aktion != "hinzu" && in.Aktion != "weg") || len(in.Grund) > 300 {
+		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
+		return
+	}
+	c, a, ok := s.adWriteContext(w, r, "ad gruppe")
+	if !ok {
+		return
+	}
+	defer c.close()
+	ge, err := c.dir.ByGUID(group, []string{"objectClass"})
+	if err != nil {
+		adFail(w, "ad gruppe", err)
+		return
+	}
+	if !c.inScope(ge.DN, false) {
+		writeError(w, http.StatusBadRequest, "Eine Gruppe liegt außerhalb der freigegebenen OUs.")
+		return
+	}
+	guid, _ := ad.ParseGUID(a.GUID)
+	after, g, err := c.dir.Membership(guid, group, in.Aktion == "hinzu")
+	if err != nil {
+		adFail(w, "ad gruppe", err)
+		return
+	}
+	action := "ad.konto.gruppe_hinzu"
+	if in.Aktion == "weg" {
+		action = "ad.konto.gruppe_weg"
+	}
+	d := map[string]any{"konto": a.DN, "anmeldename": a.Login, "id": a.GUID, "gruppe": g.DN}
+	if in.Grund != "" {
+		d["grund"] = in.Grund
+	}
+	s.adProtocol(r.Context(), sessionFrom(r.Context()).UserID, c.Tenant, action, d)
+	writeJSON(w, http.StatusOK, map[string]any{"konto": after})
+}
+
+// handleADExit: Austritt in einem Schritt. Ablaufdatum setzen (Ende des
+// letzten Arbeitstags), Beschreibung ergänzen, auf Wunsch aus den Gruppen der
+// freigegebenen OUs nehmen; liegt der Tag nicht in der Zukunft, wird das Konto
+// sofort deaktiviert. Gelöscht wird nichts.
+func (s *Server) handleADExit(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Datum            string `json:"datum"`
+		GruppenEntfernen bool   `json:"gruppen_entfernen"`
+		Grund            string `json:"grund"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Datum == "" {
+		in.Datum = time.Now().In(berlin()).Format("2006-01-02")
+	}
+	day, err := parseDay(in.Datum)
+	if err != nil || len(in.Grund) > 300 {
+		adFail(w, "ad austritt", err)
+		return
+	}
+	c, a, ok := s.adWriteContext(w, r, "ad austritt")
+	if !ok {
+		return
+	}
+	defer c.close()
+	guid, _ := ad.ParseGUID(a.GUID)
+	steps := []string{}
+	if _, err := c.dir.SetExpiry(guid, day, berlin()); err != nil {
+		adFail(w, "ad austritt", err)
+		return
+	}
+	steps = append(steps, "ablauf")
+	note := "Austritt " + day.Format("02.01.2006")
+	desc := strings.TrimSpace(a.Description)
+	if !strings.Contains(desc, note) {
+		if desc != "" {
+			desc = note + " · " + desc
+		} else {
+			desc = note
+		}
+		if len(desc) > 256 {
+			desc = desc[:256]
+		}
+		if _, _, err := c.dir.Update(guid, map[string]string{"beschreibung": desc}); err == nil {
+			steps = append(steps, "beschreibung")
+		}
+	}
+	removed := []string{}
+	var failed []string
+	if in.GruppenEntfernen {
+		for _, gdn := range a.Groups {
+			if !c.inScope(gdn, false) {
+				continue
+			}
+			e, err := c.dir.ByGUIDDN(gdn)
+			if err != nil {
+				failed = append(failed, gdn)
+				continue
+			}
+			if _, _, err := c.dir.Membership(guid, e, false); err != nil {
+				failed = append(failed, gdn)
+				continue
+			}
+			removed = append(removed, gdn)
+		}
+	}
+	now := time.Now().In(berlin())
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, berlin())
+	if !day.After(today) {
+		if _, err := c.dir.Apply(guid, ad.Disable, "", false); err != nil {
+			failed = append(failed, "deaktivieren: "+err.Error())
+		} else {
+			steps = append(steps, "deaktiviert")
+		}
+	}
+	after, err := c.dir.Account(guid)
+	if err != nil {
+		adFail(w, "ad austritt", err)
+		return
+	}
+	d := map[string]any{"konto": a.DN, "anmeldename": a.Login, "id": a.GUID, "datum": in.Datum, "schritte": steps,
+		"gruppen_entfernt": removed}
+	if len(failed) > 0 {
+		d["fehler"] = failed
+	}
+	if in.Grund != "" {
+		d["grund"] = in.Grund
+	}
+	s.adProtocol(r.Context(), sessionFrom(r.Context()).UserID, c.Tenant, "ad.konto.austritt", d)
+	writeJSON(w, http.StatusOK, map[string]any{"konto": after, "gruppen_entfernt": len(removed), "fehler": failed})
+}
+
+func (s *Server) handleADHistory(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	tenant, id := r.PathValue("mandant"), r.PathValue("id")
+	if !uuidPattern.MatchString(tenant) {
+		writeError(w, http.StatusBadRequest, "Ungültige ID.")
+		return
+	}
+	if _, err := ad.ParseGUID(id); err != nil {
+		writeError(w, http.StatusBadRequest, "Ungültige ID.")
+		return
+	}
+	type entry struct {
+		Zeit    time.Time      `json:"zeit"`
+		Aktion  string         `json:"aktion"`
+		Wer     string         `json:"wer"`
+		Details map[string]any `json:"details"`
+	}
+	out := []entry{}
+	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(r.Context(), `SELECT zeit, aktion, wer, details FROM openexclusa.ad_verlauf($1, $2)`, tenant, strings.ToLower(id))
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var e entry
+			if err := rows.Scan(&e.Zeit, &e.Aktion, &e.Wer, &e.Details); err != nil {
+				return err
+			}
+			out = append(out, e)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		writeDBError(w, "ad verlauf", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"verlauf": out})
+}
+
+// csvSafe entschärft Formeln für Tabellenprogramme.
+func csvSafe(v string) string {
+	if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) {
+		return "'" + v
+	}
+	return v
+}
+
+func (s *Server) handleADCSV(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
+	if err != nil {
+		adFail(w, "ad export", err)
+		return
+	}
+	defer c.close()
+	if c.dir == nil {
+		adFail(w, "ad export", errNoDirectory)
+		return
+	}
+	q := r.URL.Query()
+	list, err := c.dir.Search(c.scope(false), ad.Filter{Text: q.Get("q"), OnlyLocked: q.Get("gesperrt") == "1", OnlyDisabl: q.Get("deaktiviert") == "1", Limit: 500})
+	if err != nil {
+		adFail(w, "ad export", err)
+		return
+	}
+	s.adExportProtocol(r.Context(), sess.UserID, c, len(list))
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="konten.csv"`)
+	w.Write([]byte("\xef\xbb\xbf"))
+	cw := csv.NewWriter(w)
+	cw.Comma = ';'
+	f := func(t *time.Time) string {
+		if t == nil {
+			return ""
+		}
+		return t.In(berlin()).Format("02.01.2006 15:04")
+	}
+	b := func(v bool) string {
+		if v {
+			return "ja"
+		}
+		return "nein"
+	}
+	cw.Write([]string{"Name", "Anmeldename", "UPN", "E-Mail", "OU", "Abteilung", "Funktion", "Telefon", "deaktiviert", "gesperrt",
+		"Kennwort ändern", "letzte Anmeldung", "läuft ab", "angelegt"})
+	for _, a := range list {
+		cw.Write([]string{csvSafe(a.Name), csvSafe(a.Login), csvSafe(a.UPN), csvSafe(a.Mail), csvSafe(a.OU), csvSafe(a.Department),
+			csvSafe(a.Title), csvSafe(a.Phone), b(a.Disabled), b(a.Locked), b(a.MustChange), f(a.LastLogon), f(a.Expires), f(a.Created)})
+	}
+	cw.Flush()
+}
+
+func (s *Server) adExportProtocol(ctx context.Context, userID string, c *adContext, n int) {
+	if err := s.withUser(ctx, userID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `SELECT openexclusa.ad_protokoll_lesen($1, $2)`, c.Tenant, n)
+		return err
+	}); err != nil && !errors.Is(err, context.Canceled) {
+		slog.Error("audit", "aktion", "ad.konten.export", "fehler", err)
+	}
+}

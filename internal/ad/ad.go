@@ -62,6 +62,9 @@ type Account struct {
 	Department    string     `json:"abteilung,omitempty"`
 	Phone         string     `json:"telefon,omitempty"`
 	Description   string     `json:"beschreibung,omitempty"`
+	Office        string     `json:"buero,omitempty"`
+	Mobile        string     `json:"mobil,omitempty"`
+	PwdExpires    *time.Time `json:"kennwort_laeuft_ab,omitempty"`
 	Manager       string     `json:"vorgesetzt,omitempty"`
 	Disabled      bool       `json:"deaktiviert"`
 	Locked        bool       `json:"gesperrt"`
@@ -87,7 +90,8 @@ type OU struct {
 
 var accountAttrs = []string{"objectGUID", "distinguishedName", "sAMAccountName", "userPrincipalName", "displayName", "cn",
 	"givenName", "sn", "mail", "title", "department", "telephoneNumber", "description", "manager", "userAccountControl",
-	"lockoutTime", "pwdLastSet", "lastLogonTimestamp", "accountExpires", "whenCreated", "memberOf", "adminCount", "objectSid", "objectClass"}
+	"lockoutTime", "pwdLastSet", "lastLogonTimestamp", "accountExpires", "whenCreated", "memberOf", "adminCount", "objectSid", "objectClass",
+	"physicalDeliveryOfficeName", "mobile", "msDS-UserPasswordExpiryTimeComputed"}
 
 // GUIDString formatiert die 16 Bytes der objectGUID wie im AD
 // (erste drei Gruppen little-endian).
@@ -190,6 +194,9 @@ func toAccount(e *ldap.Entry) Account {
 		Department:  e.GetAttributeValue("department"),
 		Phone:       e.GetAttributeValue("telephoneNumber"),
 		Description: e.GetAttributeValue("description"),
+		Office:      e.GetAttributeValue("physicalDeliveryOfficeName"),
+		Mobile:      e.GetAttributeValue("mobile"),
+		PwdExpires:  fileTime(e.GetAttributeValue("msDS-UserPasswordExpiryTimeComputed")),
 		Manager:     e.GetAttributeValue("manager"),
 		Groups:      e.GetAttributeValues("memberOf"),
 		LockedAt:    fileTime(e.GetAttributeValue("lockoutTime")),
@@ -203,9 +210,13 @@ func toAccount(e *ldap.Entry) Account {
 	uac, _ := strconv.ParseInt(e.GetAttributeValue("userAccountControl"), 10, 64)
 	a.Disabled = uac&uacDisabled != 0
 	a.PwdNeverExp = uac&uacDontExpirePasswd != 0
+	if a.PwdNeverExp {
+		a.PwdExpires = nil
+	}
 	a.Locked = a.LockedAt != nil
 	if v := e.GetAttributeValue("pwdLastSet"); v == "0" {
 		a.MustChange = true
+		a.PwdExpires = nil
 	} else {
 		a.PwdLastSet = fileTime(v)
 	}

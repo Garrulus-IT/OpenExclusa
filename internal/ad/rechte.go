@@ -109,14 +109,16 @@ func (d *Directory) CheckRights(releases []ReleaseInfo) (Report, error) {
 		sample, err := d.Conn.Search(ldap.NewSearchRequest(rel.DN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 1, 20, false,
 			"(&(objectCategory=person)(objectClass=user))", []string{"allowedAttributesEffective"}, nil))
 		if err != nil || len(sample.Entries) == 0 {
-			for _, k := range []string{"Entsperren (lockoutTime)", "Aktivieren und Deaktivieren (userAccountControl)", "Kennwortwechsel erzwingen (pwdLastSet)"} {
+			for _, k := range []string{"Entsperren (lockoutTime)", "Aktivieren und Deaktivieren (userAccountControl)", "Kennwortwechsel erzwingen (pwdLastSet)",
+				"Ablaufdatum und Austritt (accountExpires)", "Angaben pflegen (description, title, department …)"} {
 				r.Checks = append(r.Checks, Check{Key: "konto", Title: k, Scope: rel.DN, State: "ungeprueft",
 					Detail: "Kein Konto in der OU, an dem sich die Rechte ablesen lassen."})
 			}
 		} else {
 			attrs := sample.Entries[0].GetAttributeValues("allowedAttributesEffective")
 			for _, k := range []struct{ attr, title string }{{"lockoutTime", "Entsperren (lockoutTime)"},
-				{"userAccountControl", "Aktivieren und Deaktivieren (userAccountControl)"}, {"pwdLastSet", "Kennwortwechsel erzwingen (pwdLastSet)"}} {
+				{"userAccountControl", "Aktivieren und Deaktivieren (userAccountControl)"}, {"pwdLastSet", "Kennwortwechsel erzwingen (pwdLastSet)"},
+				{"accountExpires", "Ablaufdatum und Austritt (accountExpires)"}, {"description", "Angaben pflegen (description, title, department …)"}} {
 				st := "fehlt"
 				if has(attrs, k.attr) {
 					st = "ok"

@@ -30,10 +30,19 @@ Verzeichnis (Verwaltung › Verzeichnis, Gruppe → Rolle).
 - **Neues Konto:** OU wählen, Namen eintragen (Anmeldename wird vorgeschlagen), Gruppen ankreuzen, anlegen. Ohne
   Kennwort gibt es einen Vorschlag, einmal angezeigt. Schlägt ein Schritt nach dem Anlegen fehl (Kennwortrichtlinie,
   Gruppe), bleibt das Konto deaktiviert stehen und die Meldung sagt, woran es lag.
+- **Pflegen:** im Konto „Angaben bearbeiten“, „Ablaufdatum setzen“ (letzter gültiger Tag), Gruppen hinzufügen oder
+  mit × entfernen (nur Gruppen aus freigegebenen OUs, nie privilegierte).
+- **Austritt:** letzter Arbeitstag (leer: heute), auf Wunsch Gruppen entfernen. OpenExclusa setzt das Ablaufdatum,
+  schreibt „Austritt TT.MM.JJJJ“ vor die Beschreibung und deaktiviert das Konto, wenn der Tag nicht in der Zukunft
+  liegt. Gelöscht wird nichts.
+- **Neues Konto wie dieses:** übernimmt OU, Funktion, Abteilung und Gruppen; Namen und Kennwort sind neu.
+- **Verlauf** im Konto zeigt, was über OpenExclusa geändert wurde, von wem und warum (Änderungen direkt im AD nicht).
+- **Export:** in der Kontenliste „Als CSV exportieren“ (Semikolon, für Excel); der Export steht im Audit-Log.
 - **Geschützte Konten** (Raute) zeigt OpenExclusa an, ändert sie aber nie. Das geht nur im AD selbst.
 
 ## Was im Audit-Log steht
 
 `ad.konto.entsperrt`, `ad.konto.kennwort_gesetzt`, `ad.konto.deaktiviert`, `ad.konto.aktiviert`, `ad.konto.angelegt`,
-`ad.konto.fehlgeschlagen.<aktion>` (mit Fehler), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`;
+`ad.konto.geaendert` (alte und neue Werte), `ad.konto.ablauf_gesetzt`, `ad.konto.gruppe_hinzu|gruppe_weg`,
+`ad.konto.austritt`, `ad.konten.export`, `ad.konto.fehlgeschlagen.<aktion>` (mit Fehler), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`;
 jeweils mit Person, Konto (DN, Anmeldename, objectGUID) und Grund. Kennwörter stehen nie darin.
