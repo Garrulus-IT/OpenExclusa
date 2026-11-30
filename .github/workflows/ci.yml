@@ -1,0 +1,166 @@
+# Prüfungen für Pull Requests auf main (Gegenprobe zur lokalen Prüfung).
+# Pushes auf Arbeitszweige starten keinen Lauf. Ein neuer Push bricht den
+# alten Lauf desselben Pull Requests ab. Teure Schritte (Pakete zweimal
+# bauen, Container-Probe, Fuzzing) laufen nur auf main oder von Hand
+# (Actions → CI → Run workflow).
+# Actions nur von GitHub selbst, per Commit-SHA gepinnt; Rechte minimal.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres@sha256:dd2bf3ce2dc83a81674cf7f217fcfd8a5009a4b325dda5b843bfee82a06cff6f
+        env:
+          POSTGRES_PASSWORD: nur-fuer-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      OPENEXCLUSA_TEST_DSN: host=127.0.0.1 port=5432 user=postgres password=nur-fuer-ci dbname=postgres sslmode=disable
+      OPENEXCLUSA_REQUIRE_DB: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: "Web-Oberfläche: Abhängigkeiten, Typen"
+        working-directory: web
+        run: |
+          npm ci --no-audit
+          npm audit --audit-level=high
+          npx tsc --noEmit
+          npm test
+      - name: Formatierung (gofmt)
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: go vet
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
+          GOOS=darwin go vet ./...
+      # OpenLDAP mit AD-ähnlichem Schema für die Anmeldung über das Verzeichnis,
+      # nur Testdaten. AppArmor erlaubt slapd sonst keine Dateien außerhalb /etc/ldap.
+      - name: slapd als Gegenstelle starten
+        run: |
+          echo 'slapd slapd/no_configuration boolean true' | sudo debconf-set-selections
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends slapd ldap-utils
+          sudo apparmor_parser -R /etc/apparmor.d/usr.sbin.slapd 2>/dev/null || true
+          sudo sh internal/verzeichnis/testdata/slapd/start.sh "$RUNNER_TEMP/ldap"
+      - name: Tests mit PostgreSQL und LDAP
+        run: go test -race -count=1 ./...
+        env:
+          OPENEXCLUSA_TEST_LDAPS: ldaps://127.0.0.1:16636
+          OPENEXCLUSA_TEST_LDAP_CA: ${{ runner.temp }}/ldap/tls/ca.pem
+          OPENEXCLUSA_REQUIRE_LDAP: "1"
+      - name: Bekannte Schwachstellen (govulncheck)
+        run: go tool govulncheck ./...
+
+  # Pakete und Container-Abbild: zweimal bauen und die Prüfsummen vergleichen
+  # (reproduzierbar), dann das Abbild mit Docker probieren (Nicht-root,
+  # schreibgeschützt, ohne Rechte, Gesundheit). Nur auf main oder von Hand.
+  paket:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres@sha256:dd2bf3ce2dc83a81674cf7f217fcfd8a5009a4b325dda5b843bfee82a06cff6f
+        env:
+          POSTGRES_PASSWORD: nur-fuer-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Zweimal bauen, Prüfsummen vergleichen
+        run: |
+          go run ./tools/build -out "$RUNNER_TEMP/erster"
+          go run ./tools/build
+          diff "$RUNNER_TEMP/erster/SHA256SUMS" dist/SHA256SUMS
+          cat dist/SHA256SUMS
+      - name: Probe des Container-Abbilds
+        env:
+          OPENEXCLUSA_PROBE_PSQL: host=127.0.0.1 port=5432 user=postgres password=nur-fuer-ci dbname=postgres sslmode=disable
+        run: |
+          abbild=$(ls dist/openexclusa_*_amd64.oci.tar)
+          # sudo -E reicht die Umgebung nicht mehr überall durch, daher ausdrücklich.
+          sudo env OPENEXCLUSA_PROBE_PSQL="$OPENEXCLUSA_PROBE_PSQL" sh tools/probe/container.sh "$abbild"
+      # Der Bau ist reproduzierbar: Wer denselben Commit baut, erhält dieselben
+      # Prüfsummen (dist/SHA256SUMS).
+      - name: Programme als Artefakt ablegen
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openexclusa-${{ github.sha }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  # Fuzz-Ziele für die Parser: je Ziel
+  # 30 Sekunden. Nur auf main oder von Hand.
+  fuzz:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Fuzzing (je Ziel 30 s)
+        run: |
+          set -eu
+          n=0
+          for pkg in $(go list ./internal/...); do
+            for target in $(go test -list '^Fuzz' "$pkg" | grep '^Fuzz' || true); do
+              echo "::group::$pkg $target"
+              go test -run '^$' -fuzz "^${target}\$" -fuzztime 30s -fuzzminimizetime 1s "$pkg"
+              echo "::endgroup::"
+              n=$((n + 1))
+            done
+          done
+          echo "$n Fuzz-Ziele geprüft"
+          test "$n" -ge 1

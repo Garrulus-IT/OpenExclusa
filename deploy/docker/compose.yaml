@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# OpenExclusa mit PostgreSQL in Docker, zum Ausprobieren und für kleine
+# Installationen. Anleitung: LIESMICH.md im selben Ordner.
+#
+# Ohne Internet: die beiden Abbilder vorher laden
+#   docker load -i openexclusa_0.1.0_amd64.oci.tar
+#   docker load -i postgres_16.tar        (auf einem Rechner mit Internet: docker pull postgres:16 && docker save postgres:16 -o postgres_16.tar)
+
+name: openexclusa
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORT:?in .env setzen}
+      OE_EIGENTUEMER_PASSWORT: ${DB_EIGENTUEMER_PASSWORT:?in .env setzen}
+      OE_SERVER_PASSWORT: ${DB_SERVER_PASSWORT:?in .env setzen}
+      OE_DIENST_PASSWORT: ${DB_DIENST_PASSWORT:?in .env setzen}
+    volumes:
+      - daten:/var/lib/postgresql/data
+      - ./rollen.sh:/docker-entrypoint-initdb.d/10-rollen.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d openexclusa"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Hauptschlüssel einmal erzeugen (bleibt danach unverändert). Er liegt im
+  # Volume „schluessel“: sichern, getrennt von der Datenbank!
+  schluessel:
+    image: localhost/openexclusa:${OPENEXCLUSA_VERSION:-0.1.0}
+    command: ["schluessel", "-datei", "/var/lib/openexclusa/schluessel"]
+    volumes:
+      - schluessel:/var/lib/openexclusa
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  # Einmalig bei jedem Start: Schema anlegen oder aktualisieren, dann Ende.
+  migrieren:
+    image: localhost/openexclusa:${OPENEXCLUSA_VERSION:-0.1.0}
+    command: ["migrieren"]
+    environment:
+      OPENEXCLUSA_DB_EIGENTUEMER: "host=db user=openexclusa_owner password=${DB_EIGENTUEMER_PASSWORT} dbname=openexclusa sslmode=disable"
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  openexclusa:
+    image: localhost/openexclusa:${OPENEXCLUSA_VERSION:-0.1.0}
+    restart: unless-stopped
+    command: ["starten"]
+    environment:
+      OPENEXCLUSA_DB: "host=db user=openexclusa_server password=${DB_SERVER_PASSWORT} dbname=openexclusa sslmode=disable"
+      OPENEXCLUSA_DB_DIENST: "host=db user=openexclusa_service password=${DB_DIENST_PASSWORT} dbname=openexclusa sslmode=disable"
+      OPENEXCLUSA_BASIS_URL: ${OPENEXCLUSA_BASIS_URL:?in .env setzen}
+      OPENEXCLUSA_ADRESSE: "0.0.0.0:8443"
+      OPENEXCLUSA_SCHLUESSEL: /var/lib/openexclusa/schluessel
+      # "selbst" = selbst signiertes Zertifikat (Browser warnt). Für den
+      # Betrieb eigenes Zertifikat einbinden oder einen Reverse Proxy davor.
+      OPENEXCLUSA_ZERTIFIKAT: ${OPENEXCLUSA_ZERTIFIKAT:-selbst}
+      OPENEXCLUSA_ZERTIFIKAT_SCHLUESSEL: ${OPENEXCLUSA_ZERTIFIKAT_SCHLUESSEL:-}
+    ports:
+      - "${OPENEXCLUSA_PORT:-8443}:8443"
+    volumes:
+      - schluessel:/var/lib/openexclusa:ro
+    depends_on:
+      schluessel:
+        condition: service_completed_successfully
+      migrieren:
+        condition: service_completed_successfully
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  # Werkzeug für einmalige Befehle (einrichten, entsperren, audit-pruefen …):
+  #   docker compose run --rm -T werkzeug einrichten -mandant "…" -email … -name "…" < kennwort.txt
+  werkzeug:
+    image: localhost/openexclusa:${OPENEXCLUSA_VERSION:-0.1.0}
+    profiles: [werkzeug]
+    environment:
+      OPENEXCLUSA_DB_EIGENTUEMER: "host=db user=openexclusa_owner password=${DB_EIGENTUEMER_PASSWORT} dbname=openexclusa sslmode=disable"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  daten:
+  schluessel:

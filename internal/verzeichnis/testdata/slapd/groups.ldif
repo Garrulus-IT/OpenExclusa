@@ -1,0 +1,10 @@
+dn: cn=GG-OpenExclusa-Admins,ou=gruppen,dc=firma,dc=test
+objectClass: groupOfNames
+cn: GG-OpenExclusa-Admins
+member: cn=Anna Admin,ou=benutzer,dc=firma,dc=test
+member: cn=Gesperrt Gustav,ou=benutzer,dc=firma,dc=test
+
+dn: cn=GG-OpenExclusa-Operatoren,ou=gruppen,dc=firma,dc=test
+objectClass: groupOfNames
+cn: GG-OpenExclusa-Operatoren
+member: cn=Otto Operator,ou=benutzer,dc=firma,dc=test
