@@ -68,7 +68,7 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
   return data as T;
 }
 
-export type Rolle = "admin" | "verwalter" | "leser";
+export type Rolle = "admin" | "verwalter" | "leser" | "antrag";
 
 export interface MandantWahl {
   id: string;

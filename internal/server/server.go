@@ -209,6 +209,7 @@ func (s *Server) Handler() http.Handler {
 
 	// Active Directory: Konten, Organisation, Freigaben, Rechteprüfung
 	s.adRoutes(mux, protected)
+	s.antragRoutes(mux, protected)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Unbekannter Endpunkt.")
