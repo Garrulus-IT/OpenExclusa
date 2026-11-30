@@ -1,0 +1,1040 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Kontenverwaltung im Active Directory: Heute, Konten, Neues Konto,
+// Organisation und die Einstellungen (Anbindung, Freigaben, Rechteprüfung).
+// Alle Texte kommen aus dem Katalog (internal/i18n).
+
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { api, ApiError } from "./api";
+import { navigiere } from "./App";
+import { adresse } from "./basis";
+import { datum, useT, useTexte, type T } from "./texte";
+import { useFrage, useMeldung } from "./Verwaltung";
+
+export interface AdKonto {
+  id: string;
+  dn: string;
+  ou: string;
+  anmeldename: string;
+  upn?: string;
+  name: string;
+  vorname?: string;
+  nachname?: string;
+  mail?: string;
+  titel?: string;
+  abteilung?: string;
+  telefon?: string;
+  beschreibung?: string;
+  vorgesetzt?: string;
+  deaktiviert: boolean;
+  gesperrt: boolean;
+  gesperrt_seit?: string;
+  kennwort_gesetzt?: string;
+  kennwort_aendern: boolean;
+  kennwort_laeuft_nie_ab: boolean;
+  letzte_anmeldung?: string;
+  laeuft_ab?: string;
+  angelegt?: string;
+  gruppen?: string[];
+  geschuetzt: boolean;
+  schutzgrund?: string;
+}
+
+interface Freigabe {
+  id: string;
+  ou_id: string;
+  dn: string;
+  modus: "lesen" | "schreiben";
+  gefunden: boolean;
+}
+
+interface AdStatus {
+  rolle: "admin" | "verwalter" | "leser";
+  anbindung?: { id: string; name: string; adresse: string; basis: string; dienstkonto: string };
+  freigaben: Freigabe[];
+  verbunden: boolean;
+  fehler?: string;
+}
+
+interface OU {
+  id: string;
+  dn: string;
+  name: string;
+  art: "ou" | "container";
+}
+
+interface Punkt {
+  schluessel: string;
+  titel: string;
+  bereich: string;
+  zustand: "ok" | "fehlt" | "zuviel" | "ungeprueft";
+  hinweis?: string;
+}
+
+interface Bericht {
+  dienstkonto: string;
+  privilegiert?: string;
+  punkte: Punkt[];
+  schreiben_gesperrt: boolean;
+}
+
+/** Erster Bestandteil eines DN, lesbar („OU=Test,…“ → „Test“). */
+export function rdn(dn: string): string {
+  const m = /^[A-Za-z]+=((?:\\.|[^,])*)/.exec(dn);
+  return m ? (m[1] ?? "").replace(/\\(.)/g, "$1") : dn;
+}
+
+/** Pfad einer OU ohne Domänenteil: „Beispiel › Mitarbeitende › Verwaltung“. */
+export function ouPfad(dn: string): string {
+  const teile: string[] = [];
+  const re = /([A-Za-z]+)=((?:\\.|[^,])*)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(dn))) {
+    if ((m[1] ?? "").toUpperCase() !== "DC") teile.push((m[2] ?? "").replace(/\\(.)/g, "$1"));
+  }
+  return teile.reverse().join(" › ");
+}
+
+function domaene(basis: string): string {
+  return [...basis.matchAll(/DC=([^,]+)/gi)].map((m) => m[1]).join(".");
+}
+
+/** Zustand eines Kontos als Form mit Wort (nie nur Farbe). */
+function KontoZustand({ k, t }: { k: AdKonto; t: T }) {
+  const z: [string, string][] = [];
+  if (k.geschuetzt) z.push(["geschuetzt", t("ad.z_geschuetzt")]);
+  if (k.gesperrt) z.push(["krit", t("ad.z_gesperrt")]);
+  if (k.deaktiviert) z.push(["aus", t("ad.z_deaktiviert")]);
+  if (!k.gesperrt && !k.deaktiviert) z.push(["ok", t("ad.z_aktiv")]);
+  if (k.kennwort_aendern) z.push(["warn", t("ad.z_kennwort_aendern")]);
+  return (
+    <span className="zst-liste">
+      {z.map(([f, text]) => (
+        <span key={f} className={"zst ad-" + f}>
+          <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+            {f === "ok" && <circle cx="6" cy="6" r="5" />}
+            {f === "krit" && <path d="M3.5 1h5L11 3.5v5L8.5 11h-5L1 8.5v-5z" />}
+            {f === "warn" && <path d="M6 1l5 10H1z" />}
+            {f === "aus" && <circle cx="6" cy="6" r="4.2" fill="none" strokeWidth="1.6" />}
+            {f === "geschuetzt" && <path d="M6 0.8l5.2 5.2L6 11.2 0.8 6z" />}
+          </svg>
+          {text}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function useStatus(mandant: string, pruefen = false) {
+  const [status, setStatus] = useState<AdStatus | null>(null);
+  const [fehler, setFehler] = useState("");
+  const laden = useCallback(async () => {
+    try {
+      setStatus(await api<AdStatus>("GET", `/api/v1/ad/${mandant}${pruefen ? "?pruefen=1" : ""}`));
+      setFehler("");
+    } catch (e) {
+      setFehler(e instanceof ApiError ? e.message : String(e));
+    }
+  }, [mandant, pruefen]);
+  useEffect(() => {
+    if (mandant) laden();
+  }, [mandant, laden]);
+  return { status, fehler, laden };
+}
+
+function Einrichten({ status, t }: { status: AdStatus; t: T }) {
+  if (status.anbindung && status.freigaben.length > 0) return null;
+  return (
+    <section className="panel hinweis-panel">
+      <h2>{t("ad.einrichten_titel")}</h2>
+      <ol className="schritte-liste">
+        <li className={status.anbindung ? "erledigt" : ""}>{t("ad.einrichten_1")}</li>
+        <li className={status.anbindung ? "erledigt" : ""}>{t("ad.einrichten_2")}</li>
+        <li className={status.freigaben.length ? "erledigt" : ""}>{t("ad.einrichten_3")}</li>
+      </ol>
+      {status.rolle === "admin" ? (
+        <p>
+          <a className="knopf voll" href={adresse("/verwaltung/ad")} onClick={(e) => (e.preventDefault(), navigiere("/verwaltung/ad"))}>
+            {t("ad.einrichten_los")}
+          </a>
+        </p>
+      ) : (
+        <p className="leise">{t("ad.einrichten_admin")}</p>
+      )}
+    </section>
+  );
+}
+
+// --- Heute ------------------------------------------------------------------
+
+export function Heute({ mandant, name }: { mandant: string; name: string }) {
+  const t = useT();
+  const sprache = useTexte().sprache;
+  const { status, fehler } = useStatus(mandant, true);
+  const [gesperrt, setGesperrt] = useState<AdKonto[] | null>(null);
+  const [deaktiviert, setDeaktiviert] = useState<number | null>(null);
+  const [bericht, setBericht] = useState<Bericht | null>(null);
+  const { ausfuehren, anzeige } = useMeldung(t);
+  const laden = useCallback(async () => {
+    const [g, d] = await Promise.all([
+      api<{ konten: AdKonto[] }>("GET", `/api/v1/ad/${mandant}/konten?gesperrt=1`),
+      api<{ konten: AdKonto[] }>("GET", `/api/v1/ad/${mandant}/konten?deaktiviert=1`),
+    ]);
+    setGesperrt(g.konten);
+    setDeaktiviert(d.konten.length);
+  }, [mandant]);
+  useEffect(() => {
+    if (!status?.anbindung || !status.verbunden || !status.freigaben.length) return;
+    ausfuehren(laden);
+    if (status.rolle !== "leser") {
+      api<Bericht>("GET", `/api/v1/ad/${mandant}/rechte`)
+        .then(setBericht)
+        .catch(() => setBericht(null));
+    }
+  }, [status, mandant, laden, ausfuehren]);
+  if (fehler) return <p className="meldung fehler">{fehler}</p>;
+  if (!status) return <p>{t("verw.laedt")}</p>;
+  const zuviel = bericht?.punkte.filter((p) => p.zustand === "zuviel").length ?? 0;
+  const fehlt = bericht?.punkte.filter((p) => p.zustand === "fehlt").length ?? 0;
+  return (
+    <div className="seite breit">
+      <section className="panel willkommen">
+        <h2>{t("ad.heute_titel")}</h2>
+        <p>{t("ad.heute_text", name, t("konten.rolle_" + status.rolle))}</p>
+      </section>
+      <Einrichten status={status} t={t} />
+      {status.anbindung && !status.verbunden && (
+        <p className="meldung fehler" role="alert">
+          {status.fehler || t("ad.nicht_verbunden")}
+        </p>
+      )}
+      {anzeige}
+      {gesperrt && (
+        <div className="kacheln">
+          <a className="kachel" href={adresse("/konten?gesperrt=1")} onClick={(e) => (e.preventDefault(), navigiere("/konten?gesperrt=1"))}>
+            <div className="lab">{t("ad.z_gesperrt")}</div>
+            <div className="wert">{gesperrt.length}</div>
+            <div className="dazu">{t("ad.kachel_gesperrt")}</div>
+          </a>
+          <a className="kachel" href={adresse("/konten?deaktiviert=1")} onClick={(e) => (e.preventDefault(), navigiere("/konten?deaktiviert=1"))}>
+            <div className="lab">{t("ad.z_deaktiviert")}</div>
+            <div className="wert">{deaktiviert ?? "–"}</div>
+            <div className="dazu">{t("ad.kachel_deaktiviert")}</div>
+          </a>
+          <div className="kachel">
+            <div className="lab">{t("ad.freigaben")}</div>
+            <div className="wert">{status.freigaben.length}</div>
+            <div className="dazu">
+              {t("ad.kachel_freigaben", status.freigaben.filter((f) => f.modus === "schreiben").length)}
+            </div>
+          </div>
+          {bericht && (
+            <a className="kachel" href={adresse("/verwaltung/ad")} onClick={(e) => (e.preventDefault(), navigiere("/verwaltung/ad"))}>
+              <div className="lab">{t("ad.rechte_titel")}</div>
+              <div className="wert">{zuviel + fehlt === 0 ? "✓" : zuviel + fehlt}</div>
+              <div className="dazu">{zuviel + fehlt === 0 ? t("ad.rechte_ok_kurz") : t("ad.rechte_auffaellig", zuviel, fehlt)}</div>
+            </a>
+          )}
+        </div>
+      )}
+      {bericht?.schreiben_gesperrt && (
+        <p className="meldung fehler" role="alert">
+          {t("ad.schreiben_gesperrt")}
+        </p>
+      )}
+      {gesperrt && gesperrt.length > 0 && (
+        <section className="panel">
+          <h2>{t("ad.gesperrt_titel")}</h2>
+          <KontenTabelle konten={gesperrt} t={t} sprache={sprache} />
+        </section>
+      )}
+    </div>
+  );
+}
+
+function KontenTabelle({ konten, t, sprache, gewaehlt }: { konten: AdKonto[]; t: T; sprache: string; gewaehlt?: string }) {
+  return (
+    <div className="tabelle-rahmen">
+      <table className="daten">
+        <thead>
+          <tr>
+            <th>{t("ad.name")}</th>
+            <th>{t("ad.anmeldename")}</th>
+            <th>{t("ad.ou")}</th>
+            <th>{t("ad.zustand")}</th>
+            <th>{t("ad.letzte_anmeldung")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {konten.map((k) => (
+            <tr key={k.id} aria-current={gewaehlt === k.id ? "true" : undefined}>
+              <td>
+                <a href={adresse("/konten/" + k.id)} onClick={(e) => (e.preventDefault(), navigiere("/konten/" + k.id + window.location.search))}>
+                  {k.name || k.anmeldename}
+                </a>
+              </td>
+              <td className="mono">{k.anmeldename}</td>
+              <td>{ouPfad(k.ou)}</td>
+              <td>
+                <KontoZustand k={k} t={t} />
+              </td>
+              <td>{k.letzte_anmeldung ? datum(k.letzte_anmeldung, sprache) : "–"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// --- Konten -----------------------------------------------------------------
+
+export function KontenSeite({ mandant, pfad }: { mandant: string; pfad: string }) {
+  const t = useT();
+  const sprache = useTexte().sprache;
+  const { status, fehler } = useStatus(mandant);
+  const such = new URLSearchParams(window.location.search);
+  const [q, setQ] = useState(such.get("q") ?? "");
+  const [nurGesperrt, setNurGesperrt] = useState(such.get("gesperrt") === "1");
+  const [nurDeaktiviert, setNurDeaktiviert] = useState(such.get("deaktiviert") === "1");
+  const [konten, setKonten] = useState<AdKonto[] | null>(null);
+  const [hinweis, setHinweis] = useState("");
+  const { ausfuehren, anzeige } = useMeldung(t);
+  const id = pfad.split("/")[2] ?? "";
+  const laden = useCallback(async () => {
+    const p = new URLSearchParams();
+    if (q.trim()) p.set("q", q.trim());
+    if (nurGesperrt) p.set("gesperrt", "1");
+    if (nurDeaktiviert) p.set("deaktiviert", "1");
+    const r = await api<{ konten: AdKonto[]; hinweis?: string }>("GET", `/api/v1/ad/${mandant}/konten?${p}`);
+    setKonten(r.konten);
+    setHinweis(r.hinweis ?? "");
+  }, [mandant, q, nurGesperrt, nurDeaktiviert]);
+  useEffect(() => {
+    if (!status?.anbindung) return;
+    const z = setTimeout(() => ausfuehren(laden), 250);
+    return () => clearTimeout(z);
+  }, [status, laden, ausfuehren]);
+  if (fehler) return <p className="meldung fehler">{fehler}</p>;
+  if (!status) return <p>{t("verw.laedt")}</p>;
+  return (
+    <div className={"seite breit" + (id ? " mit-detail" : "")}>
+      <Einrichten status={status} t={t} />
+      {status.anbindung && (
+        <div className="spalten-ad">
+          <section className="panel">
+            <form className="filter" role="search" onSubmit={(e) => (e.preventDefault(), ausfuehren(laden))}>
+              <label className="feld">
+                <span>{t("ad.suchen")}</span>
+                <input type="search" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} placeholder={t("ad.suchen_platzhalter")} />
+              </label>
+              <label className="haken-feld">
+                <input type="checkbox" checked={nurGesperrt} onChange={(e) => setNurGesperrt(e.target.checked)} />
+                <span>{t("ad.nur_gesperrt")}</span>
+              </label>
+              <label className="haken-feld">
+                <input type="checkbox" checked={nurDeaktiviert} onChange={(e) => setNurDeaktiviert(e.target.checked)} />
+                <span>{t("ad.nur_deaktiviert")}</span>
+              </label>
+            </form>
+            {anzeige}
+            {hinweis && <p className="leise">{hinweis}</p>}
+            {konten && konten.length === 0 && !hinweis && <p className="leise">{t("ad.keine_treffer")}</p>}
+            {konten && konten.length > 0 && (
+              <>
+                <p className="leise klein-text">{t("ad.treffer", konten.length)}</p>
+                <KontenTabelle konten={konten} t={t} sprache={sprache} gewaehlt={id} />
+              </>
+            )}
+          </section>
+          {id && <KontoDetail key={id} mandant={mandant} id={id} onGeaendert={() => ausfuehren(laden)} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Einmal({ kennwort, t, onZu }: { kennwort: string; t: T; onZu: () => void }) {
+  const [kopiert, setKopiert] = useState(false);
+  return (
+    <div className="einmal" role="status">
+      <p>
+        <strong>{t("ad.kennwort_einmal")}</strong>
+      </p>
+      <p className="mono kennwort-gross">{kennwort}</p>
+      <div className="reihe">
+        <button
+          type="button"
+          className="knopf"
+          onClick={() => {
+            navigator.clipboard?.writeText(kennwort).then(
+              () => setKopiert(true),
+              () => setKopiert(false),
+            );
+          }}
+        >
+          {kopiert ? t("ad.kopiert") : t("ad.kopieren")}
+        </button>
+        <button type="button" className="knopf" onClick={onZu}>
+          {t("ad.verstanden")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string; onGeaendert: () => void }) {
+  const t = useT();
+  const sprache = useTexte().sprache;
+  const [d, setD] = useState<{ konto: AdKonto; darf_aendern: boolean; grund: string } | null>(null);
+  const [kennwort, setKennwort] = useState("");
+  const [grund, setGrund] = useState("");
+  const [pw, setPw] = useState<{ wert: string; wechseln: boolean } | null>(null);
+  const { ausfuehren, anzeige } = useMeldung(t);
+  const { fragen, element } = useFrage();
+  const laden = useCallback(async () => {
+    setD(await api("GET", `/api/v1/ad/${mandant}/konten/${id}`));
+  }, [mandant, id]);
+  useEffect(() => {
+    ausfuehren(laden);
+  }, [laden, ausfuehren]);
+  const aktion = (a: string, body: Record<string, unknown> = {}, ok?: string) =>
+    ausfuehren(async () => {
+      const r = await api<{ konto: AdKonto; kennwort?: string }>("POST", `/api/v1/ad/${mandant}/konten/${id}/${a}`, { grund, ...body });
+      setD((alt) => (alt ? { ...alt, konto: r.konto } : alt));
+      if (r.kennwort) setKennwort(r.kennwort);
+      setGrund("");
+      onGeaendert();
+    }, ok);
+  if (!d) return <section className="panel detail">{anzeige ?? <p>{t("verw.laedt")}</p>}</section>;
+  const k = d.konto;
+  const zeile = (label: string, wert: ReactNode) =>
+    wert ? (
+      <div className="dl-paar">
+        <dt>{label}</dt>
+        <dd>{wert}</dd>
+      </div>
+    ) : null;
+  return (
+    <section className="panel detail" aria-labelledby="konto-titel">
+      <div className="kopfzeile">
+        <h2 id="konto-titel">{k.name || k.anmeldename}</h2>
+        <button
+          type="button"
+          className="knopf leise"
+          onClick={() => navigiere("/konten" + window.location.search)}
+          aria-label={t("ad.schliessen")}
+        >
+          ×
+        </button>
+      </div>
+      <KontoZustand k={k} t={t} />
+      {anzeige}
+      {kennwort && <Einmal kennwort={kennwort} t={t} onZu={() => setKennwort("")} />}
+      <dl className="dl">
+        {zeile(t("ad.anmeldename"), <span className="mono">{k.anmeldename}</span>)}
+        {zeile(t("ad.upn"), k.upn)}
+        {zeile(t("ad.mail"), k.mail)}
+        {zeile(t("ad.ou"), ouPfad(k.ou))}
+        {zeile(t("ad.titel"), k.titel)}
+        {zeile(t("ad.abteilung"), k.abteilung)}
+        {zeile(t("ad.telefon"), k.telefon)}
+        {zeile(t("ad.vorgesetzt"), k.vorgesetzt ? rdn(k.vorgesetzt) : "")}
+        {zeile(t("ad.gesperrt_seit"), k.gesperrt_seit ? datum(k.gesperrt_seit, sprache) : "")}
+        {zeile(
+          t("ad.kennwort_gesetzt"),
+          k.kennwort_aendern ? t("ad.z_kennwort_aendern") : k.kennwort_gesetzt ? datum(k.kennwort_gesetzt, sprache) : "",
+        )}
+        {zeile(t("ad.letzte_anmeldung"), k.letzte_anmeldung ? datum(k.letzte_anmeldung, sprache) : t("ad.nie"))}
+        {zeile(t("ad.laeuft_ab"), k.laeuft_ab ? datum(k.laeuft_ab, sprache) : "")}
+        {zeile(t("ad.angelegt"), k.angelegt ? datum(k.angelegt, sprache) : "")}
+      </dl>
+      {k.gruppen && k.gruppen.length > 0 && (
+        <>
+          <h3>{t("ad.gruppen", k.gruppen.length)}</h3>
+          <ul className="gruppen-liste">
+            {k.gruppen.map((g) => (
+              <li key={g} title={g}>
+                {rdn(g)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h3>{t("ad.aktionen")}</h3>
+      {!d.darf_aendern ? (
+        <p className="hinweis-text">{d.grund}</p>
+      ) : (
+        <>
+          <label className="feld">
+            <span>{t("ad.grund")}</span>
+            <input type="text" value={grund} maxLength={300} onChange={(e) => setGrund(e.target.value)} placeholder={t("ad.grund_platzhalter")} />
+          </label>
+          <div className="reihe">
+            {k.gesperrt && (
+              <button type="button" className="knopf voll" onClick={() => aktion("entsperren", {}, t("ad.ok_entsperrt"))}>
+                {t("ad.entsperren")}
+              </button>
+            )}
+            <button type="button" className="knopf" onClick={() => setPw({ wert: "", wechseln: true })}>
+              {t("ad.kennwort_setzen")}
+            </button>
+            {k.deaktiviert ? (
+              <button type="button" className="knopf" onClick={() => aktion("aktivieren", {}, t("ad.ok_aktiviert"))}>
+                {t("ad.aktivieren")}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="knopf gefahr"
+                onClick={() => fragen(t("ad.frage_deaktivieren", k.name || k.anmeldename), t("ad.deaktivieren"), () => aktion("deaktivieren", {}, t("ad.ok_deaktiviert")))}
+              >
+                {t("ad.deaktivieren")}
+              </button>
+            )}
+          </div>
+          {pw && (
+            <form
+              className="unterpanel"
+              onSubmit={(e) => {
+                e.preventDefault();
+                aktion("kennwort", { kennwort: pw.wert, wechseln: pw.wechseln }, t("ad.ok_kennwort")).then((ok) => ok && setPw(null));
+              }}
+            >
+              <label className="feld">
+                <span>{t("ad.kennwort_neu")}</span>
+                <input
+                  type="text"
+                  className="mono"
+                  autoComplete="off"
+                  value={pw.wert}
+                  maxLength={128}
+                  onChange={(e) => setPw({ ...pw, wert: e.target.value })}
+                  placeholder={t("ad.kennwort_leer_vorschlag")}
+                />
+              </label>
+              <label className="haken-feld">
+                <input type="checkbox" checked={pw.wechseln} onChange={(e) => setPw({ ...pw, wechseln: e.target.checked })} />
+                <span>{t("ad.wechseln")}</span>
+              </label>
+              <div className="reihe">
+                <button className="knopf voll">{t("ad.kennwort_setzen")}</button>
+                <button type="button" className="knopf" onClick={() => setPw(null)}>
+                  {t("verw.abbrechen")}
+                </button>
+              </div>
+            </form>
+          )}
+        </>
+      )}
+      <p className="leise klein-text mono dn">{k.dn}</p>
+      {element}
+    </section>
+  );
+}
+
+// --- Neues Konto (Eintritt) -------------------------------------------------
+
+/** Anmeldename aus Vor- und Nachname: vorname.nachname, ohne Umlaute. */
+export function vorschlagLogin(vor: string, nach: string): string {
+  const ascii = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/ä/g, "ae")
+      .replace(/ö/g, "oe")
+      .replace(/ü/g, "ue")
+      .replace(/ß/g, "ss")
+      .normalize("NFD")
+      .replace(/[̀-ͯ]/g, "")
+      .replace(/[^a-z0-9-]+/g, "");
+  return [ascii(vor.split(/\s+/)[0] ?? ""), ascii(nach.replace(/\s+/g, "-"))].filter(Boolean).join(".").slice(0, 20);
+}
+
+interface Gruppe {
+  id: string;
+  dn: string;
+  name: string;
+}
+
+export function Eintritt({ mandant }: { mandant: string }) {
+  const t = useT();
+  const { status, fehler } = useStatus(mandant, true);
+  const [ous, setOus] = useState<OU[]>([]);
+  const [gruppen, setGruppen] = useState<Gruppe[]>([]);
+  const [gruppenFilter, setGruppenFilter] = useState("");
+  const leer = {
+    ou_id: "",
+    vorname: "",
+    nachname: "",
+    anmeldename: "",
+    upn_suffix: "",
+    mail: "",
+    titel: "",
+    abteilung: "",
+    telefon: "",
+    kennwort: "",
+    wechseln: true,
+    aktiv: true,
+    gruppen: [] as string[],
+    grund: "",
+  };
+  const [f, setF] = useState(leer);
+  const [loginHand, setLoginHand] = useState(false);
+  const [ergebnis, setErgebnis] = useState<{ konto: AdKonto; kennwort?: string } | null>(null);
+  const { ausfuehren, anzeige } = useMeldung(t);
+  const schreibOUs = useMemo(() => {
+    const basen = (status?.freigaben ?? []).filter((x) => x.modus === "schreiben" && x.gefunden).map((x) => x.dn.toLowerCase());
+    return ous.filter((o) => basen.some((b) => o.dn.toLowerCase() === b || o.dn.toLowerCase().endsWith("," + b)));
+  }, [ous, status]);
+  useEffect(() => {
+    if (!status?.verbunden || !status.anbindung) return;
+    setF((x) => ({ ...x, upn_suffix: x.upn_suffix || domaene(status.anbindung!.basis) }));
+    ausfuehren(async () => {
+      const [o, g] = await Promise.all([
+        api<{ ous: OU[] }>("GET", `/api/v1/ad/${mandant}/ous`),
+        api<{ gruppen: Gruppe[] }>("GET", `/api/v1/ad/${mandant}/gruppen`),
+      ]);
+      setOus(o.ous);
+      setGruppen(g.gruppen);
+    });
+  }, [status, mandant, ausfuehren]);
+  useEffect(() => {
+    if (!f.ou_id && schreibOUs[0]) setF((x) => ({ ...x, ou_id: schreibOUs[0]!.id }));
+  }, [schreibOUs, f.ou_id]);
+  if (fehler) return <p className="meldung fehler">{fehler}</p>;
+  if (!status) return <p>{t("verw.laedt")}</p>;
+  const setze = (k: keyof typeof leer, v: string | boolean) => {
+    setF((x) => {
+      const n = { ...x, [k]: v } as typeof leer;
+      if ((k === "vorname" || k === "nachname") && !loginHand) n.anmeldename = vorschlagLogin(n.vorname, n.nachname);
+      return n;
+    });
+  };
+  const sichtbareGruppen = gruppen.filter((g) => !gruppenFilter || g.name.toLowerCase().includes(gruppenFilter.toLowerCase()));
+  return (
+    <div className="seite">
+      <Einrichten status={status} t={t} />
+      {status.rolle === "leser" && <p className="hinweis-text">{t("ad.nur_lesen")}</p>}
+      {ergebnis && (
+        <section className="panel">
+          <h2>{t("ad.angelegt_titel", ergebnis.konto.name)}</h2>
+          {ergebnis.kennwort && <Einmal kennwort={ergebnis.kennwort} t={t} onZu={() => setErgebnis({ ...ergebnis, kennwort: undefined })} />}
+          <div className="reihe">
+            <a className="knopf" href={adresse("/konten/" + ergebnis.konto.id)} onClick={(e) => (e.preventDefault(), navigiere("/konten/" + ergebnis.konto.id))}>
+              {t("ad.zum_konto")}
+            </a>
+            <button type="button" className="knopf" onClick={() => (setErgebnis(null), setF({ ...leer, ou_id: f.ou_id, upn_suffix: f.upn_suffix }), setLoginHand(false))}>
+              {t("ad.noch_eins")}
+            </button>
+          </div>
+        </section>
+      )}
+      {!ergebnis && status.anbindung && status.rolle !== "leser" && (
+        <form
+          className="panel formular"
+          onSubmit={(e) => {
+            e.preventDefault();
+            ausfuehren(async () => {
+              const r = await api<{ konto: AdKonto; kennwort?: string }>("POST", `/api/v1/ad/${mandant}/konten`, f);
+              setErgebnis(r);
+            });
+          }}
+        >
+          <h2>{t("ad.eintritt_titel")}</h2>
+          <p className="leise">{t("ad.eintritt_text")}</p>
+          {schreibOUs.length === 0 && <p className="hinweis-text">{t("ad.keine_schreib_ou")}</p>}
+          <label className="feld">
+            <span>{t("ad.ou")}</span>
+            <select value={f.ou_id} onChange={(e) => setze("ou_id", e.target.value)} required>
+              {schreibOUs.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {ouPfad(o.dn)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="raster-2">
+            <label className="feld">
+              <span>{t("ad.vorname")}</span>
+              <input value={f.vorname} onChange={(e) => setze("vorname", e.target.value)} required maxLength={64} autoComplete="off" />
+            </label>
+            <label className="feld">
+              <span>{t("ad.nachname")}</span>
+              <input value={f.nachname} onChange={(e) => setze("nachname", e.target.value)} required maxLength={64} autoComplete="off" />
+            </label>
+            <label className="feld">
+              <span>{t("ad.anmeldename")}</span>
+              <input
+                className="mono"
+                value={f.anmeldename}
+                onChange={(e) => (setLoginHand(true), setze("anmeldename", e.target.value))}
+                required
+                maxLength={20}
+                pattern="[A-Za-z0-9._\-]{1,20}"
+                autoComplete="off"
+              />
+              <small className="leise">{t("ad.anmeldename_hinweis")}</small>
+            </label>
+            <label className="feld">
+              <span>{t("ad.upn_suffix")}</span>
+              <input value={f.upn_suffix} onChange={(e) => setze("upn_suffix", e.target.value)} maxLength={200} />
+              <small className="leise">{f.anmeldename && f.upn_suffix ? f.anmeldename + "@" + f.upn_suffix : ""}</small>
+            </label>
+            <label className="feld">
+              <span>{t("ad.mail")}</span>
+              <input type="email" value={f.mail} onChange={(e) => setze("mail", e.target.value)} maxLength={200} />
+            </label>
+            <label className="feld">
+              <span>{t("ad.telefon")}</span>
+              <input value={f.telefon} onChange={(e) => setze("telefon", e.target.value)} maxLength={64} />
+            </label>
+            <label className="feld">
+              <span>{t("ad.titel")}</span>
+              <input value={f.titel} onChange={(e) => setze("titel", e.target.value)} maxLength={128} />
+            </label>
+            <label className="feld">
+              <span>{t("ad.abteilung")}</span>
+              <input value={f.abteilung} onChange={(e) => setze("abteilung", e.target.value)} maxLength={128} />
+            </label>
+          </div>
+          <fieldset className="gruppen-wahl">
+            <legend>{t("ad.gruppen", f.gruppen.length)}</legend>
+            {gruppen.length > 8 && (
+              <input type="search" value={gruppenFilter} onChange={(e) => setGruppenFilter(e.target.value)} placeholder={t("ad.gruppen_filter")} aria-label={t("ad.gruppen_filter")} />
+            )}
+            {gruppen.length === 0 && <p className="leise">{t("ad.keine_gruppen")}</p>}
+            <div className="haken-gruppe">
+              {sichtbareGruppen.map((g) => (
+                <label key={g.id} className="haken-feld" title={g.dn}>
+                  <input
+                    type="checkbox"
+                    checked={f.gruppen.includes(g.id)}
+                    onChange={(e) =>
+                      setF((x) => ({ ...x, gruppen: e.target.checked ? [...x.gruppen, g.id] : x.gruppen.filter((y) => y !== g.id) }))
+                    }
+                  />
+                  <span>{g.name}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <label className="feld">
+            <span>{t("ad.kennwort_neu")}</span>
+            <input className="mono" value={f.kennwort} onChange={(e) => setze("kennwort", e.target.value)} maxLength={128} autoComplete="off" placeholder={t("ad.kennwort_leer_vorschlag")} />
+          </label>
+          <label className="haken-feld">
+            <input type="checkbox" checked={f.wechseln} onChange={(e) => setze("wechseln", e.target.checked)} />
+            <span>{t("ad.wechseln")}</span>
+          </label>
+          <label className="haken-feld">
+            <input type="checkbox" checked={f.aktiv} onChange={(e) => setze("aktiv", e.target.checked)} />
+            <span>{t("ad.sofort_aktiv")}</span>
+          </label>
+          <label className="feld">
+            <span>{t("ad.grund")}</span>
+            <input value={f.grund} onChange={(e) => setze("grund", e.target.value)} maxLength={300} placeholder={t("ad.grund_platzhalter")} />
+          </label>
+          {anzeige}
+          <div className="reihe">
+            <button className="knopf voll" disabled={!schreibOUs.length}>
+              {t("ad.anlegen")}
+            </button>
+          </div>
+        </form>
+      )}
+      {!ergebnis && anzeige && status.rolle === "leser" && anzeige}
+    </div>
+  );
+}
+
+// --- Organisation -----------------------------------------------------------
+
+export function Organisation({ mandant }: { mandant: string }) {
+  const t = useT();
+  const { status, fehler } = useStatus(mandant, true);
+  const [ous, setOus] = useState<OU[] | null>(null);
+  const { ausfuehren, anzeige } = useMeldung(t);
+  useEffect(() => {
+    if (!status?.verbunden || !status.anbindung) return;
+    ausfuehren(async () => setOus((await api<{ ous: OU[] }>("GET", `/api/v1/ad/${mandant}/ous`)).ous));
+  }, [status, mandant, ausfuehren]);
+  if (fehler) return <p className="meldung fehler">{fehler}</p>;
+  if (!status) return <p>{t("verw.laedt")}</p>;
+  return (
+    <div className="seite">
+      <Einrichten status={status} t={t} />
+      {anzeige}
+      {ous && status.anbindung && (
+        <section className="panel">
+          <h2>{t("ad.org_titel")}</h2>
+          <p className="leise">{t("ad.org_text")}</p>
+          <OUBaum ous={ous} basis={status.anbindung.basis} freigaben={status.freigaben} t={t} />
+        </section>
+      )}
+    </div>
+  );
+}
+
+function OUBaum({
+  ous,
+  basis,
+  freigaben,
+  t,
+  aktion,
+}: {
+  ous: OU[];
+  basis: string;
+  freigaben: Freigabe[];
+  t: T;
+  aktion?: (o: OU) => ReactNode;
+}) {
+  const sortiert = [...ous].sort((a, b) => ouPfad(a.dn).localeCompare(ouPfad(b.dn)));
+  const tiefe = (dn: string) => Math.max(0, ouPfad(dn).split(" › ").length - 1);
+  const freigabe = (dn: string) => {
+    const l = dn.toLowerCase();
+    let best: Freigabe | undefined;
+    for (const f of freigaben) {
+      const b = f.dn.toLowerCase();
+      if ((l === b || l.endsWith("," + b)) && (!best || b.length > best.dn.length)) best = f;
+    }
+    return best;
+  };
+  return (
+    <ul className="ou-baum" aria-label={basis}>
+      {sortiert.map((o) => {
+        const fr = freigabe(o.dn);
+        const direkt = fr && fr.dn.toLowerCase() === o.dn.toLowerCase();
+        return (
+          <li key={o.id} style={{ paddingInlineStart: tiefe(o.dn) * 20 + "px" }}>
+            <span className="ou-name">
+              {o.name}
+              {o.art === "container" && <small className="leise"> · {t("ad.container")}</small>}
+            </span>
+            {fr && (
+              <span className={"plakette " + (fr.modus === "schreiben" ? "schreiben" : "lesen")}>
+                {fr.modus === "schreiben" ? t("ad.modus_schreiben") : t("ad.modus_lesen")}
+                {!direkt && " · " + t("ad.geerbt")}
+              </span>
+            )}
+            {aktion?.(o)}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// --- Einstellungen: Anbindung, Freigaben, Rechteprüfung --------------------
+
+interface Verz {
+  id: string;
+  name: string;
+  art: string;
+  url: string;
+  mandant: string;
+}
+
+export function AdEinstellungen({ mandant }: { mandant: string }) {
+  const t = useT();
+  const { status, laden } = useStatus(mandant, true);
+  const [verz, setVerz] = useState<Verz[]>([]);
+  const [ous, setOus] = useState<OU[] | null>(null);
+  const [bericht, setBericht] = useState<Bericht | null>(null);
+  const { ausfuehren, anzeige } = useMeldung(t);
+  const { fragen, element } = useFrage();
+  useEffect(() => {
+    api<{ verzeichnisse: Verz[] }>("GET", `/api/v1/verzeichnisse?mandant=${mandant}`)
+      .then((r) => setVerz(r.verzeichnisse.filter((v) => v.art === "ldap" && v.mandant === mandant)))
+      .catch(() => setVerz([]));
+  }, [mandant]);
+  useEffect(() => {
+    if (!status?.verbunden || !status.anbindung) return;
+    api<{ ous: OU[] }>("GET", `/api/v1/ad/${mandant}/ous`)
+      .then((r) => setOus(r.ous))
+      .catch(() => setOus(null));
+    api<Bericht>("GET", `/api/v1/ad/${mandant}/rechte`)
+      .then(setBericht)
+      .catch(() => setBericht(null));
+  }, [status, mandant]);
+  if (!status) return <p>{t("verw.laedt")}</p>;
+  const freigeben = (o: OU, modus: string) =>
+    ausfuehren(async () => {
+      await api("POST", `/api/v1/ad/${mandant}/freigaben`, { ou_id: o.id, modus });
+      await laden();
+    }, t("konto.gespeichert"));
+  const direkt = (o: OU) => status.freigaben.find((f) => f.ou_id === o.id);
+  return (
+    <div className="stapel">
+      <section className="panel">
+        <h2>{t("ad.anbindung_titel")}</h2>
+        <p className="leise">{t("ad.anbindung_text")}</p>
+        {verz.length === 0 ? (
+          <p className="hinweis-text">
+            {t("ad.anbindung_keine")}{" "}
+            <a href={adresse("/verwaltung/verzeichnisse")} onClick={(e) => (e.preventDefault(), navigiere("/verwaltung/verzeichnisse"))}>
+              {t("verw.reiter_verzeichnisse")}
+            </a>
+          </p>
+        ) : (
+          <label className="feld">
+            <span>{t("ad.anbindung_wahl")}</span>
+            <select
+              value={status.anbindung?.id ?? ""}
+              onChange={(e) =>
+                ausfuehren(async () => {
+                  await api("PUT", `/api/v1/ad/${mandant}/anbindung`, { verzeichnis_id: e.target.value });
+                  await laden();
+                }, t("konto.gespeichert"))
+              }
+            >
+              <option value="">{t("ad.anbindung_aus")}</option>
+              {verz.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.name} ({v.url})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {status.anbindung && (
+          <dl className="dl">
+            <div className="dl-paar">
+              <dt>{t("ad.dienstkonto")}</dt>
+              <dd className="mono">{status.anbindung.dienstkonto}</dd>
+            </div>
+            <div className="dl-paar">
+              <dt>{t("ad.basis")}</dt>
+              <dd className="mono">{status.anbindung.basis}</dd>
+            </div>
+            <div className="dl-paar">
+              <dt>{t("ad.verbindung")}</dt>
+              <dd>{status.verbunden ? t("ad.verbunden") : status.fehler || t("ad.nicht_verbunden")}</dd>
+            </div>
+          </dl>
+        )}
+        {anzeige}
+      </section>
+
+      {status.anbindung && (
+        <section className="panel">
+          <h2>{t("ad.freigaben")}</h2>
+          <p className="leise">{t("ad.freigaben_text")}</p>
+          {status.freigaben.length > 0 && (
+            <div className="tabelle-rahmen">
+              <table className="daten">
+                <thead>
+                  <tr>
+                    <th>{t("ad.ou")}</th>
+                    <th>{t("ad.modus")}</th>
+                    <th>{t("verw.aktionen")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {status.freigaben.map((f) => (
+                    <tr key={f.id}>
+                      <td>
+                        {ouPfad(f.dn)}
+                        {!f.gefunden && <span className="marke-art">{t("ad.ou_fehlt")}</span>}
+                      </td>
+                      <td>
+                        <select
+                          aria-label={t("ad.modus")}
+                          value={f.modus}
+                          onChange={(e) =>
+                            ausfuehren(async () => {
+                              await api("PATCH", `/api/v1/ad/${mandant}/freigaben/${f.id}`, { modus: e.target.value });
+                              await laden();
+                            }, t("konto.gespeichert"))
+                          }
+                        >
+                          <option value="lesen">{t("ad.modus_lesen")}</option>
+                          <option value="schreiben">{t("ad.modus_schreiben")}</option>
+                        </select>
+                      </td>
+                      <td>
+                        <button
+                          className="klein"
+                          onClick={() =>
+                            fragen(t("ad.frage_freigabe_weg", ouPfad(f.dn)), t("ad.entfernen"), () =>
+                              ausfuehren(async () => {
+                                await api("DELETE", `/api/v1/ad/${mandant}/freigaben/${f.id}`);
+                                await laden();
+                              }),
+                            )
+                          }
+                        >
+                          {t("ad.entfernen")}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {ous && (
+            <>
+              <h3>{t("ad.ou_waehlen")}</h3>
+              <OUBaum
+                ous={ous}
+                basis={status.anbindung.basis}
+                freigaben={status.freigaben}
+                t={t}
+                aktion={(o) =>
+                  !direkt(o) && (
+                    <span className="reihe klein-reihe">
+                      <button className="klein" onClick={() => freigeben(o, "lesen")}>
+                        {t("ad.freigeben_lesen")}
+                      </button>
+                      <button className="klein" onClick={() => freigeben(o, "schreiben")}>
+                        {t("ad.freigeben_schreiben")}
+                      </button>
+                    </span>
+                  )
+                }
+              />
+            </>
+          )}
+        </section>
+      )}
+
+      {bericht && (
+        <section className="panel">
+          <h2>{t("ad.rechte_titel")}</h2>
+          <p className="leise">{t("ad.rechte_text", bericht.dienstkonto)}</p>
+          {bericht.schreiben_gesperrt && (
+            <p className="meldung fehler" role="alert">
+              {t("ad.schreiben_gesperrt")}
+            </p>
+          )}
+          <ul className="pruef-liste">
+            {bericht.punkte.map((p, i) => (
+              <li key={i} className={"pruef-" + p.zustand}>
+                <span className="zst">
+                  <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+                    {p.zustand === "ok" && <circle cx="6" cy="6" r="5" />}
+                    {p.zustand === "fehlt" && <path d="M6 1l5 10H1z" />}
+                    {p.zustand === "zuviel" && <path d="M3.5 1h5L11 3.5v5L8.5 11h-5L1 8.5v-5z" />}
+                    {p.zustand === "ungeprueft" && <rect x="1.5" y="1.5" width="9" height="9" fill="none" strokeDasharray="2 1.5" strokeWidth="1.4" />}
+                  </svg>
+                  {t("ad.pruef_" + p.zustand)}
+                </span>
+                <span>
+                  <strong>{p.titel}</strong>
+                  <small className="leise"> · {p.bereich === "Domäne" ? t("ad.domaene") : ouPfad(p.bereich) || p.bereich}</small>
+                  {p.hinweis && <span className="hinweis-zeile">{p.hinweis}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <details>
+            <summary>{t("ad.rechte_anleitung_titel")}</summary>
+            <p>{t("ad.rechte_anleitung")}</p>
+            <pre className="mono anleitung">{t("ad.rechte_befehle")}</pre>
+          </details>
+        </section>
+      )}
+      {element}
+    </div>
+  );
+}

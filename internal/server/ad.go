@@ -1,0 +1,778 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log/slog"
+	"math/big"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/garrulus-it/openexclusa/internal/ad"
+)
+
+// Kontenverwaltung im Active Directory. Jede Anfrage gilt einem Mandanten;
+// die Datenbank sagt, welche Rolle die Person dort hat, welche Anbindung
+// gilt und welche OUs freigegeben sind. Die Verbindung zum Verzeichnis lebt
+// nur für die Anfrage. Gelesen wird nur in freigegebenen OUs, geändert nur in
+// OUs mit Freigabe „schreiben“, nur von Verwaltern und Admins, nie an
+// geschützten Konten und nie, solange das Dienstkonto selbst privilegiert ist.
+
+// adRoutes hängt die Routen ein.
+func (s *Server) adRoutes(mux *http.ServeMux, protected func(http.HandlerFunc) http.Handler) {
+	mux.Handle("GET /api/v1/ad/{mandant}", protected(s.handleADStatus))
+	mux.Handle("PUT /api/v1/ad/{mandant}/anbindung", protected(s.handleADDirectorySet))
+	mux.Handle("GET /api/v1/ad/{mandant}/ous", protected(s.handleADOUs))
+	mux.Handle("POST /api/v1/ad/{mandant}/freigaben", protected(s.handleADReleaseCreate))
+	mux.Handle("PATCH /api/v1/ad/{mandant}/freigaben/{id}", protected(s.handleADReleaseUpdate))
+	mux.Handle("DELETE /api/v1/ad/{mandant}/freigaben/{id}", protected(s.handleADReleaseDelete))
+	mux.Handle("GET /api/v1/ad/{mandant}/rechte", protected(s.handleADRights))
+	mux.Handle("GET /api/v1/ad/{mandant}/konten", protected(s.handleADAccounts))
+	mux.Handle("POST /api/v1/ad/{mandant}/konten", protected(s.handleADCreate))
+	mux.Handle("GET /api/v1/ad/{mandant}/konten/{id}", protected(s.handleADAccount))
+	mux.Handle("POST /api/v1/ad/{mandant}/konten/{id}/{aktion}", protected(s.handleADChange))
+	mux.Handle("GET /api/v1/ad/{mandant}/gruppen", protected(s.handleADGroups))
+	mux.Handle("GET /api/v1/ad/{mandant}/kennwort-vorschlag", protected(s.handleADPasswordSuggest))
+}
+
+type adRelease struct {
+	ID      string `json:"id"`
+	GUID    string `json:"ou_id"`
+	DN      string `json:"dn"`
+	Mode    string `json:"modus"`
+	Found   bool   `json:"gefunden"`
+	guidRaw []byte
+}
+
+// adContext ist alles, was eine Anfrage an das Verzeichnis braucht.
+type adContext struct {
+	Tenant    string
+	Role      string // admin, verwalter, leser
+	DirID     string
+	DirName   string
+	URL       string
+	BaseDN    string
+	BindDN    string
+	Releases  []adRelease
+	dir       *ad.Directory
+	connected bool
+}
+
+func (c *adContext) close() {
+	if c.dir != nil && c.dir.Conn != nil {
+		c.dir.Conn.Close()
+	}
+}
+
+func (c *adContext) canWrite() bool { return c.Role == "admin" || c.Role == "verwalter" }
+
+var errNoDirectory = &apiError{http.StatusConflict, "Für diesen Mandanten ist kein Verzeichnis für die Kontenverwaltung eingerichtet."}
+
+// adOpen liest Rolle, Anbindung und Freigaben und verbindet (wenn connect).
+func (s *Server) adOpen(ctx context.Context, userID, tenant string, connect bool) (*adContext, error) {
+	if !uuidPattern.MatchString(tenant) {
+		return nil, badRequest("Ungültige ID.")
+	}
+	c := &adContext{Tenant: tenant}
+	var d dirRow
+	var haveDir bool
+	err := s.withUser(ctx, userID, func(tx pgx.Tx) error {
+		var role *string
+		if err := tx.QueryRow(ctx, `SELECT openexclusa.ad_rolle($1)`, tenant).Scan(&role); err != nil {
+			return err
+		}
+		if role == nil {
+			return errNotFound
+		}
+		c.Role = *role
+		err := tx.QueryRow(ctx, `SELECT id::text, tenant_id::text, url, ca_pem, bind_dn, bind_pass_enc, base_dn FROM openexclusa.ad_anbindung($1)`,
+			tenant).Scan(&d.ID, &d.Tenant, &d.URL, &d.CAPEM, &d.BindDN, &d.PassEnc, &d.BaseDN)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		haveDir = true
+		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT name FROM openexclusa.directories WHERE id = $1), '')`, d.ID).Scan(&c.DirName); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT id::text, object_guid, dn, modus FROM openexclusa.ad_freigaben
+			WHERE tenant_id = $1 AND directory_id = $2 ORDER BY dn`, tenant, d.ID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var r adRelease
+			if err := rows.Scan(&r.ID, &r.guidRaw, &r.DN, &r.Mode); err != nil {
+				return err
+			}
+			r.GUID = ad.GUIDString(r.guidRaw)
+			c.Releases = append(c.Releases, r)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !haveDir {
+		return c, nil
+	}
+	c.DirID, c.URL, c.BaseDN, c.BindDN = d.ID, d.URL, d.BaseDN, d.BindDN
+	if !connect {
+		return c, nil
+	}
+	cfg, err := s.dirConfig(d)
+	if err != nil {
+		return nil, &apiError{http.StatusBadGateway, err.Error()}
+	}
+	cfg.Timeout = 15 * time.Second
+	conn, err := cfg.Session(ctx)
+	if err != nil {
+		slog.Warn("verzeichnis", "anbindung", d.ID, "fehler", err)
+		return nil, &apiError{http.StatusBadGateway, "Das Verzeichnis ist nicht erreichbar oder lehnt das Dienstkonto ab: " + err.Error()}
+	}
+	c.dir = &ad.Directory{Conn: conn, BaseDN: d.BaseDN, BindDN: d.BindDN}
+	c.connected = true
+	// Freigaben frisch über die objectGUID auflösen: Der DN in der Datenbank
+	// ist nur ein Merkzettel.
+	for i := range c.Releases {
+		if ou, err := c.dir.OUByGUID(c.Releases[i].guidRaw); err == nil {
+			c.Releases[i].DN, c.Releases[i].Found = ou.DN, true
+		}
+	}
+	return c, nil
+}
+
+// scope: freigegebene DNs (alle oder nur „schreiben“).
+func (c *adContext) scope(write bool) []string {
+	var out []string
+	for _, r := range c.Releases {
+		if r.Found && (!write || r.Mode == "schreiben") {
+			out = append(out, r.DN)
+		}
+	}
+	return out
+}
+
+func (c *adContext) inScope(dn string, write bool) bool {
+	for _, b := range c.scope(write) {
+		if ad.IsUnder(dn, b) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) adProtocol(ctx context.Context, userID, tenant, action string, details map[string]any) {
+	if err := s.withUser(ctx, userID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `SELECT openexclusa.ad_protokoll($1, $2, $3)`, tenant, action, details)
+		return err
+	}); err != nil {
+		slog.Error("audit", "aktion", action, "fehler", err)
+	}
+}
+
+func adFail(w http.ResponseWriter, where string, err error) {
+	switch {
+	case errors.Is(err, ad.ErrNotFound):
+		writeError(w, http.StatusNotFound, "Nicht gefunden.")
+	case errors.Is(err, ad.ErrProtected):
+		writeError(w, http.StatusForbidden, ad.ErrProtected.Error()+".")
+	case errors.Is(err, ad.ErrOutside):
+		writeError(w, http.StatusForbidden, ad.ErrOutside.Error()+".")
+	case errors.Is(err, ad.ErrReadOnly):
+		writeError(w, http.StatusForbidden, ad.ErrReadOnly.Error()+".")
+	default:
+		var ae *apiError
+		if errors.As(err, &ae) {
+			writeError(w, ae.status, ae.msg)
+			return
+		}
+		if strings.HasPrefix(err.Error(), "Konto angelegt") || strings.HasPrefix(err.Error(), "Dem Dienstkonto") ||
+			strings.HasPrefix(err.Error(), "Das Verzeichnis") || strings.HasPrefix(err.Error(), "Ein Objekt") ||
+			strings.HasPrefix(err.Error(), "Vorname") {
+			writeError(w, http.StatusConflict, err.Error()+".")
+			return
+		}
+		writeDBError(w, where, err)
+	}
+}
+
+// ---- Status, Anbindung, Freigaben ----------------------------------------
+
+func (s *Server) handleADStatus(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), r.URL.Query().Get("pruefen") == "1")
+	if err != nil {
+		if r.URL.Query().Get("pruefen") == "1" {
+			var ae *apiError
+			if errors.As(err, &ae) && ae.status == http.StatusBadGateway {
+				writeJSON(w, http.StatusOK, map[string]any{"verbunden": false, "fehler": ae.msg})
+				return
+			}
+		}
+		adFail(w, "ad status", err)
+		return
+	}
+	defer c.close()
+	out := map[string]any{"rolle": c.Role, "freigaben": c.Releases, "verbunden": c.connected}
+	if c.Releases == nil {
+		out["freigaben"] = []adRelease{}
+	}
+	if c.DirID != "" {
+		out["anbindung"] = map[string]any{"id": c.DirID, "name": c.DirName, "adresse": c.URL, "basis": c.BaseDN, "dienstkonto": c.BindDN}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleADDirectorySet bestimmt, welche LDAPS-Anbindung des Mandanten die
+// Kontenverwaltung nutzt (nur Admins; RLS lässt nur die eigenen zu).
+func (s *Server) handleADDirectorySet(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	tenant := r.PathValue("mandant")
+	var in struct {
+		Verzeichnis string `json:"verzeichnis_id"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if !uuidPattern.MatchString(tenant) || (in.Verzeichnis != "" && !uuidPattern.MatchString(in.Verzeichnis)) {
+		writeError(w, http.StatusBadRequest, "Ungültige ID.")
+		return
+	}
+	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		if err := requireAdmin(r.Context(), tx, tenant); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(r.Context(), `UPDATE openexclusa.directories SET ad_verwaltung = false WHERE tenant_id = $1 AND ad_verwaltung`, tenant); err != nil {
+			return err
+		}
+		if in.Verzeichnis != "" {
+			tag, err := tx.Exec(r.Context(), `UPDATE openexclusa.directories SET ad_verwaltung = true WHERE id = $1 AND tenant_id = $2 AND kind = 'ldap'`,
+				in.Verzeichnis, tenant)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return errNotFound
+			}
+		}
+		_, err := tx.Exec(r.Context(), `INSERT INTO openexclusa.audit_log (tenant_id, action, details) VALUES ($1, 'ad.anbindung.gesetzt', jsonb_build_object('anbindung', $2::text))`,
+			tenant, in.Verzeichnis)
+		return err
+	})
+	if err != nil {
+		writeDBError(w, "ad anbindung", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"zustand": "ok"})
+}
+
+func (s *Server) handleADOUs(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
+	if err != nil {
+		adFail(w, "ad ous", err)
+		return
+	}
+	defer c.close()
+	if c.dir == nil {
+		adFail(w, "ad ous", errNoDirectory)
+		return
+	}
+	var bases []string
+	if c.Role != "admin" {
+		bases = c.scope(false)
+	} else {
+		bases = []string{c.BaseDN}
+	}
+	out := []ad.OU{}
+	seen := map[string]bool{}
+	for _, b := range bases {
+		list, err := c.dir.OUs(b, 2000)
+		if err != nil {
+			adFail(w, "ad ous", err)
+			return
+		}
+		for _, o := range list {
+			if !seen[o.GUID] {
+				seen[o.GUID] = true
+				out = append(out, o)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ous": out, "basis": c.BaseDN})
+}
+
+func (s *Server) handleADReleaseCreate(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	var in struct {
+		OU    string `json:"ou_id"`
+		Modus string `json:"modus"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Modus != "lesen" && in.Modus != "schreiben" {
+		writeError(w, http.StatusBadRequest, "Modus ist „lesen“ oder „schreiben“.")
+		return
+	}
+	guid, err := ad.ParseGUID(in.OU)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Ungültige ID.")
+		return
+	}
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
+	if err != nil {
+		adFail(w, "ad freigabe", err)
+		return
+	}
+	defer c.close()
+	if c.dir == nil {
+		adFail(w, "ad freigabe", errNoDirectory)
+		return
+	}
+	if c.Role != "admin" {
+		writeError(w, http.StatusForbidden, "Keine Berechtigung.")
+		return
+	}
+	ou, err := c.dir.OUByGUID(guid)
+	if err != nil {
+		adFail(w, "ad freigabe", err)
+		return
+	}
+	if !ad.IsUnder(ou.DN, c.BaseDN) {
+		writeError(w, http.StatusBadRequest, "Die OU liegt nicht unter dem Basis-DN der Anbindung.")
+		return
+	}
+	var id string
+	err = s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		return tx.QueryRow(r.Context(), `INSERT INTO openexclusa.ad_freigaben (tenant_id, directory_id, object_guid, dn, modus)
+			VALUES ($1, $2, $3, $4, $5) RETURNING id::text`, c.Tenant, c.DirID, guid, ou.DN, in.Modus).Scan(&id)
+	})
+	if err != nil {
+		writeDBError(w, "ad freigabe", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "dn": ou.DN})
+}
+
+func (s *Server) handleADReleaseUpdate(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	var in struct {
+		Modus string `json:"modus"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	id, tenant := r.PathValue("id"), r.PathValue("mandant")
+	if !uuidPattern.MatchString(id) || !uuidPattern.MatchString(tenant) || (in.Modus != "lesen" && in.Modus != "schreiben") {
+		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
+		return
+	}
+	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		if err := requireAdmin(r.Context(), tx, tenant); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(r.Context(), `UPDATE openexclusa.ad_freigaben SET modus = $1 WHERE id = $2 AND tenant_id = $3`, in.Modus, id, tenant)
+		if err == nil && tag.RowsAffected() != 1 {
+			return errNotFound
+		}
+		return err
+	})
+	if err != nil {
+		writeDBError(w, "ad freigabe", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"zustand": "ok"})
+}
+
+func (s *Server) handleADReleaseDelete(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	id, tenant := r.PathValue("id"), r.PathValue("mandant")
+	if !uuidPattern.MatchString(id) || !uuidPattern.MatchString(tenant) {
+		writeError(w, http.StatusBadRequest, "Ungültige ID.")
+		return
+	}
+	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		if err := requireAdmin(r.Context(), tx, tenant); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(r.Context(), `DELETE FROM openexclusa.ad_freigaben WHERE id = $1 AND tenant_id = $2`, id, tenant)
+		if err == nil && tag.RowsAffected() != 1 {
+			return errNotFound
+		}
+		return err
+	})
+	if err != nil {
+		writeDBError(w, "ad freigabe", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"zustand": "ok"})
+}
+
+func (s *Server) handleADRights(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
+	if err != nil {
+		adFail(w, "ad rechte", err)
+		return
+	}
+	defer c.close()
+	if c.dir == nil {
+		adFail(w, "ad rechte", errNoDirectory)
+		return
+	}
+	if !c.canWrite() {
+		writeError(w, http.StatusForbidden, "Keine Berechtigung.")
+		return
+	}
+	var rel []ad.ReleaseInfo
+	for _, x := range c.Releases {
+		if x.Found {
+			rel = append(rel, ad.ReleaseInfo{DN: x.DN, Write: x.Mode == "schreiben"})
+		}
+	}
+	rep, err := c.dir.CheckRights(rel)
+	if err != nil {
+		adFail(w, "ad rechte", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+// ---- Konten ---------------------------------------------------------------
+
+func (s *Server) handleADAccounts(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
+	if err != nil {
+		adFail(w, "ad konten", err)
+		return
+	}
+	defer c.close()
+	if c.dir == nil {
+		adFail(w, "ad konten", errNoDirectory)
+		return
+	}
+	q := r.URL.Query()
+	if len(q.Get("q")) > 100 {
+		writeError(w, http.StatusBadRequest, "Suchtext zu lang.")
+		return
+	}
+	bases := c.scope(false)
+	if len(bases) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"konten": []ad.Account{}, "hinweis": "Noch keine OU freigegeben."})
+		return
+	}
+	list, err := c.dir.Search(bases, ad.Filter{Text: q.Get("q"), OnlyLocked: q.Get("gesperrt") == "1", OnlyDisabl: q.Get("deaktiviert") == "1", Limit: 300})
+	if err != nil {
+		adFail(w, "ad konten", err)
+		return
+	}
+	if list == nil {
+		list = []ad.Account{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"konten": list})
+}
+
+// adAccountChecked liest ein Konto und prüft Freigabe (lesen oder schreiben).
+func (c *adContext) account(id string, write bool) (ad.Account, error) {
+	guid, err := ad.ParseGUID(id)
+	if err != nil {
+		return ad.Account{}, badRequest("Ungültige ID.")
+	}
+	a, err := c.dir.Account(guid)
+	if err != nil {
+		return a, err
+	}
+	if !c.inScope(a.DN, false) {
+		return ad.Account{}, ad.ErrNotFound
+	}
+	if write && !c.inScope(a.DN, true) {
+		return a, ad.ErrReadOnly
+	}
+	return a, nil
+}
+
+func (s *Server) handleADAccount(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
+	if err != nil {
+		adFail(w, "ad konto", err)
+		return
+	}
+	defer c.close()
+	if c.dir == nil {
+		adFail(w, "ad konto", errNoDirectory)
+		return
+	}
+	a, err := c.account(r.PathValue("id"), false)
+	if err != nil {
+		adFail(w, "ad konto", err)
+		return
+	}
+	reason := ""
+	switch {
+	case !c.canWrite():
+		reason = "Deine Rolle darf nur lesen."
+	case a.Protected:
+		reason = "Geschütztes Konto (" + a.ProtectReason + "): Änderungen nur im AD selbst."
+	case !c.inScope(a.DN, true):
+		reason = "Die OU ist nur zum Lesen freigegeben."
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"konto": a, "darf_aendern": reason == "", "grund": reason})
+}
+
+func (s *Server) handleADChange(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	action := ad.Change(r.PathValue("aktion"))
+	switch action {
+	case ad.Unlock, ad.Disable, ad.Enable, ad.Password:
+	default:
+		writeError(w, http.StatusNotFound, "Unbekannter Endpunkt.")
+		return
+	}
+	var in struct {
+		Kennwort string `json:"kennwort"`
+		Wechseln bool   `json:"wechseln"`
+		Grund    string `json:"grund"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if len(in.Grund) > 300 || len(in.Kennwort) > 128 {
+		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
+		return
+	}
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
+	if err != nil {
+		adFail(w, "ad aendern", err)
+		return
+	}
+	defer c.close()
+	if c.dir == nil {
+		adFail(w, "ad aendern", errNoDirectory)
+		return
+	}
+	if !c.canWrite() {
+		writeError(w, http.StatusForbidden, "Keine Berechtigung.")
+		return
+	}
+	if err := s.adServiceGuard(c); err != nil {
+		adFail(w, "ad aendern", err)
+		return
+	}
+	a, err := c.account(r.PathValue("id"), true)
+	if err != nil {
+		adFail(w, "ad aendern", err)
+		return
+	}
+	generated := ""
+	if action == ad.Password && in.Kennwort == "" {
+		generated = suggestPassword()
+		in.Kennwort = generated
+	}
+	guid, _ := ad.ParseGUID(a.GUID)
+	after, err := c.dir.Apply(guid, action, in.Kennwort, in.Wechseln)
+	details := map[string]any{"konto": a.DN, "anmeldename": a.Login, "id": a.GUID}
+	if in.Grund != "" {
+		details["grund"] = in.Grund
+	}
+	if action == ad.Password {
+		details["wechsel_erzwungen"] = in.Wechseln
+	}
+	if err != nil {
+		details["fehler"] = err.Error()
+		s.adProtocol(r.Context(), sess.UserID, c.Tenant, "ad.konto.fehlgeschlagen."+string(action), details)
+		adFail(w, "ad aendern", err)
+		return
+	}
+	names := map[ad.Change]string{ad.Unlock: "ad.konto.entsperrt", ad.Disable: "ad.konto.deaktiviert", ad.Enable: "ad.konto.aktiviert",
+		ad.Password: "ad.konto.kennwort_gesetzt"}
+	s.adProtocol(r.Context(), sess.UserID, c.Tenant, names[action], details)
+	out := map[string]any{"konto": after}
+	if generated != "" {
+		out["kennwort"] = generated
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// adServiceGuard sperrt Änderungen, solange das Dienstkonto privilegiert ist.
+func (s *Server) adServiceGuard(c *adContext) error {
+	rep, err := c.dir.CheckRights(nil)
+	if err != nil {
+		return err
+	}
+	if rep.WriteLocked {
+		return &apiError{http.StatusConflict, "Ändern ist gesperrt: Das Dienstkonto hat zu viele Rechte (siehe Rechteprüfung)."}
+	}
+	return nil
+}
+
+func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	var in struct {
+		OU         string   `json:"ou_id"`
+		Vorname    string   `json:"vorname"`
+		Nachname   string   `json:"nachname"`
+		Login      string   `json:"anmeldename"`
+		UPNSuffix  string   `json:"upn_suffix"`
+		Mail       string   `json:"mail"`
+		Titel      string   `json:"titel"`
+		Abteilung  string   `json:"abteilung"`
+		Telefon    string   `json:"telefon"`
+		Kennwort   string   `json:"kennwort"`
+		Wechseln   bool     `json:"wechseln"`
+		Aktiv      bool     `json:"aktiv"`
+		Gruppen    []string `json:"gruppen"`
+		Grund      string   `json:"grund"`
+		Vorgesetzt string   `json:"vorgesetzt"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	for _, v := range []string{in.Vorname, in.Nachname, in.Mail, in.Titel, in.Abteilung, in.Telefon, in.UPNSuffix, in.Grund} {
+		if len(v) > 256 || strings.ContainsAny(v, "\x00\r\n") {
+			writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
+			return
+		}
+	}
+	if len(in.Gruppen) > 50 {
+		writeError(w, http.StatusBadRequest, "Höchstens 50 Gruppen.")
+		return
+	}
+	ouGUID, err := ad.ParseGUID(in.OU)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Ungültige ID.")
+		return
+	}
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
+	if err != nil {
+		adFail(w, "ad anlegen", err)
+		return
+	}
+	defer c.close()
+	if c.dir == nil {
+		adFail(w, "ad anlegen", errNoDirectory)
+		return
+	}
+	if !c.canWrite() {
+		writeError(w, http.StatusForbidden, "Keine Berechtigung.")
+		return
+	}
+	if err := s.adServiceGuard(c); err != nil {
+		adFail(w, "ad anlegen", err)
+		return
+	}
+	ou, err := c.dir.OUByGUID(ouGUID)
+	if err != nil {
+		adFail(w, "ad anlegen", err)
+		return
+	}
+	if !c.inScope(ou.DN, true) {
+		adFail(w, "ad anlegen", ad.ErrOutside)
+		return
+	}
+	n := ad.NewAccount{OUGUID: ouGUID, GivenName: in.Vorname, Surname: in.Nachname, Login: in.Login, UPNSuffix: in.UPNSuffix,
+		Mail: in.Mail, Title: in.Titel, Department: in.Abteilung, Phone: in.Telefon, Password: in.Kennwort, MustChange: in.Wechseln,
+		Enabled: in.Aktiv}
+	generated := ""
+	if n.Password == "" {
+		generated = suggestPassword()
+		n.Password = generated
+	}
+	// Gruppen nur aus freigegebenen OUs.
+	for _, g := range in.Gruppen {
+		gg, err := ad.ParseGUID(g)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "Ungültige ID.")
+			return
+		}
+		e, err := c.dir.ByGUID(gg, []string{"objectClass"})
+		if err != nil || !c.inScope(e.DN, false) {
+			writeError(w, http.StatusBadRequest, "Eine Gruppe liegt außerhalb der freigegebenen OUs.")
+			return
+		}
+		n.Groups = append(n.Groups, gg)
+	}
+	a, err := c.dir.Create(n)
+	details := map[string]any{"konto": a.DN, "anmeldename": in.Login, "ou": ou.DN, "gruppen": len(n.Groups), "aktiv": in.Aktiv}
+	if in.Grund != "" {
+		details["grund"] = in.Grund
+	}
+	if err != nil {
+		details["fehler"] = err.Error()
+		s.adProtocol(r.Context(), sess.UserID, c.Tenant, "ad.konto.fehlgeschlagen.anlegen", details)
+		adFail(w, "ad anlegen", err)
+		return
+	}
+	details["id"] = a.GUID
+	s.adProtocol(r.Context(), sess.UserID, c.Tenant, "ad.konto.angelegt", details)
+	out := map[string]any{"konto": a}
+	if generated != "" {
+		out["kennwort"] = generated
+	}
+	writeJSON(w, http.StatusCreated, out)
+}
+
+func (s *Server) handleADGroups(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
+	if err != nil {
+		adFail(w, "ad gruppen", err)
+		return
+	}
+	defer c.close()
+	if c.dir == nil {
+		adFail(w, "ad gruppen", errNoDirectory)
+		return
+	}
+	list, err := c.dir.Groups(c.scope(false), 1000)
+	if err != nil {
+		adFail(w, "ad gruppen", err)
+		return
+	}
+	out := []ad.Group{}
+	for _, g := range list {
+		if !g.Privileged {
+			out = append(out, g)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"gruppen": out})
+}
+
+func (s *Server) handleADPasswordSuggest(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"kennwort": suggestPassword()})
+}
+
+// Kennwortvorschlag: drei Wörter mit großem Anfang, Zahl und Zeichen, etwa
+// 60 Bit; erfüllt die Komplexitätsregel des AD.
+var passwordWords = strings.Fields(`Ahorn Ampel Anker Apfel Bach Balkon Banane Becher Berg Birke Blatt Blume Boot Brief Bruecke Buch
+Burg Dach Delfin Drache Eiche Eimer Eisen Elch Ente Erbse Falke Farn Feder Feld Fenster Fichte Fisch Flagge Floss Fluss Forelle
+Fuchs Gabel Garten Gras Hafen Hammer Hase Haus Hecht Heft Himmel Hirsch Honig Hund Igel Insel Jacke Kabel Kaffee Kamm Kanal Kerze
+Kiesel Kirsche Kissen Koffer Kompass Krone Kupfer Lampe Laterne Lerche Linde Loewe Luchs Marmor Meer Moewe Mond Moos Muehle Nebel
+Nest Nuss Oase Ofen Orgel Otter Palme Papier Pfeffer Pinsel Pilz Platane Quelle Rabe Rad Regen Reh Rose Saege Salbei Sand Schaf
+Schiff Schnee Segel Sonne Spiegel Stern Strand Tanne Taube Teller Tiger Tinte Tisch Turm Ulme Vogel Wagen Wald Wal Wasser Weide
+Wiese Wolke Wolle Zebra Zeder Ziege Zimt Zitrone Zwiebel`)
+
+func suggestPassword() string {
+	pick := func(n int) int {
+		v, err := rand.Int(rand.Reader, big.NewInt(int64(n)))
+		if err != nil {
+			panic(err)
+		}
+		return int(v.Int64())
+	}
+	parts := []string{passwordWords[pick(len(passwordWords))], passwordWords[pick(len(passwordWords))], passwordWords[pick(len(passwordWords))]}
+	signs := "!?#+*"
+	return strings.Join(parts, "-") + "-" + string(rune('0'+pick(10))) + string(rune('0'+pick(10))) + string(signs[pick(len(signs))])
+}
