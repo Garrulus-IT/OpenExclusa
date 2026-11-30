@@ -45,6 +45,9 @@ func (s *Server) adRoutes(mux *http.ServeMux, protected func(http.HandlerFunc) h
 	mux.Handle("POST /api/v1/ad/{mandant}/konten/{id}/{aktion}", protected(s.handleADChange))
 	mux.Handle("GET /api/v1/ad/{mandant}/gruppen", protected(s.handleADGroups))
 	mux.Handle("GET /api/v1/ad/{mandant}/kennwort-vorschlag", protected(s.handleADPasswordSuggest))
+	mux.Handle("GET /api/v1/ad/{mandant}/vorlagen", protected(s.handleADTemplates))
+	mux.Handle("PUT /api/v1/ad/{mandant}/vorlagen", protected(s.handleADTemplatePut))
+	mux.Handle("DELETE /api/v1/ad/{mandant}/vorlagen/{id}", protected(s.handleADTemplateDelete))
 }
 
 type adRelease struct {
@@ -637,6 +640,7 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 		Titel      string   `json:"titel"`
 		Abteilung  string   `json:"abteilung"`
 		Telefon    string   `json:"telefon"`
+		Beschreib  string   `json:"beschreibung"`
 		Kennwort   string   `json:"kennwort"`
 		Wechseln   bool     `json:"wechseln"`
 		Aktiv      bool     `json:"aktiv"`
@@ -647,7 +651,7 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	for _, v := range []string{in.Vorname, in.Nachname, in.Mail, in.Titel, in.Abteilung, in.Telefon, in.UPNSuffix, in.Grund} {
+	for _, v := range []string{in.Vorname, in.Nachname, in.Mail, in.Titel, in.Abteilung, in.Telefon, in.UPNSuffix, in.Grund, in.Beschreib} {
 		if len(v) > 256 || strings.ContainsAny(v, "\x00\r\n") {
 			writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
 			return
@@ -690,7 +694,7 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n := ad.NewAccount{OUGUID: ouGUID, GivenName: in.Vorname, Surname: in.Nachname, Login: in.Login, UPNSuffix: in.UPNSuffix,
-		Mail: in.Mail, Title: in.Titel, Department: in.Abteilung, Phone: in.Telefon, Password: in.Kennwort, MustChange: in.Wechseln,
+		Mail: in.Mail, Title: in.Titel, Department: in.Abteilung, Phone: in.Telefon, Description: in.Beschreib, Password: in.Kennwort, MustChange: in.Wechseln,
 		Enabled: in.Aktiv}
 	generated := ""
 	if n.Password == "" {

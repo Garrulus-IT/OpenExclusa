@@ -515,19 +515,20 @@ func explain(err error) error {
 
 // NewAccount sind die Angaben für ein neues Konto.
 type NewAccount struct {
-	OUGUID     []byte
-	GivenName  string
-	Surname    string
-	Login      string // sAMAccountName
-	UPNSuffix  string // ohne @
-	Mail       string
-	Title      string
-	Department string
-	Phone      string
-	Password   string
-	MustChange bool
-	Enabled    bool
-	Groups     [][]byte // objectGUIDs der Gruppen
+	OUGUID      []byte
+	GivenName   string
+	Surname     string
+	Login       string // sAMAccountName
+	UPNSuffix   string // ohne @
+	Mail        string
+	Title       string
+	Department  string
+	Phone       string
+	Description string
+	Password    string
+	MustChange  bool
+	Enabled     bool
+	Groups      [][]byte // objectGUIDs der Gruppen
 }
 
 // Create legt ein Konto in der OU an, setzt das Kennwort und aktiviert es
@@ -559,6 +560,7 @@ func (d *Directory) Create(n NewAccount) (Account, error) {
 	set("title", n.Title)
 	set("department", n.Department)
 	set("telephoneNumber", n.Phone)
+	set("description", n.Description)
 	if n.UPNSuffix != "" {
 		req.Attribute("userPrincipalName", []string{n.Login + "@" + n.UPNSuffix})
 	}

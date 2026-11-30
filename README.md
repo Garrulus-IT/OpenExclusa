@@ -24,6 +24,8 @@ Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md
 - **Pflege:** Angaben bearbeiten (Funktion, Abteilung, Telefon, Mobil, Adresse, Büro, Beschreibung), Ablaufdatum setzen,
   Gruppen zuweisen und entfernen, **Austritt** in einem Schritt (Ablaufdatum, Vermerk, Gruppen weg, am Tag selbst
   deaktivieren; gelöscht wird nichts), **Verlauf** je Konto (auch für Verwalter und Leser), Export als CSV.
+- **Vorlagen je OU:** Gruppen, Funktion, Abteilung, UPN-Suffix, Beschreibung, Kennwortwechsel und „sofort aktiv“
+  werden beim Anlegen vorbelegt (Vorlage der OU oder der nächsten darüber), gebunden an die objectGUID.
 - **Neues Konto** in einer OU mit Freigabe „Ändern“: Vor- und Nachname, Anmeldename (Vorschlag ohne Umlaute), UPN,
   Adresse, Funktion, Abteilung, Telefon, Gruppen aus den freigegebenen OUs, Kennwort, sofort aktiv oder nicht; auch
   „wie dieses Konto“ (OU, Funktion, Abteilung, Gruppen übernommen).
@@ -47,7 +49,7 @@ Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md
 
 ## Noch nicht in 0.1.0
 
-Anträge der Vorgesetzten und Portal, Vorlagen je OU mit Vererbung, Mails (Exchange über
+Anträge der Vorgesetzten und Portal, Mails (Exchange über
 SMTP), anpassbares Erscheinungsbild (Datenmodell beschlossen), Verschieben zwischen OUs, Klick-Demo, Handbuch auf
 Englisch. Die Rechteprüfung kann das erweiterte Recht „Kennwort zurücksetzen“ nicht ablesen; es zeigt sich beim
 ersten Zurücksetzen.

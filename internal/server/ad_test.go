@@ -171,8 +171,9 @@ func TestADUeberAPI(t *testing.T) {
 	}
 
 	// Angaben, Ablauf, Gruppen, Verlauf, Austritt, Export.
-	code, body = verw.do(http.MethodPatch, base+"/konten/"+eva, map[string]any{"felder": map[string]string{"titel": "Sachbearbeitung", "telefon": "+49 30 1234"}, "grund": "Ticket 1"})
-	if code != http.StatusOK || !strings.Contains(body, `"titel":"Sachbearbeitung"`) {
+	titel := "Sachbearbeitung " + newID()[:6]
+	code, body = verw.do(http.MethodPatch, base+"/konten/"+eva, map[string]any{"felder": map[string]string{"titel": titel, "telefon": "+49 30 1234"}, "grund": "Ticket 1"})
+	if code != http.StatusOK || !strings.Contains(body, `"titel":"`+titel+`"`) {
 		t.Fatalf("Bearbeiten: %d %s", code, body)
 	}
 	if code, _ := verw.do(http.MethodPatch, base+"/konten/"+eva, map[string]any{"felder": map[string]string{"userAccountControl": "0"}}); code != http.StatusConflict {
@@ -234,6 +235,22 @@ func TestADUeberAPI(t *testing.T) {
 		t.Fatalf("Austritt: %d %s", code, body)
 	}
 	f.expectAudit(t, "ad.konto.austritt", "api.neuling", "Ende Vertrag")
+
+	// Vorlagen je OU.
+	if code, _ := verw.do(http.MethodPut, base+"/vorlagen", map[string]any{"ou_id": testOU, "gruppen": []string{gid}}); code != http.StatusForbidden {
+		t.Fatalf("Verwalter legt Vorlage an: %d", code)
+	}
+	if code, body := admin.do(http.MethodPut, base+"/vorlagen", map[string]any{"ou_id": testOU, "gruppen": []string{gid}, "abteilung": "Bau", "wechseln": true, "aktiv": true}); code != http.StatusOK {
+		t.Fatalf("Vorlage: %d %s", code, body)
+	}
+	if code, _ := admin.do(http.MethodPut, base+"/vorlagen", map[string]any{"ou_id": mitOU}); code != http.StatusForbidden {
+		t.Fatalf("Vorlage in Lese-OU: %d", code)
+	}
+	code, body = leser.get(base + "/vorlagen")
+	if code != http.StatusOK || !strings.Contains(body, "Abteilung Bau") || !strings.Contains(body, `"abteilung":"Bau"`) {
+		t.Fatalf("Vorlagen lesen: %d %s", code, body)
+	}
+	f.expectAudit(t, "ad.vorlage.angelegt", "OU=Test", "Bau")
 
 	code, body = verw.get(base + "/rechte")
 	if code != http.StatusOK || !strings.Contains(body, `"schreiben_gesperrt":false`) {
