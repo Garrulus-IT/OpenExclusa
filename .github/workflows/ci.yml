@@ -126,6 +126,13 @@ jobs:
           abbild=$(ls dist/openexclusa_*_amd64.oci.tar)
           # sudo -E reicht die Umgebung nicht mehr überall durch, daher ausdrücklich.
           sudo env OPENEXCLUSA_PROBE_PSQL="$OPENEXCLUSA_PROBE_PSQL" sh tools/probe/container.sh "$abbild"
+      # Für die Installation mit Docker: Compose-Dateien und das Skript zum
+      # Delegieren der Rechte mit ins Artefakt (nicht in SHA256SUMS).
+      - name: Docker-Dateien beilegen
+        run: |
+          mkdir -p dist/docker
+          cp deploy/docker/compose.yaml deploy/docker/rollen.sh deploy/docker/env.beispiel deploy/docker/LIESMICH.md \
+            tools/ad/rechte-delegieren.ps1 dist/docker/
       # Der Bau ist reproduzierbar: Wer denselben Commit baut, erhält dieselben
       # Prüfsummen (dist/SHA256SUMS).
       - name: Programme als Artefakt ablegen
