@@ -343,5 +343,14 @@
   "ad.bald_ablauf": "Accounts expiring within 30 days ({1})",
   "ad.bald_kennwort": "Password expires within 14 days ({1})",
   "ad.wie_dieses": "New account like this",
-  "ad.wie_hinweis": "Template: {1}. OU, job title, department and the groups in the released OUs are copied."
+  "ad.wie_hinweis": "Template: {1}. OU, job title, department and the groups in the released OUs are copied.",
+  "ad.vorlagen_titel": "Templates per OU",
+  "ad.vorlagen_text": "When creating an account in an OU, OpenExclusa prefills groups and details from that OU’s template, otherwise from the nearest OU above. Everything stays editable in the form.",
+  "ad.vorgaben": "Defaults",
+  "ad.bearbeiten_kurz": "Edit",
+  "ad.frage_vorlage_weg": "Remove template for “{1}”?",
+  "ad.vorlage_neu": "Create or change template",
+  "ad.ou_waehlen_kurz": "Choose OU …",
+  "ad.vorlage_hinweis": "Prefilled from the template for {1}.",
+  "ad.gruppen_kopf": "Groups"
 }

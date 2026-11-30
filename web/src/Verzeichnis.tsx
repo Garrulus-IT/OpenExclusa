@@ -762,6 +762,31 @@ interface Gruppe {
   name: string;
 }
 
+interface Vorlage {
+  id: string;
+  ou_id: string;
+  dn: string;
+  gefunden: boolean;
+  gruppen: Gruppe[];
+  abteilung: string;
+  titel: string;
+  upn_suffix: string;
+  beschreibung: string;
+  wechseln: boolean;
+  aktiv: boolean;
+}
+
+/** Vorlage der OU selbst oder der nächsten darüber. */
+function vorlageFuer(dn: string, vorlagen: Vorlage[]): Vorlage | undefined {
+  const l = dn.toLowerCase();
+  let best: Vorlage | undefined;
+  for (const v of vorlagen) {
+    const b = v.dn.toLowerCase();
+    if (v.gefunden && (l === b || l.endsWith("," + b)) && (!best || b.length > best.dn.length)) best = v;
+  }
+  return best;
+}
+
 export function Eintritt({ mandant }: { mandant: string }) {
   const t = useT();
   const { status, fehler } = useStatus(mandant, true);
@@ -778,12 +803,15 @@ export function Eintritt({ mandant }: { mandant: string }) {
     titel: "",
     abteilung: "",
     telefon: "",
+    beschreibung: "",
     kennwort: "",
     wechseln: true,
     aktiv: true,
     gruppen: [] as string[],
     grund: "",
   };
+  const [vorlagen, setVorlagen] = useState<Vorlage[]>([]);
+  const [angewendet, setAngewendet] = useState("");
   const [f, setF] = useState(leer);
   const [loginHand, setLoginHand] = useState(false);
   const [ergebnis, setErgebnis] = useState<{ konto: AdKonto; kennwort?: string } | null>(null);
@@ -796,18 +824,45 @@ export function Eintritt({ mandant }: { mandant: string }) {
     if (!status?.verbunden || !status.anbindung) return;
     setF((x) => ({ ...x, upn_suffix: x.upn_suffix || domaene(status.anbindung!.basis) }));
     ausfuehren(async () => {
-      const [o, g] = await Promise.all([
+      const [o, g, v] = await Promise.all([
         api<{ ous: OU[] }>("GET", `/api/v1/ad/${mandant}/ous`),
         api<{ gruppen: Gruppe[] }>("GET", `/api/v1/ad/${mandant}/gruppen`),
+        api<{ vorlagen: Vorlage[] }>("GET", `/api/v1/ad/${mandant}/vorlagen`),
       ]);
       setOus(o.ous);
       setGruppen(g.gruppen);
+      setVorlagen(v.vorlagen);
     });
   }, [status, mandant, ausfuehren]);
   useEffect(() => {
     if (!f.ou_id && schreibOUs[0]) setF((x) => ({ ...x, ou_id: schreibOUs[0]!.id }));
   }, [schreibOUs, f.ou_id]);
   const [vorbild, setVorbild] = useState("");
+  // Vorlage der gewählten OU anwenden (nicht beim Kopieren eines Kontos).
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("wie")) return;
+    const ou = ous.find((o) => o.id === f.ou_id);
+    if (!ou) return;
+    const v = vorlageFuer(ou.dn, vorlagen);
+    const key = (v?.id ?? "") + ou.id;
+    if (key === angewendet) return;
+    setAngewendet(key);
+    if (!v) return;
+    setF((x) => ({
+      ...x,
+      gruppen: v.gruppen.map((g) => g.id),
+      abteilung: v.abteilung || x.abteilung,
+      titel: v.titel || x.titel,
+      upn_suffix: v.upn_suffix || x.upn_suffix,
+      beschreibung: v.beschreibung || x.beschreibung,
+      wechseln: v.wechseln,
+      aktiv: v.aktiv,
+    }));
+  }, [f.ou_id, ous, vorlagen, angewendet]);
+  const aktiveVorlage = (() => {
+    const ou = ous.find((o) => o.id === f.ou_id);
+    return ou ? vorlageFuer(ou.dn, vorlagen) : undefined;
+  })();
   useEffect(() => {
     const wie = new URLSearchParams(window.location.search).get("wie");
     if (!wie || !ous.length || vorbild) return;
@@ -862,6 +917,7 @@ export function Eintritt({ mandant }: { mandant: string }) {
           <h2>{t("ad.eintritt_titel")}</h2>
           <p className="leise">{t("ad.eintritt_text")}</p>
           {vorbild && vorbild !== "-" && <p className="hinweis-text">{t("ad.wie_hinweis", vorbild)}</p>}
+          {!vorbild && aktiveVorlage && <p className="hinweis-text">{t("ad.vorlage_hinweis", ouPfad(aktiveVorlage.dn))}</p>}
           {schreibOUs.length === 0 && <p className="hinweis-text">{t("ad.keine_schreib_ou")}</p>}
           <label className="feld">
             <span>{t("ad.ou")}</span>
@@ -915,6 +971,10 @@ export function Eintritt({ mandant }: { mandant: string }) {
             <label className="feld">
               <span>{t("ad.abteilung")}</span>
               <input value={f.abteilung} onChange={(e) => setze("abteilung", e.target.value)} maxLength={128} />
+            </label>
+            <label className="feld">
+              <span>{t("ad.beschreibung")}</span>
+              <input value={f.beschreibung} onChange={(e) => setze("beschreibung", e.target.value)} maxLength={256} />
             </label>
           </div>
           <fieldset className="gruppen-wahl">
@@ -1218,6 +1278,8 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
         </section>
       )}
 
+      {status.anbindung && ous && <Vorlagen mandant={mandant} ous={ous} freigaben={status.freigaben} />}
+
       {bericht && (
         <section className="panel">
           <h2>{t("ad.rechte_titel")}</h2>
@@ -1256,5 +1318,147 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
       )}
       {element}
     </div>
+  );
+}
+
+function Vorlagen({ mandant, ous, freigaben }: { mandant: string; ous: OU[]; freigaben: Freigabe[] }) {
+  const t = useT();
+  const { ausfuehren, anzeige } = useMeldung(t);
+  const { fragen, element } = useFrage();
+  const [vorlagen, setVorlagen] = useState<Vorlage[]>([]);
+  const [gruppen, setGruppen] = useState<Gruppe[]>([]);
+  const leer = { ou_id: "", gruppen: [] as string[], abteilung: "", titel: "", upn_suffix: "", beschreibung: "", wechseln: true, aktiv: true };
+  const [f, setF] = useState(leer);
+  const laden = useCallback(async () => {
+    const [v, g] = await Promise.all([
+      api<{ vorlagen: Vorlage[] }>("GET", `/api/v1/ad/${mandant}/vorlagen`),
+      api<{ gruppen: Gruppe[] }>("GET", `/api/v1/ad/${mandant}/gruppen`),
+    ]);
+    setVorlagen(v.vorlagen);
+    setGruppen(g.gruppen);
+  }, [mandant]);
+  useEffect(() => {
+    ausfuehren(laden);
+  }, [laden, ausfuehren]);
+  const schreib = freigaben.filter((x) => x.modus === "schreiben" && x.gefunden).map((x) => x.dn.toLowerCase());
+  const wahl = ous.filter((o) => schreib.some((b) => o.dn.toLowerCase() === b || o.dn.toLowerCase().endsWith("," + b)));
+  const bearbeite = (v: Vorlage) =>
+    setF({ ou_id: v.ou_id, gruppen: v.gruppen.map((g) => g.id), abteilung: v.abteilung, titel: v.titel, upn_suffix: v.upn_suffix, beschreibung: v.beschreibung, wechseln: v.wechseln, aktiv: v.aktiv });
+  return (
+    <section className="panel">
+      <h2>{t("ad.vorlagen_titel")}</h2>
+      <p className="leise">{t("ad.vorlagen_text")}</p>
+      {vorlagen.length > 0 && (
+        <div className="tabelle-rahmen">
+          <table className="daten">
+            <thead>
+              <tr>
+                <th>{t("ad.ou")}</th>
+                <th>{t("ad.gruppen_kopf")}</th>
+                <th>{t("ad.vorgaben")}</th>
+                <th>{t("verw.aktionen")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {vorlagen.map((v) => (
+                <tr key={v.id}>
+                  <td>
+                    {ouPfad(v.dn)}
+                    {!v.gefunden && <span className="marke-art">{t("ad.ou_fehlt")}</span>}
+                  </td>
+                  <td>{v.gruppen.map((g) => g.name).join(", ") || "–"}</td>
+                  <td>{[v.titel, v.abteilung, v.upn_suffix && "@" + v.upn_suffix, v.aktiv ? t("ad.sofort_aktiv") : ""].filter(Boolean).join(" · ") || "–"}</td>
+                  <td>
+                    <div className="reihe">
+                      <button className="klein" onClick={() => bearbeite(v)}>
+                        {t("ad.bearbeiten_kurz")}
+                      </button>
+                      <button
+                        className="klein"
+                        onClick={() =>
+                          fragen(t("ad.frage_vorlage_weg", ouPfad(v.dn)), t("ad.entfernen"), () =>
+                            ausfuehren(async () => {
+                              await api("DELETE", `/api/v1/ad/${mandant}/vorlagen/${v.id}`);
+                              await laden();
+                            }),
+                          )
+                        }
+                      >
+                        {t("ad.entfernen")}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {wahl.length === 0 ? (
+        <p className="hinweis-text">{t("ad.keine_schreib_ou")}</p>
+      ) : (
+        <form
+          className="unterpanel formular"
+          onSubmit={(e) => {
+            e.preventDefault();
+            ausfuehren(async () => {
+              await api("PUT", `/api/v1/ad/${mandant}/vorlagen`, f);
+              setF(leer);
+              await laden();
+            }, t("konto.gespeichert"));
+          }}
+        >
+          <h3>{t("ad.vorlage_neu")}</h3>
+          <label className="feld">
+            <span>{t("ad.ou")}</span>
+            <select value={f.ou_id} onChange={(e) => setF({ ...f, ou_id: e.target.value })} required>
+              <option value="">{t("ad.ou_waehlen_kurz")}</option>
+              {wahl.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {ouPfad(o.dn)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="raster-2">
+            {(["titel", "abteilung", "upn_suffix", "beschreibung"] as const).map((k) => (
+              <label className="feld" key={k}>
+                <span>{t("ad." + k)}</span>
+                <input value={f[k]} maxLength={k === "beschreibung" ? 256 : 128} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+              </label>
+            ))}
+          </div>
+          <fieldset className="gruppen-wahl">
+            <legend>{t("ad.gruppen", f.gruppen.length)}</legend>
+            {gruppen.length === 0 && <p className="leise">{t("ad.keine_gruppen")}</p>}
+            <div className="haken-gruppe">
+              {gruppen.map((g) => (
+                <label key={g.id} className="haken-feld" title={g.dn}>
+                  <input
+                    type="checkbox"
+                    checked={f.gruppen.includes(g.id)}
+                    onChange={(e) => setF({ ...f, gruppen: e.target.checked ? [...f.gruppen, g.id] : f.gruppen.filter((x) => x !== g.id) })}
+                  />
+                  <span>{g.name}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <label className="haken-feld">
+            <input type="checkbox" checked={f.wechseln} onChange={(e) => setF({ ...f, wechseln: e.target.checked })} />
+            <span>{t("ad.wechseln")}</span>
+          </label>
+          <label className="haken-feld">
+            <input type="checkbox" checked={f.aktiv} onChange={(e) => setF({ ...f, aktiv: e.target.checked })} />
+            <span>{t("ad.sofort_aktiv")}</span>
+          </label>
+          {anzeige}
+          <div className="reihe">
+            <button className="knopf voll">{t("verw.speichern")}</button>
+          </div>
+        </form>
+      )}
+      {element}
+    </section>
   );
 }

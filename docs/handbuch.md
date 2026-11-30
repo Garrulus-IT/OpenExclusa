@@ -17,7 +17,9 @@ Verzeichnis (Verwaltung › Verzeichnis, Gruppe → Rolle).
 2. **Verwaltung › Verzeichnis:** LDAPS-Anbindung mit dem Dienstkonto anlegen und testen.
 3. **Verwaltung › Active Directory:** die Anbindung für die Kontenverwaltung wählen, OUs freigeben. Zum Ausprobieren
    zuerst nur eine Test-OU mit „Ändern“, die übrigen OUs mit „Lesen“ oder gar nicht.
-4. **Rechteprüfung** ansehen: Alles „passt“, nichts „zu viel“. „Ungeprüft“ beim Kennwort ist normal.
+4. **Vorlagen je OU** (gleiche Seite): Gruppen und Vorgaben, die beim Anlegen in dieser OU und darunter vorbelegt
+   werden.
+5. **Rechteprüfung** ansehen: Alles „passt“, nichts „zu viel“. „Ungeprüft“ beim Kennwort ist normal.
 
 ## Alltag
 
