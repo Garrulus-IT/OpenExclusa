@@ -12,6 +12,7 @@ import { Anmeldung } from "./Anmeldung";
 import { Konto } from "./Konto";
 import { Verwaltung } from "./Verwaltung";
 import { Eintritt, Heute, KontenSeite, Organisation } from "./Verzeichnis";
+import { Antraege } from "./Antraege";
 import { ladeTexte, TexteKontext, useT, useTexte, type Texte } from "./texte";
 import { aktuellesThema, wechsleThema } from "./thema";
 import { adresse, innerhalb, sicheresZiel } from "./basis";
@@ -31,7 +32,13 @@ const BEREICHE = [
   { pfad: "/konten", symbol: "s-konten", text: "rahmen.konten" },
   { pfad: "/eintritt", symbol: "s-eintritt", text: "rahmen.eintritt" },
   { pfad: "/organisation", symbol: "s-organisation", text: "rahmen.organisation" },
+  { pfad: "/antraege", symbol: "s-antraege", text: "rahmen.antraege" },
 ] as const;
+
+// Antragsteller sehen nur ihre Anträge.
+function bereicheFuer(rolle: string | undefined) {
+  return rolle === "antrag" ? BEREICHE.filter((b) => b.pfad === "/antraege") : BEREICHE;
+}
 
 function Symbole() {
   return (
@@ -53,6 +60,10 @@ function Symbole() {
           <rect x="3" y="16" width="6" height="5" rx="1" />
           <rect x="15" y="16" width="6" height="5" rx="1" />
           <path d="M12 8v4M6 16v-4h12v4" />
+        </symbol>
+        <symbol id="s-antraege" viewBox="0 0 24 24">
+          <path d="M6 3h9l4 4v14H6z" />
+          <path d="M14 3v5h5M9 12h7M9 16h5" />
         </symbol>
         <symbol id="s-verwaltung" viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="3" />
@@ -188,8 +199,8 @@ function Rahmen({
               </span>
             </label>
           )}
-          {punkt("/", "s-uebersicht", t("rahmen.uebersicht"), pfad === "/")}
-          {BEREICHE.map((b) => (
+          {mandant?.rolle !== "antrag" && punkt("/", "s-uebersicht", t("rahmen.uebersicht"), pfad === "/")}
+          {bereicheFuer(mandant?.rolle).map((b) => (
             <span key={b.pfad} className="nav-rahmen">
               {punkt(b.pfad, b.symbol, t(b.text), pfad.startsWith(b.pfad))}
             </span>
@@ -223,8 +234,8 @@ function Rahmen({
               <Symbol id="s-menue" />
               <span>{t("rahmen.menue")}</span>
             </button>
-            <h1 className="pfad">{titelFuer(pfad, t)}</h1>
-            {mandant && <Suche />}
+            <h1 className="pfad">{mandant?.rolle === "antrag" && !pfad.startsWith("/konto") ? t("rahmen.antraege") : titelFuer(pfad, t)}</h1>
+            {mandant && mandant.rolle !== "antrag" && <Suche />}
             {mandant && <span className="mandant-hinweis">{mandant.name}</span>}
           </header>
           <main className="inhalt" id="inhalt" tabIndex={-1}>
@@ -411,6 +422,8 @@ export function App() {
     if (pfad.startsWith("/verwaltung")) seite = <Verwaltung ich={ich} pfad={pfad} mandant={mandant?.id ?? ""} onMandant={waehle} />;
     else if (pfad.startsWith("/konto")) seite = <Konto ich={ich} onGeaendert={ladeIch} />;
     else if (!mandant) seite = <KeinMandant />;
+    else if (pfad.startsWith("/antraege") || mandant.rolle === "antrag")
+      seite = <Antraege key={mandant.id} mandant={mandant.id} rolle={mandant.rolle ?? ""} />;
     else if (pfad === "/") seite = <Heute key={mandant.id} mandant={mandant.id} name={mandant.name} />;
     else if (pfad.startsWith("/konten")) seite = <KontenSeite key={mandant.id + window.location.search} mandant={mandant.id} pfad={pfad} />;
     else if (pfad.startsWith("/eintritt")) seite = <Eintritt key={mandant.id} mandant={mandant.id} />;

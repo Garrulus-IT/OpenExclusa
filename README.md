@@ -29,6 +29,8 @@ Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md
 - **Neues Konto** in einer OU mit Freigabe „Ändern“: Vor- und Nachname, Anmeldename (Vorschlag ohne Umlaute), UPN,
   Adresse, Funktion, Abteilung, Telefon, Gruppen aus den freigegebenen OUs, Kennwort, sofort aktiv oder nicht; auch
   „wie dieses Konto“ (OU, Funktion, Abteilung, Gruppen übernommen).
+- **Anträge der Vorgesetzten:** Eintritt, Austritt, Änderung melden (eigene Rolle „Antragsteller“, sieht nur die
+  eigenen Anträge); Verwalter legen das Konto aus dem Antrag heraus an, erledigen oder lehnen mit Begründung ab.
 - **Organisation:** Baum der OUs mit ihren Freigaben.
 - **Heute:** gesperrte Konten zum Entsperren, Zahl der deaktivierten, Konten mit Ablauf in 30 Tagen, Kennwörter mit
   Ablauf in 14 Tagen, Stand der Rechteprüfung.
@@ -41,7 +43,8 @@ Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md
   die Domänen-Admins ändern, sperrt OpenExclusa jede Änderung.
 - **Skript zum Delegieren** der Rechte: [`tools/ad/rechte-delegieren.ps1`](tools/ad/rechte-delegieren.ps1)
   (PowerShell, über die GUIDs des Schemas, mit `-WhatIf`, `-Pruefen`, `-Entfernen`).
-- **Rollen** je Mandant: Admin (Einstellungen, Freigaben), Verwalter (First Level: ändern), Leser (nur lesen).
+- **Rollen** je Mandant: Admin (Einstellungen, Freigaben), Verwalter (First Level: ändern), Leser (nur lesen),
+  Antragsteller (nur Anträge).
   Anmeldung mit Passwort und zweitem Faktor, über das Verzeichnis (LDAPS, Gruppe → Rolle) oder Firmen-Login (OIDC).
 - **Audit-Log** mit Hash-Kette: jede Änderung im AD mit Person, Konto, Grund, auch fehlgeschlagene Versuche.
 - **Auslieferung:** Container-Abbild (OCI, ohne Betriebssystem, Nicht-root, schreibgeschützt), Docker Compose mit
@@ -49,8 +52,7 @@ Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md
 
 ## Noch nicht in 0.1.0
 
-Anträge der Vorgesetzten und Portal, Mails (Exchange über
-SMTP), anpassbares Erscheinungsbild (Datenmodell beschlossen), Verschieben zwischen OUs, Klick-Demo, Handbuch auf
+Benachrichtigung per Mail (Exchange über SMTP), anpassbares Erscheinungsbild (Datenmodell beschlossen), Verschieben zwischen OUs, Klick-Demo, Handbuch auf
 Englisch. Die Rechteprüfung kann das erweiterte Recht „Kennwort zurücksetzen“ nicht ablesen; es zeigt sich beim
 ersten Zurücksetzen.
 

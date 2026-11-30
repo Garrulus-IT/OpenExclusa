@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api";
 import { navigiere } from "./App";
+import type { Antrag } from "./Antraege";
 import { adresse } from "./basis";
 import { datum, useT, useTexte, type T } from "./texte";
 import { useFrage, useMeldung } from "./Verwaltung";
@@ -178,6 +179,7 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
   const [deaktiviert, setDeaktiviert] = useState<number | null>(null);
   const [bald, setBald] = useState<{ ablauf: AdKonto[]; kennwort: AdKonto[] }>({ ablauf: [], kennwort: [] });
   const [bericht, setBericht] = useState<Bericht | null>(null);
+  const [offen, setOffen] = useState<number | null>(null);
   const { ausfuehren, anzeige } = useMeldung(t);
   const laden = useCallback(async () => {
     const [g, d, alle] = await Promise.all([
@@ -201,6 +203,9 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
       api<Bericht>("GET", `/api/v1/ad/${mandant}/rechte`)
         .then(setBericht)
         .catch(() => setBericht(null));
+      api<{ antraege: unknown[] }>("GET", `/api/v1/antraege/${mandant}?status=offen`)
+        .then((r) => setOffen(r.antraege.length))
+        .catch(() => setOffen(null));
     }
   }, [status, mandant, laden, ausfuehren]);
   if (fehler) return <p className="meldung fehler">{fehler}</p>;
@@ -239,6 +244,13 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
               {t("ad.kachel_freigaben", status.freigaben.filter((f) => f.modus === "schreiben").length)}
             </div>
           </div>
+          {offen !== null && (
+            <a className="kachel" href={adresse("/antraege")} onClick={(e) => (e.preventDefault(), navigiere("/antraege"))}>
+              <div className="lab">{t("antrag.kachel")}</div>
+              <div className="wert">{offen}</div>
+              <div className="dazu">{t("antrag.kachel_text")}</div>
+            </a>
+          )}
           {bericht && (
             <a className="kachel" href={adresse("/verwaltung/ad")} onClick={(e) => (e.preventDefault(), navigiere("/verwaltung/ad"))}>
               <div className="lab">{t("ad.rechte_titel")}</div>
@@ -875,6 +887,30 @@ export function Eintritt({ mandant }: { mandant: string }) {
       })
       .catch(() => setVorbild("-"));
   }, [ous, gruppen, schreibOUs, mandant, vorbild]);
+  // Vorbelegung aus einem Antrag der Vorgesetzten.
+  const antragId = new URLSearchParams(window.location.search).get("antrag") ?? "";
+  const [antrag, setAntrag] = useState<Antrag | null>(null);
+  useEffect(() => {
+    if (!antragId || !schreibOUs.length || antrag) return;
+    api<{ antrag: Antrag }>("GET", `/api/v1/antraege/${mandant}/${antragId}`)
+      .then(({ antrag: a }) => {
+        setAntrag(a);
+        const d = a.daten as Record<string, string>;
+        const ou = schreibOUs.find((o) => o.id === d.ou_id) ?? schreibOUs.find((o) => !!d.ou && o.dn.toLowerCase() === d.ou.toLowerCase());
+        setF((x) => ({
+          ...x,
+          ou_id: ou?.id ?? x.ou_id,
+          vorname: d.vorname ?? "",
+          nachname: d.nachname ?? "",
+          anmeldename: vorschlagLogin(d.vorname ?? "", d.nachname ?? ""),
+          titel: d.titel || x.titel,
+          abteilung: d.abteilung || x.abteilung,
+          telefon: d.telefon ?? "",
+          grund: t("antrag.grund_nr", a.nummer),
+        }));
+      })
+      .catch(() => undefined);
+  }, [antragId, schreibOUs, mandant, antrag, t]);
   if (fehler) return <p className="meldung fehler">{fehler}</p>;
   if (!status) return <p>{t("verw.laedt")}</p>;
   const setze = (k: keyof typeof leer, v: string | boolean) => {
@@ -910,6 +946,17 @@ export function Eintritt({ mandant }: { mandant: string }) {
             e.preventDefault();
             ausfuehren(async () => {
               const r = await api<{ konto: AdKonto; kennwort?: string }>("POST", `/api/v1/ad/${mandant}/konten`, f);
+              if (antrag?.status === "offen") {
+                const bis = antrag.daten.befristet_bis;
+                if (typeof bis === "string" && bis)
+                  await api("POST", `/api/v1/ad/${mandant}/konten/${r.konto.id}/ablauf`, { datum: bis, grund: f.grund }).catch(() => undefined);
+                await api("POST", `/api/v1/antraege/${mandant}/${antrag.id}/entscheiden`, {
+                  status: "erledigt",
+                  antwort: t("antrag.antwort_angelegt", r.konto.anmeldename),
+                  konto_id: r.konto.id,
+                }).catch(() => undefined);
+                setAntrag({ ...antrag, status: "erledigt" });
+              }
               setErgebnis(r);
             });
           }}
@@ -917,6 +964,13 @@ export function Eintritt({ mandant }: { mandant: string }) {
           <h2>{t("ad.eintritt_titel")}</h2>
           <p className="leise">{t("ad.eintritt_text")}</p>
           {vorbild && vorbild !== "-" && <p className="hinweis-text">{t("ad.wie_hinweis", vorbild)}</p>}
+          {antrag && (
+            <p className="hinweis-text">
+              {t("antrag.eintritt_hinweis", antrag.nummer, antrag.von || "–")}
+              {typeof antrag.daten.beginn === "string" && " " + t("antrag.beginn_hinweis", antrag.daten.beginn)}
+              {typeof antrag.daten.bemerkung === "string" && " " + antrag.daten.bemerkung}
+            </p>
+          )}
           {!vorbild && aktiveVorlage && <p className="hinweis-text">{t("ad.vorlage_hinweis", ouPfad(aktiveVorlage.dn))}</p>}
           {schreibOUs.length === 0 && <p className="hinweis-text">{t("ad.keine_schreib_ou")}</p>}
           <label className="feld">

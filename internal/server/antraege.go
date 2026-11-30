@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/garrulus-it/openexclusa/internal/ad"
+)
+
+// Anträge der Vorgesetzten (Rolle „antrag“) an den First Level. Wer einen
+// Antrag stellt, sieht nur die eigenen; Verwalter und Admins sehen alle des
+// Mandanten und entscheiden. Inhalt ist eine kleine, feste Menge an Feldern,
+// geprüft hier und in der Datenbank (Größe).
+
+func (s *Server) antragRoutes(mux *http.ServeMux, protected func(http.HandlerFunc) http.Handler) {
+	mux.Handle("GET /api/v1/antraege/{mandant}", protected(s.handleRequestList))
+	mux.Handle("POST /api/v1/antraege/{mandant}", protected(s.handleRequestCreate))
+	mux.Handle("GET /api/v1/antraege/{mandant}/ziele", protected(s.handleRequestTargets))
+	mux.Handle("GET /api/v1/antraege/{mandant}/{id}", protected(s.handleRequestGet))
+	mux.Handle("POST /api/v1/antraege/{mandant}/{id}/entscheiden", protected(s.handleRequestDecide))
+	mux.Handle("POST /api/v1/antraege/{mandant}/{id}/zurueckziehen", protected(s.handleRequestWithdraw))
+}
+
+var dayPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+
+// Erlaubte Felder je Art: Name → größte Länge (0 = Datum, -1 = ja/nein).
+var requestFields = map[string]map[string]int{
+	"eintritt": {"vorname": 64, "nachname": 64, "ou_id": 36, "ou": 1000, "beginn": 0, "befristet_bis": 0, "titel": 128,
+		"abteilung": 128, "telefon": 64, "wie_konto": 128, "gruppen": 500, "bemerkung": 1000},
+	"austritt":  {"name": 128, "anmeldename": 64, "letzter_tag": 0, "gruppen_entfernen": -1, "bemerkung": 1000},
+	"aenderung": {"name": 128, "anmeldename": 64, "ab": 0, "text": 1000},
+}
+
+var requestRequired = map[string][]string{
+	"eintritt":  {"vorname", "nachname", "beginn"},
+	"austritt":  {"name", "letzter_tag"},
+	"aenderung": {"name", "text"},
+}
+
+func validateRequest(art string, daten map[string]any) error {
+	fields, ok := requestFields[art]
+	if !ok {
+		return badRequest("Art ist eintritt, austritt oder aenderung.")
+	}
+	for k, v := range daten {
+		max, ok := fields[k]
+		if !ok {
+			return badRequest("Unbekanntes Feld im Antrag.")
+		}
+		switch max {
+		case -1:
+			if _, ok := v.(bool); !ok {
+				return badRequest("Ungültige Eingabe.")
+			}
+		case 0:
+			str, ok := v.(string)
+			if !ok || (str != "" && !dayPattern.MatchString(str)) {
+				return badRequest("Datum bitte als JJJJ-MM-TT.")
+			}
+			if str != "" {
+				if _, err := time.Parse("2006-01-02", str); err != nil {
+					return badRequest("Datum bitte als JJJJ-MM-TT.")
+				}
+			}
+		default:
+			str, ok := v.(string)
+			if !ok || len(str) > max || strings.ContainsRune(str, 0) {
+				return badRequest("Ungültige Eingabe.")
+			}
+			if k != "bemerkung" && k != "text" && k != "gruppen" && strings.ContainsAny(str, "\r\n") {
+				return badRequest("Ungültige Eingabe.")
+			}
+			daten[k] = strings.TrimSpace(str)
+		}
+	}
+	for _, k := range requestRequired[art] {
+		if str, _ := daten[k].(string); str == "" {
+			return badRequest("Bitte alle Pflichtfelder ausfüllen.")
+		}
+	}
+	return nil
+}
+
+type requestRow struct {
+	ID         string         `json:"id"`
+	Nummer     int64          `json:"nummer"`
+	Art        string         `json:"art"`
+	Status     string         `json:"status"`
+	Daten      map[string]any `json:"daten"`
+	Erstellt   time.Time      `json:"erstellt_am"`
+	Von        string         `json:"von"`
+	VonMail    string         `json:"von_mail"`
+	Eigener    bool           `json:"eigener"`
+	Bearbeitet *time.Time     `json:"bearbeitet_am,omitempty"`
+	Bearbeiter string         `json:"bearbeiter,omitempty"`
+	Antwort    string         `json:"antwort,omitempty"`
+	Konto      string         `json:"konto_id,omitempty"`
+}
+
+const requestCols = `a.id::text, a.nummer, a.art, a.status, a.daten, a.erstellt_am, coalesce(n.von, ''), coalesce(n.von_mail, ''),
+	a.erstellt_von = openexclusa.current_user_id(), a.bearbeitet_am, coalesce(n.bearbeiter, ''), a.antwort, a.konto_id`
+
+func scanRequest(row pgx.Row) (requestRow, error) {
+	var r requestRow
+	err := row.Scan(&r.ID, &r.Nummer, &r.Art, &r.Status, &r.Daten, &r.Erstellt, &r.Von, &r.VonMail, &r.Eigener, &r.Bearbeitet,
+		&r.Bearbeiter, &r.Antwort, &r.Konto)
+	return r, err
+}
+
+func (s *Server) handleRequestList(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	tenant := r.PathValue("mandant")
+	if !uuidPattern.MatchString(tenant) {
+		writeError(w, http.StatusBadRequest, "Ungültige ID.")
+		return
+	}
+	status := r.URL.Query().Get("status")
+	if status != "" && status != "offen" && status != "erledigt" && status != "abgelehnt" && status != "zurueckgezogen" {
+		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
+		return
+	}
+	out := []requestRow{}
+	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(r.Context(), `SELECT `+requestCols+` FROM openexclusa.ad_antraege a
+			LEFT JOIN openexclusa.ad_antrag_namen($1) n ON n.id = a.id
+			WHERE a.tenant_id = $1 AND ($2 = '' OR a.status = $2)
+			ORDER BY (a.status = 'offen') DESC, a.erstellt_am DESC LIMIT 300`, tenant, status)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			x, err := scanRequest(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, x)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		writeDBError(w, "antraege", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"antraege": out})
+}
+
+func (s *Server) handleRequestGet(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	tenant, id := r.PathValue("mandant"), r.PathValue("id")
+	if !uuidPattern.MatchString(tenant) || !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "Ungültige ID.")
+		return
+	}
+	var out requestRow
+	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		var err error
+		out, err = scanRequest(tx.QueryRow(r.Context(), `SELECT `+requestCols+` FROM openexclusa.ad_antraege a
+			LEFT JOIN openexclusa.ad_antrag_namen($1) n ON n.id = a.id WHERE a.tenant_id = $1 AND a.id = $2`, tenant, id))
+		return err
+	})
+	if err != nil {
+		writeDBError(w, "antrag", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"antrag": out})
+}
+
+func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	tenant := r.PathValue("mandant")
+	var in struct {
+		Art   string         `json:"art"`
+		Daten map[string]any `json:"daten"`
+	}
+	if !readJSONMax(w, r, &in, 16<<10) {
+		return
+	}
+	if !uuidPattern.MatchString(tenant) {
+		writeError(w, http.StatusBadRequest, "Ungültige ID.")
+		return
+	}
+	if in.Daten == nil {
+		in.Daten = map[string]any{}
+	}
+	if err := validateRequest(in.Art, in.Daten); err != nil {
+		writeDBError(w, "antrag", err)
+		return
+	}
+	if ou, _ := in.Daten["ou_id"].(string); ou != "" {
+		if _, err := ad.ParseGUID(ou); err != nil {
+			writeError(w, http.StatusBadRequest, "Ungültige ID.")
+			return
+		}
+	}
+	raw, _ := json.Marshal(in.Daten)
+	var id string
+	var nummer int64
+	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		return tx.QueryRow(r.Context(), `INSERT INTO openexclusa.ad_antraege (tenant_id, art, daten, erstellt_von)
+			VALUES ($1, $2, $3, openexclusa.current_user_id()) RETURNING id::text, nummer`, tenant, in.Art, raw).Scan(&id, &nummer)
+	})
+	if err != nil {
+		writeDBError(w, "antrag", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "nummer": nummer})
+}
+
+func (s *Server) handleRequestDecide(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	tenant, id := r.PathValue("mandant"), r.PathValue("id")
+	var in struct {
+		Status  string `json:"status"`
+		Antwort string `json:"antwort"`
+		Konto   string `json:"konto_id"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if !uuidPattern.MatchString(tenant) || !uuidPattern.MatchString(id) || len(in.Antwort) > 1000 ||
+		(in.Status != "erledigt" && in.Status != "abgelehnt") {
+		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
+		return
+	}
+	if in.Konto != "" {
+		if _, err := ad.ParseGUID(in.Konto); err != nil {
+			writeError(w, http.StatusBadRequest, "Ungültige ID.")
+			return
+		}
+		in.Konto = strings.ToLower(in.Konto)
+	}
+	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		var t string
+		if err := tx.QueryRow(r.Context(), `SELECT tenant_id::text FROM openexclusa.ad_antraege WHERE id = $1`, id).Scan(&t); err != nil {
+			return err
+		}
+		if t != tenant {
+			return errNotFound
+		}
+		_, err := tx.Exec(r.Context(), `SELECT openexclusa.ad_antrag_entscheiden($1, $2, $3, $4)`, id, in.Status, strings.TrimSpace(in.Antwort), in.Konto)
+		return err
+	})
+	if err != nil {
+		writeDBError(w, "antrag", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"zustand": "ok"})
+}
+
+func (s *Server) handleRequestWithdraw(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	tenant, id := r.PathValue("mandant"), r.PathValue("id")
+	if !uuidPattern.MatchString(tenant) || !uuidPattern.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "Ungültige ID.")
+		return
+	}
+	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(r.Context(), `SELECT openexclusa.ad_antrag_zurueckziehen($1)`, id)
+		return err
+	})
+	if err != nil {
+		writeDBError(w, "antrag", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"zustand": "ok"})
+}
+
+// handleRequestTargets: OUs mit Freigabe „schreiben“ als Ziel für einen
+// Eintritt, aus der Datenbank (ohne Verbindung zum Verzeichnis; der DN ist der
+// zuletzt gesehene).
+func (s *Server) handleRequestTargets(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	tenant := r.PathValue("mandant")
+	if !uuidPattern.MatchString(tenant) {
+		writeError(w, http.StatusBadRequest, "Ungültige ID.")
+		return
+	}
+	type target struct {
+		ID string `json:"ou_id"`
+		DN string `json:"dn"`
+	}
+	out := []target{}
+	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(r.Context(), `SELECT f.object_guid, f.dn FROM openexclusa.ad_freigaben f
+			WHERE f.tenant_id = $1 AND f.modus = 'schreiben' ORDER BY f.dn`, tenant)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var g []byte
+			var x target
+			if err := rows.Scan(&g, &x.DN); err != nil {
+				return err
+			}
+			x.ID = ad.GUIDString(g)
+			out = append(out, x)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		writeDBError(w, "antrag ziele", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ziele": out})
+}

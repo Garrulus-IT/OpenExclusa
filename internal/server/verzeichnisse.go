@@ -436,7 +436,7 @@ func (in *dirIn) validate() error {
 			return badRequest("Art der Zuordnung: rolle.")
 		}
 		if !validRoles[role] {
-			return badRequest("Rolle am Mandanten: admin, verwalter oder leser.")
+			return badRequest("Rolle am Mandanten: admin, verwalter, leser oder antrag.")
 		}
 	}
 	return nil
