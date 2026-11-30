@@ -2566,3 +2566,34 @@ input[type="file"] {
 .daten td:first-child a {
   white-space: nowrap;
 }
+.mini {
+  border: 0;
+  background: none;
+  color: var(--leise);
+  padding: 0 0 0 var(--a1);
+  cursor: pointer;
+  font-size: var(--s-1);
+}
+.mini:hover,
+.mini:focus-visible {
+  color: var(--text-krit);
+}
+.verlauf-liste {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: var(--s-1);
+}
+.verlauf-liste li {
+  padding-block: 3px;
+  border-bottom: 1px solid var(--linie-zart);
+}
+.klein.gefahr {
+  border-color: var(--krit);
+  color: var(--text-krit);
+}
+.detail .unterpanel,
+.formular .unterpanel {
+  padding: var(--a3);
+  margin-block: var(--a3);
+}

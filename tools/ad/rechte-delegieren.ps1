@@ -19,10 +19,11 @@ SPDX-License-Identifier: AGPL-3.0-only
   Modus "Aendern" (OU zum Ändern freigegeben), auf Benutzerobjekten darunter:
     - Benutzer anlegen (nicht löschen)
     - Kennwort zurücksetzen (erweitertes Recht)
-    - lockoutTime, userAccountControl, pwdLastSet lesen und schreiben
-    - beim Anlegen gesetzte Angaben schreiben: givenName, sn, displayName,
-      mail, title, department, telephoneNumber, userPrincipalName,
-      sAMAccountName
+    - lockoutTime, userAccountControl, pwdLastSet, accountExpires lesen und
+      schreiben (entsperren, deaktivieren, Kennwortwechsel, Ablaufdatum)
+    - Angaben schreiben: givenName, sn, displayName, mail, title,
+      department, telephoneNumber, mobile, physicalDeliveryOfficeName,
+      description, userPrincipalName, sAMAccountName
     Alles nur für Objekte der Klasse "user", vererbt an untergeordnete OUs.
 
   Modus "Gruppen" (OU mit Gruppen, die OpenExclusa beim Anlegen zuordnet):
@@ -105,6 +106,10 @@ $G = @{
     telephoneNumber    = [guid]'bf967a49-0de6-11d0-a285-00aa003049e2'
     userPrincipalName  = [guid]'28630ebb-41d5-11d1-a9c1-0000f80367c1'
     sAMAccountName     = [guid]'3e0abfd0-126a-11d0-a060-00aa006c33ed'
+    accountExpires     = [guid]'bf967915-0de6-11d0-a285-00aa003049e2'
+    description        = [guid]'bf967950-0de6-11d0-a285-00aa003049e2'
+    physicalDeliveryOfficeName = [guid]'bf9679f7-0de6-11d0-a285-00aa003049e2'
+    mobile             = [guid]'f0f8ffa3-1191-11d0-a060-00aa006c33ed'
 }
 $Leer = [guid]::Empty
 
@@ -169,10 +174,11 @@ function Regeln([string]$m) {
             $r += New-Object System.DirectoryServices.ActiveDirectoryAccessRule($ident, $R::CreateChild, $Allow, $G.user, $Alle)
             # Kennwort zurücksetzen an Benutzern darunter.
             $r += New-Object System.DirectoryServices.ActiveDirectoryAccessRule($ident, $R::ExtendedRight, $Allow, $G.ResetPassword, $Kinder, $G.user)
-            foreach ($a in 'lockoutTime', 'userAccountControl', 'pwdLastSet') {
+            foreach ($a in 'lockoutTime', 'userAccountControl', 'pwdLastSet', 'accountExpires') {
                 $r += New-Object System.DirectoryServices.ActiveDirectoryAccessRule($ident, ($R::ReadProperty -bor $R::WriteProperty), $Allow, $G[$a], $Kinder, $G.user)
             }
-            foreach ($a in 'givenName', 'sn', 'displayName', 'mail', 'title', 'department', 'telephoneNumber', 'userPrincipalName', 'sAMAccountName') {
+            foreach ($a in 'givenName', 'sn', 'displayName', 'mail', 'title', 'department', 'telephoneNumber', 'userPrincipalName', 'sAMAccountName',
+                'description', 'physicalDeliveryOfficeName', 'mobile') {
                 $r += New-Object System.DirectoryServices.ActiveDirectoryAccessRule($ident, $R::WriteProperty, $Allow, $G[$a], $Kinder, $G.user)
             }
         }

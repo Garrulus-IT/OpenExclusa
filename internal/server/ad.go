@@ -36,6 +36,12 @@ func (s *Server) adRoutes(mux *http.ServeMux, protected func(http.HandlerFunc) h
 	mux.Handle("GET /api/v1/ad/{mandant}/konten", protected(s.handleADAccounts))
 	mux.Handle("POST /api/v1/ad/{mandant}/konten", protected(s.handleADCreate))
 	mux.Handle("GET /api/v1/ad/{mandant}/konten/{id}", protected(s.handleADAccount))
+	mux.Handle("PATCH /api/v1/ad/{mandant}/konten/{id}", protected(s.handleADUpdate))
+	mux.Handle("GET /api/v1/ad/{mandant}/konten/{id}/verlauf", protected(s.handleADHistory))
+	mux.Handle("POST /api/v1/ad/{mandant}/konten/{id}/ablauf", protected(s.handleADExpiry))
+	mux.Handle("POST /api/v1/ad/{mandant}/konten/{id}/gruppen", protected(s.handleADMembership))
+	mux.Handle("POST /api/v1/ad/{mandant}/konten/{id}/austritt", protected(s.handleADExit))
+	mux.Handle("GET /api/v1/ad/{mandant}/konten.csv", protected(s.handleADCSV))
 	mux.Handle("POST /api/v1/ad/{mandant}/konten/{id}/{aktion}", protected(s.handleADChange))
 	mux.Handle("GET /api/v1/ad/{mandant}/gruppen", protected(s.handleADGroups))
 	mux.Handle("GET /api/v1/ad/{mandant}/kennwort-vorschlag", protected(s.handleADPasswordSuggest))
@@ -198,7 +204,8 @@ func adFail(w http.ResponseWriter, where string, err error) {
 		}
 		if strings.HasPrefix(err.Error(), "Konto angelegt") || strings.HasPrefix(err.Error(), "Dem Dienstkonto") ||
 			strings.HasPrefix(err.Error(), "Das Verzeichnis") || strings.HasPrefix(err.Error(), "Ein Objekt") ||
-			strings.HasPrefix(err.Error(), "Vorname") {
+			strings.HasPrefix(err.Error(), "Vorname") || strings.HasPrefix(err.Error(), "Privilegierte") ||
+			strings.HasPrefix(err.Error(), "Unbekanntes Feld") || strings.HasPrefix(err.Error(), "Ungültiger Wert") {
 			writeError(w, http.StatusConflict, err.Error()+".")
 			return
 		}

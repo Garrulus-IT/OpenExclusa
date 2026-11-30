@@ -25,6 +25,9 @@ export interface AdKonto {
   abteilung?: string;
   telefon?: string;
   beschreibung?: string;
+  buero?: string;
+  mobil?: string;
+  kennwort_laeuft_ab?: string;
   vorgesetzt?: string;
   deaktiviert: boolean;
   gesperrt: boolean;
@@ -173,15 +176,23 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
   const { status, fehler } = useStatus(mandant, true);
   const [gesperrt, setGesperrt] = useState<AdKonto[] | null>(null);
   const [deaktiviert, setDeaktiviert] = useState<number | null>(null);
+  const [bald, setBald] = useState<{ ablauf: AdKonto[]; kennwort: AdKonto[] }>({ ablauf: [], kennwort: [] });
   const [bericht, setBericht] = useState<Bericht | null>(null);
   const { ausfuehren, anzeige } = useMeldung(t);
   const laden = useCallback(async () => {
-    const [g, d] = await Promise.all([
+    const [g, d, alle] = await Promise.all([
       api<{ konten: AdKonto[] }>("GET", `/api/v1/ad/${mandant}/konten?gesperrt=1`),
       api<{ konten: AdKonto[] }>("GET", `/api/v1/ad/${mandant}/konten?deaktiviert=1`),
+      api<{ konten: AdKonto[] }>("GET", `/api/v1/ad/${mandant}/konten`),
     ]);
     setGesperrt(g.konten);
     setDeaktiviert(d.konten.length);
+    const jetzt = Date.now();
+    const in_ = (iso: string | undefined, tage: number) => !!iso && new Date(iso).getTime() > jetzt && new Date(iso).getTime() < jetzt + tage * 864e5;
+    setBald({
+      ablauf: alle.konten.filter((k) => !k.deaktiviert && in_(k.laeuft_ab, 30)),
+      kennwort: alle.konten.filter((k) => !k.deaktiviert && in_(k.kennwort_laeuft_ab, 14)),
+    });
   }, [mandant]);
   useEffect(() => {
     if (!status?.anbindung || !status.verbunden || !status.freigaben.length) return;
@@ -246,6 +257,18 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
         <section className="panel">
           <h2>{t("ad.gesperrt_titel")}</h2>
           <KontenTabelle konten={gesperrt} t={t} sprache={sprache} />
+        </section>
+      )}
+      {bald.ablauf.length > 0 && (
+        <section className="panel">
+          <h2>{t("ad.bald_ablauf", bald.ablauf.length)}</h2>
+          <KontenTabelle konten={bald.ablauf} t={t} sprache={sprache} />
+        </section>
+      )}
+      {bald.kennwort.length > 0 && (
+        <section className="panel">
+          <h2>{t("ad.bald_kennwort", bald.kennwort.length)}</h2>
+          <KontenTabelle konten={bald.kennwort} t={t} sprache={sprache} />
         </section>
       )}
     </div>
@@ -342,7 +365,19 @@ export function KontenSeite({ mandant, pfad }: { mandant: string; pfad: string }
             {konten && konten.length === 0 && !hinweis && <p className="leise">{t("ad.keine_treffer")}</p>}
             {konten && konten.length > 0 && (
               <>
-                <p className="leise klein-text">{t("ad.treffer", konten.length)}</p>
+                <div className="kopfzeile">
+                  <p className="leise klein-text">{t("ad.treffer", konten.length)}</p>
+                  <a
+                    className="klein"
+                    href={adresse(
+                      `/api/v1/ad/${mandant}/konten.csv?` +
+                        new URLSearchParams({ ...(q.trim() ? { q: q.trim() } : {}), ...(nurGesperrt ? { gesperrt: "1" } : {}), ...(nurDeaktiviert ? { deaktiviert: "1" } : {}) }),
+                    )}
+                    download
+                  >
+                    {t("ad.export")}
+                  </a>
+                </div>
                 <KontenTabelle konten={konten} t={t} sprache={sprache} gewaehlt={id} />
               </>
             )}
@@ -392,9 +427,38 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
   const [pw, setPw] = useState<{ wert: string; wechseln: boolean } | null>(null);
   const { ausfuehren, anzeige } = useMeldung(t);
   const { fragen, element } = useFrage();
+  const [offen, setOffen] = useState("");
+  const [felder, setFelder] = useState<Record<string, string>>({});
+  const [ablauf, setAblauf] = useState("");
+  const [austritt, setAustritt] = useState({ datum: "", gruppen: true });
+  const [gruppen, setGruppen] = useState<Gruppe[]>([]);
+  const [neueGruppe, setNeueGruppe] = useState("");
+  const [verlauf, setVerlauf] = useState<{ zeit: string; aktion: string; wer: string; details: Record<string, unknown> }[] | null>(null);
   const laden = useCallback(async () => {
-    setD(await api("GET", `/api/v1/ad/${mandant}/konten/${id}`));
+    const r = await api<{ konto: AdKonto; darf_aendern: boolean; grund: string }>("GET", `/api/v1/ad/${mandant}/konten/${id}`);
+    setD(r);
+    const k = r.konto;
+    setFelder({ titel: k.titel ?? "", abteilung: k.abteilung ?? "", telefon: k.telefon ?? "", mobil: k.mobil ?? "", mail: k.mail ?? "", buero: k.buero ?? "", beschreibung: k.beschreibung ?? "" });
+    setAblauf(k.laeuft_ab ? new Date(new Date(k.laeuft_ab).getTime() - 1).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }) : "");
+    if (r.darf_aendern) {
+      api<{ gruppen: Gruppe[] }>("GET", `/api/v1/ad/${mandant}/gruppen`)
+        .then((g) => setGruppen(g.gruppen))
+        .catch(() => setGruppen([]));
+    }
   }, [mandant, id]);
+  const ladeVerlauf = useCallback(() => {
+    api<{ verlauf: { zeit: string; aktion: string; wer: string; details: Record<string, unknown> }[] }>("GET", `/api/v1/ad/${mandant}/konten/${id}/verlauf`)
+      .then((r) => setVerlauf(r.verlauf))
+      .catch(() => setVerlauf([]));
+  }, [mandant, id]);
+  const pflege = (pfad: string, methode: string, body: Record<string, unknown>, ok?: string) =>
+    ausfuehren(async () => {
+      const r = await api<{ konto: AdKonto }>(methode, `/api/v1/ad/${mandant}/konten/${id}${pfad ? "/" + pfad : ""}`, { grund, ...body });
+      setD((alt) => (alt ? { ...alt, konto: r.konto } : alt));
+      setGrund("");
+      if (verlauf !== null) ladeVerlauf();
+      onGeaendert();
+    }, ok);
   useEffect(() => {
     ausfuehren(laden);
   }, [laden, ausfuehren]);
@@ -404,6 +468,7 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
       setD((alt) => (alt ? { ...alt, konto: r.konto } : alt));
       if (r.kennwort) setKennwort(r.kennwort);
       setGrund("");
+      if (verlauf !== null) ladeVerlauf();
       onGeaendert();
     }, ok);
   if (!d) return <section className="panel detail">{anzeige ?? <p>{t("verw.laedt")}</p>}</section>;
@@ -439,27 +504,62 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
         {zeile(t("ad.titel"), k.titel)}
         {zeile(t("ad.abteilung"), k.abteilung)}
         {zeile(t("ad.telefon"), k.telefon)}
+        {zeile(t("ad.mobil"), k.mobil)}
+        {zeile(t("ad.buero"), k.buero)}
+        {zeile(t("ad.beschreibung"), k.beschreibung)}
         {zeile(t("ad.vorgesetzt"), k.vorgesetzt ? rdn(k.vorgesetzt) : "")}
         {zeile(t("ad.gesperrt_seit"), k.gesperrt_seit ? datum(k.gesperrt_seit, sprache) : "")}
         {zeile(
           t("ad.kennwort_gesetzt"),
           k.kennwort_aendern ? t("ad.z_kennwort_aendern") : k.kennwort_gesetzt ? datum(k.kennwort_gesetzt, sprache) : "",
         )}
+        {zeile(t("ad.kennwort_laeuft_ab"), k.kennwort_laeuft_ab ? datum(k.kennwort_laeuft_ab, sprache) : k.kennwort_laeuft_nie_ab ? t("ad.nie") : "")}
         {zeile(t("ad.letzte_anmeldung"), k.letzte_anmeldung ? datum(k.letzte_anmeldung, sprache) : t("ad.nie"))}
         {zeile(t("ad.laeuft_ab"), k.laeuft_ab ? datum(k.laeuft_ab, sprache) : "")}
         {zeile(t("ad.angelegt"), k.angelegt ? datum(k.angelegt, sprache) : "")}
       </dl>
-      {k.gruppen && k.gruppen.length > 0 && (
-        <>
-          <h3>{t("ad.gruppen", k.gruppen.length)}</h3>
-          <ul className="gruppen-liste">
-            {k.gruppen.map((g) => (
-              <li key={g} title={g}>
-                {rdn(g)}
-              </li>
-            ))}
-          </ul>
-        </>
+      <h3>{t("ad.gruppen", k.gruppen?.length ?? 0)}</h3>
+      <ul className="gruppen-liste">
+        {(k.gruppen ?? []).map((g) => {
+          const frei = gruppen.find((x) => x.dn.toLowerCase() === g.toLowerCase());
+          return (
+            <li key={g} title={g}>
+              {rdn(g)}
+              {d.darf_aendern && frei && (
+                <button
+                  type="button"
+                  className="mini"
+                  aria-label={t("ad.gruppe_weg", rdn(g))}
+                  onClick={() => pflege(`gruppen`, "POST", { gruppe_id: frei.id, aktion: "weg" }, t("ad.ok_gruppe_weg"))}
+                >
+                  ×
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {d.darf_aendern && gruppen.length > 0 && (
+        <div className="reihe">
+          <select aria-label={t("ad.gruppe_hinzu")} value={neueGruppe} onChange={(e) => setNeueGruppe(e.target.value)}>
+            <option value="">{t("ad.gruppe_waehlen")}</option>
+            {gruppen
+              .filter((g) => !(k.gruppen ?? []).some((x) => x.toLowerCase() === g.dn.toLowerCase()))
+              .map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+          </select>
+          <button
+            type="button"
+            className="klein"
+            disabled={!neueGruppe}
+            onClick={() => pflege("gruppen", "POST", { gruppe_id: neueGruppe, aktion: "hinzu" }, t("ad.ok_gruppe_hinzu")).then(() => setNeueGruppe(""))}
+          >
+            {t("ad.gruppe_hinzu")}
+          </button>
+        </div>
       )}
       <h3>{t("ad.aktionen")}</h3>
       {!d.darf_aendern ? (
@@ -493,6 +593,94 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
               </button>
             )}
           </div>
+          <div className="reihe">
+            <button type="button" className="klein" onClick={() => setOffen(offen === "bearbeiten" ? "" : "bearbeiten")}>
+              {t("ad.bearbeiten")}
+            </button>
+            <button type="button" className="klein" onClick={() => setOffen(offen === "ablauf" ? "" : "ablauf")}>
+              {t("ad.ablauf_setzen")}
+            </button>
+            <button type="button" className="klein" onClick={() => navigiere("/eintritt?wie=" + k.id)}>
+              {t("ad.wie_dieses")}
+            </button>
+            <button type="button" className="klein gefahr" onClick={() => setOffen(offen === "austritt" ? "" : "austritt")}>
+              {t("ad.austritt")}
+            </button>
+          </div>
+          {offen === "bearbeiten" && (
+            <form
+              className="unterpanel"
+              onSubmit={(e) => {
+                e.preventDefault();
+                pflege("", "PATCH", { felder: felder }, t("konto.gespeichert")).then((ok) => ok && setOffen(""));
+              }}
+            >
+              <div className="raster-2">
+                {(["titel", "abteilung", "telefon", "mobil", "mail", "buero", "beschreibung"] as const).map((f) => (
+                  <label className="feld" key={f}>
+                    <span>{t("ad." + f)}</span>
+                    <input value={felder[f] ?? ""} maxLength={256} onChange={(e) => setFelder({ ...felder, [f]: e.target.value })} />
+                  </label>
+                ))}
+              </div>
+              <div className="reihe">
+                <button className="knopf voll">{t("verw.speichern")}</button>
+                <button type="button" className="knopf" onClick={() => setOffen("")}>
+                  {t("verw.abbrechen")}
+                </button>
+              </div>
+            </form>
+          )}
+          {offen === "ablauf" && (
+            <form
+              className="unterpanel"
+              onSubmit={(e) => {
+                e.preventDefault();
+                pflege("ablauf", "POST", { datum: ablauf }, t("konto.gespeichert")).then((ok) => ok && setOffen(""));
+              }}
+            >
+              <label className="feld">
+                <span>{t("ad.ablauf_tag")}</span>
+                <input type="date" value={ablauf} onChange={(e) => setAblauf(e.target.value)} />
+                <small className="leise">{t("ad.ablauf_hinweis")}</small>
+              </label>
+              <div className="reihe">
+                <button className="knopf voll">{ablauf ? t("ad.ablauf_setzen") : t("ad.ablauf_nie")}</button>
+                <button type="button" className="knopf" onClick={() => setOffen("")}>
+                  {t("verw.abbrechen")}
+                </button>
+              </div>
+            </form>
+          )}
+          {offen === "austritt" && (
+            <form
+              className="unterpanel"
+              onSubmit={(e) => {
+                e.preventDefault();
+                fragen(t("ad.frage_austritt", k.name || k.anmeldename, austritt.datum || t("ad.heute")), t("ad.austritt"), () =>
+                  pflege("austritt", "POST", { datum: austritt.datum, gruppen_entfernen: austritt.gruppen }, t("ad.ok_austritt")).then(
+                    (ok) => ok && setOffen(""),
+                  ),
+                );
+              }}
+            >
+              <p className="leise">{t("ad.austritt_text")}</p>
+              <label className="feld">
+                <span>{t("ad.austritt_tag")}</span>
+                <input type="date" value={austritt.datum} onChange={(e) => setAustritt({ ...austritt, datum: e.target.value })} />
+              </label>
+              <label className="haken-feld">
+                <input type="checkbox" checked={austritt.gruppen} onChange={(e) => setAustritt({ ...austritt, gruppen: e.target.checked })} />
+                <span>{t("ad.austritt_gruppen")}</span>
+              </label>
+              <div className="reihe">
+                <button className="knopf gefahr">{t("ad.austritt")}</button>
+                <button type="button" className="knopf" onClick={() => setOffen("")}>
+                  {t("verw.abbrechen")}
+                </button>
+              </div>
+            </form>
+          )}
           {pw && (
             <form
               className="unterpanel"
@@ -526,6 +714,24 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
             </form>
           )}
         </>
+      )}
+      <h3>{t("ad.verlauf")}</h3>
+      {verlauf === null ? (
+        <button type="button" className="klein" onClick={ladeVerlauf}>
+          {t("ad.verlauf_laden")}
+        </button>
+      ) : verlauf.length === 0 ? (
+        <p className="leise">{t("ad.verlauf_leer")}</p>
+      ) : (
+        <ul className="verlauf-liste">
+          {verlauf.map((v, i) => (
+            <li key={i}>
+              <span className="leise">{datum(v.zeit, sprache)}</span> <strong>{t("ad.akt_" + v.aktion.replace(/^ad\.konto\./, "").replace(/\./g, "_"))}</strong>
+              {v.wer && <span className="leise"> · {v.wer}</span>}
+              {typeof v.details.grund === "string" && <span> · {v.details.grund}</span>}
+            </li>
+          ))}
+        </ul>
       )}
       <p className="leise klein-text mono dn">{k.dn}</p>
       {element}
@@ -601,6 +807,19 @@ export function Eintritt({ mandant }: { mandant: string }) {
   useEffect(() => {
     if (!f.ou_id && schreibOUs[0]) setF((x) => ({ ...x, ou_id: schreibOUs[0]!.id }));
   }, [schreibOUs, f.ou_id]);
+  const [vorbild, setVorbild] = useState("");
+  useEffect(() => {
+    const wie = new URLSearchParams(window.location.search).get("wie");
+    if (!wie || !ous.length || vorbild) return;
+    api<{ konto: AdKonto }>("GET", `/api/v1/ad/${mandant}/konten/${wie}`)
+      .then(({ konto: k }) => {
+        setVorbild(k.name || k.anmeldename);
+        const ou = schreibOUs.find((o) => o.dn.toLowerCase() === k.ou.toLowerCase());
+        const ids = gruppen.filter((g) => (k.gruppen ?? []).some((x) => x.toLowerCase() === g.dn.toLowerCase())).map((g) => g.id);
+        setF((x) => ({ ...x, ou_id: ou?.id ?? x.ou_id, titel: k.titel ?? "", abteilung: k.abteilung ?? "", gruppen: ids }));
+      })
+      .catch(() => setVorbild("-"));
+  }, [ous, gruppen, schreibOUs, mandant, vorbild]);
   if (fehler) return <p className="meldung fehler">{fehler}</p>;
   if (!status) return <p>{t("verw.laedt")}</p>;
   const setze = (k: keyof typeof leer, v: string | boolean) => {
@@ -642,6 +861,7 @@ export function Eintritt({ mandant }: { mandant: string }) {
         >
           <h2>{t("ad.eintritt_titel")}</h2>
           <p className="leise">{t("ad.eintritt_text")}</p>
+          {vorbild && vorbild !== "-" && <p className="hinweis-text">{t("ad.wie_hinweis", vorbild)}</p>}
           {schreibOUs.length === 0 && <p className="hinweis-text">{t("ad.keine_schreib_ou")}</p>}
           <label className="feld">
             <span>{t("ad.ou")}</span>

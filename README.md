@@ -21,10 +21,15 @@ Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md
 - **Entsperren, Kennwort setzen** (eigenes oder Vorschlag aus drei Wörtern, einmal angezeigt, Wechsel bei der nächsten
   Anmeldung wählbar), **deaktivieren** und **aktivieren**. Geändert wird nur das eine Attribut, bei
   userAccountControl nur das Bit 0x2, mit Vergleich des alten Werts.
+- **Pflege:** Angaben bearbeiten (Funktion, Abteilung, Telefon, Mobil, Adresse, Büro, Beschreibung), Ablaufdatum setzen,
+  Gruppen zuweisen und entfernen, **Austritt** in einem Schritt (Ablaufdatum, Vermerk, Gruppen weg, am Tag selbst
+  deaktivieren; gelöscht wird nichts), **Verlauf** je Konto (auch für Verwalter und Leser), Export als CSV.
 - **Neues Konto** in einer OU mit Freigabe „Ändern“: Vor- und Nachname, Anmeldename (Vorschlag ohne Umlaute), UPN,
-  Adresse, Funktion, Abteilung, Telefon, Gruppen aus den freigegebenen OUs, Kennwort, sofort aktiv oder nicht.
+  Adresse, Funktion, Abteilung, Telefon, Gruppen aus den freigegebenen OUs, Kennwort, sofort aktiv oder nicht; auch
+  „wie dieses Konto“ (OU, Funktion, Abteilung, Gruppen übernommen).
 - **Organisation:** Baum der OUs mit ihren Freigaben.
-- **Heute:** gesperrte Konten zum Entsperren, Zahl der deaktivierten, Stand der Rechteprüfung.
+- **Heute:** gesperrte Konten zum Entsperren, Zahl der deaktivierten, Konten mit Ablauf in 30 Tagen, Kennwörter mit
+  Ablauf in 14 Tagen, Stand der Rechteprüfung.
 - **Freigaben** je OU (Lesen oder Ändern), gebunden an die objectGUID: Umbenennen oder Verschieben der OU ändert die
   Freigabe nicht, eine neue OU gleichen Namens bekommt sie nicht.
 - **Geschützte Konten** fasst OpenExclusa nie an: adminCount=1, Administrator, krbtgt, Mitglieder privilegierter
@@ -42,7 +47,7 @@ Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md
 
 ## Noch nicht in 0.1.0
 
-Anträge der Vorgesetzten und Portal, Vorlagen je OU mit Vererbung, Austritte mit Stichtag, Mails (Exchange über
+Anträge der Vorgesetzten und Portal, Vorlagen je OU mit Vererbung, Mails (Exchange über
 SMTP), anpassbares Erscheinungsbild (Datenmodell beschlossen), Verschieben zwischen OUs, Klick-Demo, Handbuch auf
 Englisch. Die Rechteprüfung kann das erweiterte Recht „Kennwort zurücksetzen“ nicht ablesen; es zeigt sich beim
 ersten Zurücksetzen.

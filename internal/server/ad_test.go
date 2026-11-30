@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -168,6 +169,71 @@ func TestADUeberAPI(t *testing.T) {
 		"anmeldename": "x.y"}); code != http.StatusForbidden {
 		t.Fatalf("Anlegen in Lese-OU: %d", code)
 	}
+
+	// Angaben, Ablauf, Gruppen, Verlauf, Austritt, Export.
+	code, body = verw.do(http.MethodPatch, base+"/konten/"+eva, map[string]any{"felder": map[string]string{"titel": "Sachbearbeitung", "telefon": "+49 30 1234"}, "grund": "Ticket 1"})
+	if code != http.StatusOK || !strings.Contains(body, `"titel":"Sachbearbeitung"`) {
+		t.Fatalf("Bearbeiten: %d %s", code, body)
+	}
+	if code, _ := verw.do(http.MethodPatch, base+"/konten/"+eva, map[string]any{"felder": map[string]string{"userAccountControl": "0"}}); code != http.StatusConflict {
+		t.Fatalf("unbekanntes Feld: %d", code)
+	}
+	if code, _ := leser.do(http.MethodPatch, base+"/konten/"+eva, map[string]any{"felder": map[string]string{"titel": "x"}}); code != http.StatusForbidden {
+		t.Fatalf("Leser bearbeitet: %d", code)
+	}
+	code, body = verw.do(http.MethodPost, base+"/konten/"+eva+"/ablauf", map[string]any{"datum": "2030-06-30"})
+	if code != http.StatusOK || !strings.Contains(body, `"laeuft_ab":"2030-06-30T22:00:00Z"`) {
+		t.Fatalf("Ablauf: %d %s", code, body)
+	}
+	if code, body := verw.do(http.MethodPost, base+"/konten/"+eva+"/ablauf", map[string]any{"datum": ""}); code != http.StatusOK || strings.Contains(body, "laeuft_ab") {
+		t.Fatalf("Ablauf nie: %d %s", code, body)
+	}
+	if code, _ := verw.do(http.MethodPost, base+"/konten/"+eva+"/ablauf", map[string]any{"datum": "30.06.2030"}); code != http.StatusBadRequest {
+		t.Fatalf("Datum falsch: %d", code)
+	}
+	code, body = verw.do(http.MethodPost, base+"/konten/"+eva+"/gruppen", map[string]any{"gruppe_id": gid, "aktion": "hinzu"})
+	if code != http.StatusOK || !strings.Contains(body, "Abteilung Bau") {
+		t.Fatalf("Gruppe hinzu: %d %s", code, body)
+	}
+	code, body = verw.do(http.MethodPost, base+"/konten/"+eva+"/gruppen", map[string]any{"gruppe_id": gid, "aktion": "weg"})
+	if code != http.StatusOK || strings.Contains(body, "Abteilung Bau") {
+		t.Fatalf("Gruppe weg: %d %s", code, body)
+	}
+	code, body = leser.get(base + "/konten/" + eva + "/verlauf")
+	if code != http.StatusOK || !strings.Contains(body, "ad.konto.geaendert") || !strings.Contains(body, "ad.konto.gruppe_weg") || strings.Contains(body, "Neu!") {
+		t.Fatalf("Verlauf: %d %s", code, body)
+	}
+	if code, _ := fremd.get(base + "/konten/" + eva + "/verlauf"); code != http.StatusForbidden && code != http.StatusNotFound {
+		t.Fatalf("fremder Verlauf: %d", code)
+	}
+	req0, _ := http.NewRequest(http.MethodGet, f.ts.URL+base+"/konten.csv", nil)
+	resp0, err := leser.http.Do(req0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	csvBody, _ := io.ReadAll(resp0.Body)
+	resp0.Body.Close()
+	if resp0.StatusCode != http.StatusOK || !strings.Contains(string(csvBody), "anna.berg") {
+		t.Fatalf("Export: %d %s", resp0.StatusCode, csvBody)
+	}
+	f.expectAudit(t, "ad.konten.export", "anzahl", "")
+	// Austritt des neuen Kontos heute: deaktiviert, Gruppen weg, Beschreibung.
+	var neu struct {
+		Konten []struct {
+			ID string `json:"id"`
+		} `json:"konten"`
+	}
+	_, b := verw.get(base + "/konten?q=api.neuling")
+	json.Unmarshal([]byte(b), &neu)
+	if len(neu.Konten) != 1 {
+		t.Fatalf("api.neuling: %s", b)
+	}
+	neuID := neu.Konten[0].ID
+	code, body = verw.do(http.MethodPost, base+"/konten/"+neuID+"/austritt", map[string]any{"gruppen_entfernen": true, "grund": "Ende Vertrag"})
+	if code != http.StatusOK || !strings.Contains(body, `"deaktiviert":true`) || !strings.Contains(body, `"gruppen_entfernt":1`) || !strings.Contains(body, "Austritt ") {
+		t.Fatalf("Austritt: %d %s", code, body)
+	}
+	f.expectAudit(t, "ad.konto.austritt", "api.neuling", "Ende Vertrag")
 
 	code, body = verw.get(base + "/rechte")
 	if code != http.StatusOK || !strings.Contains(body, `"schreiben_gesperrt":false`) {
