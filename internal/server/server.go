@@ -96,6 +96,9 @@ type Server struct {
 	// dialOverride: nur für Tests (Verzeichnis und Identity Provider auf 127.0.0.1)
 	dialOverride func(ctx context.Context, network, addr string) (net.Conn, error)
 	loginWait    func(ctx context.Context, d time.Duration) error
+	// mailDialOverride: nur für Tests (SMTP-Gegenstelle auf 127.0.0.1)
+	mailDialOverride func(ctx context.Context, network, addr string) (net.Conn, error)
+	mailWake         chan struct{}
 	// webhookTransport: nur für Tests (Empfänger auf 127.0.0.1 mit eigenem Zertifikat)
 	webhookTransport http.RoundTripper
 	hashSem          chan struct{}
@@ -142,6 +145,7 @@ func New(cfg Config, pool, svc *pgxpool.Pool, key []byte) (*Server, error) {
 		dummyHash:   dummy,
 		now:         time.Now,
 		ui:          webui.FS(),
+		mailWake:    make(chan struct{}, 1),
 	}, nil
 }
 
@@ -210,6 +214,7 @@ func (s *Server) Handler() http.Handler {
 	// Active Directory: Konten, Organisation, Freigaben, Rechteprüfung
 	s.adRoutes(mux, protected)
 	s.antragRoutes(mux, protected)
+	s.mailRoutes(mux, protected)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Unbekannter Endpunkt.")

@@ -2597,3 +2597,43 @@ input[type="file"] {
   padding: var(--a3);
   margin-block: var(--a3);
 }
+
+/* ---- Mail (Mail.tsx) ------------------------------------------------------ */
+.liste-schlicht {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--a2);
+}
+.knopf-zeile {
+  display: flex;
+  align-items: center;
+  gap: var(--a2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--a2) var(--a3);
+  border: 1px solid var(--linie);
+  border-radius: var(--r);
+  background: var(--flaeche);
+  color: var(--tinte);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.knopf-zeile:hover {
+  border-color: var(--marke);
+}
+.knopf-zeile[aria-expanded="true"] {
+  border-color: var(--marke);
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.vorlage > form {
+  display: grid;
+  gap: var(--a3);
+  padding: var(--a3);
+  border: 1px solid var(--marke);
+  border-top: 0;
+  border-radius: 0 0 var(--r) var(--r);
+}

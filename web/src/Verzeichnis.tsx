@@ -821,6 +821,7 @@ export function Eintritt({ mandant }: { mandant: string }) {
     aktiv: true,
     gruppen: [] as string[],
     grund: "",
+    zugang_an_person: false,
   };
   const [vorlagen, setVorlagen] = useState<Vorlage[]>([]);
   const [angewendet, setAngewendet] = useState("");
@@ -945,8 +946,12 @@ export function Eintritt({ mandant }: { mandant: string }) {
           onSubmit={(e) => {
             e.preventDefault();
             ausfuehren(async () => {
-              const r = await api<{ konto: AdKonto; kennwort?: string }>("POST", `/api/v1/ad/${mandant}/konten`, f);
-              if (antrag?.status === "offen") {
+              const ausAntrag = antrag?.status === "offen";
+              const r = await api<{ konto: AdKonto; kennwort?: string }>("POST", `/api/v1/ad/${mandant}/konten`, {
+                ...f,
+                zugang_an_person: ausAntrag ? false : f.zugang_an_person,
+              });
+              if (antrag && ausAntrag) {
                 const bis = antrag.daten.befristet_bis;
                 if (typeof bis === "string" && bis)
                   await api("POST", `/api/v1/ad/${mandant}/konten/${r.konto.id}/ablauf`, { datum: bis, grund: f.grund }).catch(() => undefined);
@@ -954,6 +959,7 @@ export function Eintritt({ mandant }: { mandant: string }) {
                   status: "erledigt",
                   antwort: t("antrag.antwort_angelegt", r.konto.anmeldename),
                   konto_id: r.konto.id,
+                  zugang_an_person: f.zugang_an_person,
                 }).catch(() => undefined);
                 setAntrag({ ...antrag, status: "erledigt" });
               }
@@ -1063,6 +1069,10 @@ export function Eintritt({ mandant }: { mandant: string }) {
           <label className="haken-feld">
             <input type="checkbox" checked={f.aktiv} onChange={(e) => setze("aktiv", e.target.checked)} />
             <span>{t("ad.sofort_aktiv")}</span>
+          </label>
+          <label className="haken-feld">
+            <input type="checkbox" checked={f.zugang_an_person} onChange={(e) => setze("zugang_an_person", e.target.checked)} />
+            <span>{t("mail.zugang_an_person")}</span>
           </label>
           <label className="feld">
             <span>{t("ad.grund")}</span>
