@@ -12,6 +12,7 @@ import { adresse } from "./basis";
 import { datum, useT, useTexte, type T } from "./texte";
 import { OUDetail } from "./Struktur";
 import { Namensregel, Vorgaenge, WechselFormular } from "./Lebenszyklus";
+import { Bestaetigungen, OhneAntrag, SicherheitEinstellungen } from "./Sicherheit";
 import { useFrage, useMeldung } from "./Verwaltung";
 
 export interface AdKonto {
@@ -267,6 +268,7 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
           {t("ad.schreiben_gesperrt")}
         </p>
       )}
+      {status.anbindung && <Bestaetigungen mandant={mandant} rolle={status.rolle} />}
       {status.anbindung && <Vorgaenge mandant={mandant} darf={status.rolle !== "leser"} panel />}
       {gesperrt && gesperrt.length > 0 && (
         <section className="panel">
@@ -286,6 +288,7 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
           <KontenTabelle konten={bald.kennwort} t={t} sprache={sprache} />
         </section>
       )}
+      {status.anbindung && status.rolle !== "leser" && <OhneAntrag mandant={mandant} />}
     </div>
   );
 }
@@ -404,7 +407,7 @@ export function KontenSeite({ mandant, pfad }: { mandant: string; pfad: string }
   );
 }
 
-function Einmal({ kennwort, t, onZu }: { kennwort: string; t: T; onZu: () => void }) {
+export function Einmal({ kennwort, t, onZu }: { kennwort: string; t: T; onZu: () => void }) {
   const [kopiert, setKopiert] = useState(false);
   return (
     <div className="einmal" role="status">
@@ -469,7 +472,14 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
   }, [mandant, id]);
   const pflege = (pfad: string, methode: string, body: Record<string, unknown>, ok?: string) =>
     ausfuehren(async () => {
-      const r = await api<{ konto: AdKonto }>(methode, `/api/v1/ad/${mandant}/konten/${id}${pfad ? "/" + pfad : ""}`, { grund, ...body });
+      const r = await api<{ konto: AdKonto; bestaetigung?: string }>(methode, `/api/v1/ad/${mandant}/konten/${id}${pfad ? "/" + pfad : ""}`, {
+        grund,
+        ...body,
+      });
+      if (r.bestaetigung) {
+        setGrund("");
+        return t("sicher.wartet");
+      }
       setD((alt) => (alt ? { ...alt, konto: r.konto } : alt));
       setGrund("");
       if (verlauf !== null) ladeVerlauf();
@@ -480,7 +490,14 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
   }, [laden, ausfuehren]);
   const aktion = (a: string, body: Record<string, unknown> = {}, ok?: string) =>
     ausfuehren(async () => {
-      const r = await api<{ konto: AdKonto; kennwort?: string }>("POST", `/api/v1/ad/${mandant}/konten/${id}/${a}`, { grund, ...body });
+      const r = await api<{ konto: AdKonto; kennwort?: string; bestaetigung?: string }>("POST", `/api/v1/ad/${mandant}/konten/${id}/${a}`, {
+        grund,
+        ...body,
+      });
+      if (r.bestaetigung) {
+        setGrund("");
+        return t("sicher.wartet");
+      }
       setD((alt) => (alt ? { ...alt, konto: r.konto } : alt));
       if (r.kennwort) setKennwort(r.kennwort);
       setGrund("");
@@ -1047,10 +1064,11 @@ export function Eintritt({ mandant }: { mandant: string }) {
             e.preventDefault();
             ausfuehren(async () => {
               const ausAntrag = antrag?.status === "offen";
-              const r = await api<{ konto: AdKonto; kennwort?: string }>("POST", `/api/v1/ad/${mandant}/konten`, {
+              const r = await api<{ konto: AdKonto; kennwort?: string; bestaetigung?: string }>("POST", `/api/v1/ad/${mandant}/konten`, {
                 ...f,
                 zugang_an_person: ausAntrag ? false : f.zugang_an_person,
               });
+              if (r.bestaetigung) return t("sicher.wartet");
               if (antrag && ausAntrag) {
                 const bis = antrag.daten.befristet_bis;
                 if (typeof bis === "string" && bis)
@@ -1486,6 +1504,7 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
 
       {status.anbindung && ous && <Vorlagen mandant={mandant} ous={ous} freigaben={status.freigaben} />}
       {status.anbindung && <Namensregel mandant={mandant} />}
+      {status.anbindung && <SicherheitEinstellungen mandant={mandant} />}
 
       {bericht && (
         <section className="panel">

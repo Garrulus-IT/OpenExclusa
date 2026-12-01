@@ -50,6 +50,12 @@ func (s *Server) adRoutes(mux *http.ServeMux, protected func(http.HandlerFunc) h
 	mux.Handle("DELETE /api/v1/ad/{mandant}/vorlagen/{id}", protected(s.handleADTemplateDelete))
 	mux.Handle("GET /api/v1/ad/{mandant}/vorlagen/wirksam", protected(s.handleADTemplateEffective))
 	mux.Handle("POST /api/v1/ad/{mandant}/konten/{id}/wechsel", protected(s.handleADMove))
+	mux.Handle("GET /api/v1/ad/{mandant}/bestaetigungen", protected(s.handleConfirmList))
+	mux.Handle("POST /api/v1/ad/{mandant}/bestaetigungen/{id}/ausfuehren", protected(s.handleConfirmRun))
+	mux.Handle("POST /api/v1/ad/{mandant}/bestaetigungen/{id}/ablehnen", protected(s.handleConfirmReject))
+	mux.Handle("GET /api/v1/ad/{mandant}/sicherheit", protected(s.handleSecurityGet))
+	mux.Handle("PUT /api/v1/ad/{mandant}/sicherheit", protected(s.handleSecurityPut))
+	mux.Handle("GET /api/v1/ad/{mandant}/ohne-antrag", protected(s.handleMissingRequests))
 	mux.Handle("GET /api/v1/ad/{mandant}/vorgaenge", protected(s.handleOperations))
 	mux.Handle("DELETE /api/v1/ad/{mandant}/vorgaenge/{id}", protected(s.handleOperationCancel))
 	mux.Handle("GET /api/v1/ad/{mandant}/namensregel", protected(s.handleNameRuleGet))
@@ -191,6 +197,9 @@ func (c *adContext) inScope(dn string, write bool) bool {
 }
 
 func (s *Server) adProtocol(ctx context.Context, userID, tenant, action string, details map[string]any) {
+	if a := approvalFrom(ctx); a != nil && details != nil {
+		details["vier_augen"] = map[string]any{"bestaetigung": a.ID, "beantragt_von": a.RequestedBy}
+	}
 	if err := s.withUser(ctx, userID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `SELECT openexclusa.ad_protokoll($1, $2, $3)`, tenant, action, details)
 		return err
@@ -596,6 +605,9 @@ func (s *Server) handleADChange(w http.ResponseWriter, r *http.Request) {
 		adFail(w, "ad aendern", err)
 		return
 	}
+	if s.gateWrite(w, r, c, string(action), a, in) {
+		return
+	}
 	generated := ""
 	if action == ad.Password && in.Kennwort == "" {
 		generated = suggestPassword()
@@ -705,6 +717,9 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if !c.inScope(ou.DN, true) {
 		adFail(w, "ad anlegen", ad.ErrOutside)
+		return
+	}
+	if s.gateWrite(w, r, c, "anlegen", ad.Account{}, in) {
 		return
 	}
 	n := ad.NewAccount{OUGUID: ouGUID, GivenName: in.Vorname, Surname: in.Nachname, Login: in.Login, UPNSuffix: in.UPNSuffix,

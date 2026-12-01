@@ -77,6 +77,9 @@ func (s *Server) handleADUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.close()
+	if s.gateWrite(w, r, c, "angaben", a, in) {
+		return
+	}
 	guid, _ := ad.ParseGUID(a.GUID)
 	after, changes, err := c.dir.Update(guid, in.Felder)
 	if err != nil {
@@ -123,6 +126,9 @@ func (s *Server) handleADExpiry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.close()
+	if s.gateWrite(w, r, c, "ablauf", a, in) {
+		return
+	}
 	guid, _ := ad.ParseGUID(a.GUID)
 	after, err := c.dir.SetExpiry(guid, day, berlin())
 	if err != nil {
@@ -159,6 +165,9 @@ func (s *Server) handleADMembership(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.close()
+	if s.gateWrite(w, r, c, "gruppe", a, in) {
+		return
+	}
 	ge, err := c.dir.ByGUID(group, []string{"objectClass"})
 	if err != nil {
 		adFail(w, "ad gruppe", err)
@@ -212,6 +221,9 @@ func (s *Server) handleADExit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.close()
+	if s.gateWrite(w, r, c, "austritt", a, in) {
+		return
+	}
 	userID := sessionFrom(r.Context()).UserID
 	// Stichtag in der Zukunft: Ablaufdatum und Vermerk sofort, Gruppen und
 	// Deaktivieren erledigt der Hintergrundlauf am Tag.

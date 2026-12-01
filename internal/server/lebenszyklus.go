@@ -211,6 +211,9 @@ func (s *Server) handleADMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.close()
+	if s.gateWrite(w, r, c, "wechsel", a, in) {
+		return
+	}
 	userID := sessionFrom(r.Context()).UserID
 	ou, err := c.dir.OUByGUID(target)
 	if err != nil {
