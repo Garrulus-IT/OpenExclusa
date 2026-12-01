@@ -99,6 +99,7 @@ type Server struct {
 	// mailDialOverride: nur für Tests (SMTP-Gegenstelle auf 127.0.0.1)
 	mailDialOverride func(ctx context.Context, network, addr string) (net.Conn, error)
 	mailWake         chan struct{}
+	writes           *writeGate
 	// webhookTransport: nur für Tests (Empfänger auf 127.0.0.1 mit eigenem Zertifikat)
 	webhookTransport http.RoundTripper
 	hashSem          chan struct{}
@@ -146,6 +147,7 @@ func New(cfg Config, pool, svc *pgxpool.Pool, key []byte) (*Server, error) {
 		now:         time.Now,
 		ui:          webui.FS(),
 		mailWake:    make(chan struct{}, 1),
+		writes:      newWriteGate(),
 	}, nil
 }
 
@@ -197,6 +199,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/benennungen", protected(s.handleLabelsGet))
 	mux.Handle("PUT /api/v1/benennungen", protected(s.handleLabelsPut))
 	mux.Handle("GET /api/v1/audit", protected(s.handleAuditList))
+	mux.Handle("POST /api/v1/audit/anker", protected(s.handleAnchorCreate))
+	mux.Handle("POST /api/v1/audit/anker/pruefen", protected(s.handleAnchorVerify))
 	mux.Handle("GET /api/v1/einstellungen", protected(s.handleSettingsGet))
 	mux.Handle("PUT /api/v1/einstellungen", protected(s.handleSettingsPut))
 	mux.Handle("GET /api/v1/einstellungen/netzfreigabe", protected(s.handleNetworksGet))

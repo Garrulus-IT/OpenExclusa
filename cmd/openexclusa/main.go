@@ -48,7 +48,8 @@ Befehle:
   betreiber    Betreiber festlegen, entziehen oder anzeigen (OPENEXCLUSA_DB_EIGENTUEMER)
   entsperren   Sperren nach Fehlversuchen für ein Konto aufheben (-email; OPENEXCLUSA_DB_EIGENTUEMER)
   zweifaktor-zuruecksetzen  Zwei-Faktor-Anmeldung eines Kontos zurücksetzen (-email; OPENEXCLUSA_DB_EIGENTUEMER)
-  audit-pruefen  Hash-Kette des Audit-Logs prüfen (OPENEXCLUSA_DB_EIGENTUEMER)
+  audit-pruefen  Hash-Kette des Audit-Logs prüfen, mit -anker <datei> auch gegen einen
+               exportierten Anker (OPENEXCLUSA_DB_EIGENTUEMER)
   erscheinungsbild  erscheinungsbild.json als Vorgabe der Installation einspielen
                (-datei <pfad>; gleiche Prüfungen wie in der Oberfläche; OPENEXCLUSA_DB_EIGENTUEMER)
   pruefen      Installation prüfen: Einstellungen, Schlüssel, Datenbank, Rolle, Schema,
@@ -88,7 +89,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "zweifaktor-zuruecksetzen":
 		err = cmd2FAReset(ctx, args[1:], stdout)
 	case "audit-pruefen":
-		err = cmdAuditVerify(ctx, stdout)
+		err = cmdAuditVerify(ctx, args[1:], stdout)
 	case "erscheinungsbild":
 		err = cmdBrand(ctx, args[1:], stdout)
 	case "pruefen":
@@ -368,7 +369,23 @@ func cmd2FAReset(ctx context.Context, args []string, out io.Writer) error {
 	return nil
 }
 
-func cmdAuditVerify(ctx context.Context, out io.Writer) error {
+func cmdAuditVerify(ctx context.Context, args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("audit-pruefen", flag.ContinueOnError)
+	anchor := fs.String("anker", "", "Anker-Datei (audit-anker-<nummer>.json) zusätzlich prüfen")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	var seq int64
+	var hash []byte
+	if *anchor != "" {
+		b, err := os.ReadFile(*anchor)
+		if err != nil {
+			return err
+		}
+		if seq, hash, err = server.VerifyAnchorFile(b); err != nil {
+			return err
+		}
+	}
 	conn, err := connectEnv(ctx, "OPENEXCLUSA_DB_EIGENTUEMER")
 	if err != nil {
 		return err
@@ -381,6 +398,17 @@ func cmdAuditVerify(ctx context.Context, out io.Writer) error {
 	}
 	if bad != nil {
 		return fmt.Errorf("Hash-Kette gebrochen ab Eintrag %d", *bad)
+	}
+	if *anchor != "" {
+		var result string
+		var brk *int64
+		if err := conn.QueryRow(ctx, `SELECT ergebnis, bruch FROM openexclusa.audit_anker_pruefen($1, $2)`, seq, hash).Scan(&result, &brk); err != nil {
+			return err
+		}
+		if result != "ok" {
+			return fmt.Errorf("Anker %d passt nicht zum Audit-Log (%s): Einträge bis dahin wurden verändert oder entfernt", seq, result)
+		}
+		fmt.Fprintf(out, "Anker %d passt: Das Audit-Log ist bis dahin unverändert.\n", seq)
 	}
 	fmt.Fprintf(out, "Audit-Log unverändert (%d Einträge).\n", n)
 	return nil

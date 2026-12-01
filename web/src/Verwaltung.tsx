@@ -18,6 +18,7 @@ import { navigiere } from "./App";
 import { AdEinstellungen } from "./Verzeichnis";
 import { MailInstallation, MailMandant } from "./Mail";
 import { Erscheinungsbild } from "./Erscheinungsbild";
+import { AuditAnker } from "./Sicherheit";
 import { datum, useT, useTexte, type T } from "./texte";
 import { adresse } from "./basis";
 
@@ -35,8 +36,11 @@ export function useMeldung(t: T) {
   const ausfuehren = useCallback(async (f: () => Promise<unknown>, ok?: string) => {
     setMeldung(null);
     try {
-      await f();
-      if (ok) setMeldung({ text: ok, fehler: false });
+      const r = await f();
+      // Eine Funktion kann statt der Erfolgsmeldung einen eigenen Text liefern
+      // (z. B. „wartet auf Bestätigung“).
+      if (typeof r === "string" && r) setMeldung({ text: r, fehler: false });
+      else if (ok) setMeldung({ text: ok, fehler: false });
       return true;
     } catch (e) {
       const tt = tRef.current;
@@ -596,6 +600,7 @@ function Installation() {
       </section>
       <Netzfreigabe />
       <MailInstallation />
+      <AuditAnker />
       <Erscheinungsbild ebene="installation" />
       <Antraege />
       <Benennungen mandant="" />

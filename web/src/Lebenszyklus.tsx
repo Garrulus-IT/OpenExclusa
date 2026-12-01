@@ -50,7 +50,8 @@ export function WechselFormular(p: { mandant: string; kontoId: string; ouJetzt: 
       onSubmit={(e) => {
         e.preventDefault();
         void ausfuehren(async () => {
-          await api("POST", `/api/v1/ad/${p.mandant}/konten/${p.kontoId}/wechsel`, f);
+          const r = await api<{ bestaetigung?: string }>("POST", `/api/v1/ad/${p.mandant}/konten/${p.kontoId}/wechsel`, f);
+          if (r?.bestaetigung) return t("sicher.wartet");
           p.onFertig();
         }, f.datum ? t("leben.ok_geplant", f.datum) : t("leben.ok_wechsel"));
       }}
