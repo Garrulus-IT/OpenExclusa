@@ -168,7 +168,7 @@ func TestD3Ablegen(t *testing.T) {
 }
 
 func TestPforte(t *testing.T) {
-	var got map[string]string
+	var got map[string]any
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/ext/v1/tickets", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer geheim-123" {
@@ -178,6 +178,7 @@ func TestPforte(t *testing.T) {
 		w.WriteHeader(http.StatusForbidden) // Schlüssel nur zum Anlegen
 	})
 	mux.HandleFunc("POST /api/ext/v1/tickets", func(w http.ResponseWriter, r *http.Request) {
+		got = nil
 		json.NewDecoder(r.Body).Decode(&got)
 		w.WriteHeader(http.StatusCreated)
 		w.Write([]byte(`{"id":"x","nummer":815,"adresse":"https://pforte.example/tickets/815"}`))
@@ -187,12 +188,16 @@ func TestPforte(t *testing.T) {
 	if err := p.Pruefen(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	tk, err := p.Anlegen(context.Background(), "Eintritt Erika Muster", "Text")
+	tk, err := p.Anlegen(context.Background(), "Eintritt Erika Muster", "Text", &Person{Kennung: "1b4e28ba-2fa1-11d2-883f-0016d3cca427", Name: "Erika Muster"})
 	if err != nil || tk.Nummer != 815 || tk.Adresse == "" {
 		t.Fatalf("%v %v", tk, err)
 	}
-	if got["quelle"] != "OpenExclusa" || got["prioritaet"] != "high" || got["betreff"] != "Eintritt Erika Muster" {
+	if got["quelle"] != "OpenExclusa" || got["prioritaet"] != "high" || got["betreff"] != "Eintritt Erika Muster" ||
+		got["person"].(map[string]any)["kennung"] != "1b4e28ba-2fa1-11d2-883f-0016d3cca427" {
 		t.Fatalf("%v", got)
+	}
+	if p.PruefenPerson(context.Background()) == nil {
+		t.Fatal("Schlüssel ohne person_lesen als gültig zum Lesen gemeldet")
 	}
 	p.Schluessel = "x"
 	if err := p.Pruefen(context.Background()); err == nil {
@@ -209,5 +214,106 @@ func TestUmbrechen(t *testing.T) {
 	}
 	if z[len(z)-1] == "" {
 		t.Fatal("leere letzte Zeile")
+	}
+}
+
+// Ältere OpenPforte: lehnt das Feld person mit 400 ab (Ticket geht ohne
+// Bezug hinaus) und übergeht ?person= (Antwort ohne Echo wird abgelehnt).
+func TestPforteAlt(t *testing.T) {
+	var bodies []map[string]any
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/ext/v1/tickets", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		json.NewDecoder(r.Body).Decode(&in)
+		bodies = append(bodies, in)
+		if _, ok := in["person"]; ok {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		w.Write([]byte(`{"nummer":9,"adresse":"https://pforte.example/tickets/9"}`))
+	})
+	mux.HandleFunc("GET /api/ext/v1/tickets", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"tickets":[{"nummer":1,"betreff":"fremd"}]}`))
+	})
+	z, _ := tlsZiel(t, mux)
+	p := Pforte{Ziel: z}
+	tk, err := p.Anlegen(context.Background(), "Austritt", "Text", &Person{Kennung: "1b4e28ba-2fa1-11d2-883f-0016d3cca427", Name: "Erika"})
+	if err != nil || tk.Nummer != 9 || len(bodies) != 2 || bodies[1]["person"] != nil {
+		t.Fatalf("%v %v %v", tk, err, bodies)
+	}
+	if _, err := p.ZuPerson(context.Background(), "1b4e28ba-2fa1-11d2-883f-0016d3cca427"); err == nil || !strings.Contains(err.Error(), "neuere OpenPforte") {
+		t.Fatalf("ohne Echo: %v", err)
+	}
+}
+
+func TestPforteZuPerson(t *testing.T) {
+	const k = "1b4e28ba-2fa1-11d2-883f-0016d3cca427"
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/ext/v1/tickets", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("person") != k {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Write([]byte(`{"tickets":[{"nummer":42,"betreff":"Geräte zurück","zustand":"open","adresse":"https://pforte.example/tickets/42"},` +
+			`{"nummer":43,"betreff":"x","adresse":"javascript:alert(1)"}],"person":"` + k + `"}`))
+	})
+	z, _ := tlsZiel(t, mux)
+	l, err := Pforte{Ziel: z}.ZuPerson(context.Background(), k)
+	if err != nil || len(l) != 2 || l[0].Nummer != 42 || l[1].Adresse != "" {
+		t.Fatalf("%v %v", l, err)
+	}
+}
+
+func TestInventar(t *testing.T) {
+	const k = "1b4e28ba-2fa1-11d2-883f-0016d3cca427"
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/ext/v1/personen/{kennung}/geraete", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Header.Get("Authorization") == "Bearer ohne-recht":
+			w.WriteHeader(http.StatusForbidden)
+		case r.PathValue("kennung") == k:
+			w.Write([]byte(`{"bekannt":true,"offen":1,"geraete":[` +
+				`{"id":"a","nummer":"NB-0042","modell":"T14","kategorie":"Notebook","ausgegeben":"2026-01-02T08:00:00Z","zurueck":null,"adresse":"https://inv.example/geraete/a"},` +
+				`{"id":"b","nummer":"MON-7","modell":"P27","kategorie":"Monitor","ausgegeben":"2025-01-02T08:00:00Z","zurueck":"2026-01-02T08:00:00Z","adresse":"http://x"}]}`))
+		default:
+			w.Write([]byte(`{"bekannt":false,"offen":0,"geraete":[]}`))
+		}
+	})
+	z, _ := tlsZiel(t, mux)
+	i := Inventar{Ziel: z}
+	if err := i.Pruefen(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	g, err := i.Personengeraete(context.Background(), k)
+	if err != nil || !g.Bekannt || g.Offen != 1 || len(g.Liste) != 2 || g.Liste[1].Adresse != "" {
+		t.Fatalf("%v %v", g, err)
+	}
+	if o := g.OffeneText(); len(o) != 1 || o[0] != "NB-0042 · Notebook · T14" {
+		t.Fatalf("%v", o)
+	}
+	i.Schluessel = "ohne-recht"
+	if err := i.Pruefen(context.Background()); err == nil || !strings.Contains(err.Error(), "Personen abfragen") {
+		t.Fatalf("ohne Recht: %v", err)
+	}
+}
+
+func TestChronik(t *testing.T) {
+	var q, mandant string
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/wissen/mandanten", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"mandanten":[]}`)) })
+	mux.HandleFunc("GET /api/v1/wissen/suche", func(w http.ResponseWriter, r *http.Request) {
+		q, mandant = r.URL.Query().Get("q"), r.URL.Query().Get("mandant")
+		w.Write([]byte(`{"treffer":[{"titel":"Neue Kollegen im Vertrieb","bereich":"IT","adresse":"https://wiki.example/s/1","auszug":"Schritte"},` +
+			`{"titel":"b"},{"titel":"c"},{"titel":"d"},{"titel":"e"},{"titel":"f"}]}`))
+	})
+	z, _ := tlsZiel(t, mux)
+	c := Chronik{Ziel: z, Mandant: "firma"}
+	if err := c.Pruefen(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	l, err := c.Suche(context.Background(), "Vertrieb", 5)
+	if err != nil || len(l) != 5 || l[0].Adresse == "" || q != "Vertrieb" || mandant != "firma" {
+		t.Fatalf("%v %v %q %q", l, err, q, mandant)
 	}
 }

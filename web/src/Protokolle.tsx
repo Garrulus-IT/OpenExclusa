@@ -471,8 +471,23 @@ interface Anbindung {
   ticket_ca_pem: string;
   ticket_schluessel?: string;
   ticket_schluessel_da: boolean;
+  inventar_aktiv: boolean;
+  inventar_url: string;
+  inventar_ca_pem: string;
+  inventar_schluessel?: string;
+  inventar_schluessel_da: boolean;
+  wiki_aktiv: boolean;
+  wiki_url: string;
+  wiki_mandant: string;
+  wiki_suche: string;
+  wiki_ca_pem: string;
+  wiki_schluessel?: string;
+  wiki_schluessel_da: boolean;
+  akte_frist_monate: number;
   felder_verfuegbar?: string[];
 }
+
+type Ziel = "dms" | "ticket" | "inventar" | "wiki";
 
 const ARTEN = ["eintritt", "wechsel", "austritt"] as const;
 
@@ -481,12 +496,12 @@ export function AnbindungenVerwaltung({ mandant }: { mandant: string }) {
   const t = useT();
   const { ausfuehren, anzeige } = useMeldung(t);
   const [a, setA] = useState<Anbindung | null>(null);
-  const [weg, setWeg] = useState({ dms: false, ticket: false });
+  const [weg, setWeg] = useState({ dms: false, ticket: false, inventar: false, wiki: false });
   const [probe, setProbe] = useState<{ ziel: string; ok: boolean; text: string } | null>(null);
   const laden = useCallback(async () => {
     const r = await api<{ anbindungen: Anbindung }>("GET", `/api/v1/ad/${mandant}/anbindungen`);
-    setA({ ...r.anbindungen, dms_schluessel: "", ticket_schluessel: "" });
-    setWeg({ dms: false, ticket: false });
+    setA({ ...r.anbindungen, dms_schluessel: "", ticket_schluessel: "", inventar_schluessel: "", wiki_schluessel: "" });
+    setWeg({ dms: false, ticket: false, inventar: false, wiki: false });
   }, [mandant]);
   useEffect(() => {
     void ausfuehren(laden);
@@ -495,21 +510,41 @@ export function AnbindungenVerwaltung({ mandant }: { mandant: string }) {
   const nutzlast = () => {
     const x: Record<string, unknown> = { ...a };
     delete x.felder_verfuegbar;
-    delete x.dms_schluessel_da;
-    delete x.ticket_schluessel_da;
     // Leeres Feld: Schlüssel behalten (weglassen); „entfernen“: leer senden.
-    if (weg.dms) x.dms_schluessel = "";
-    else if (!a.dms_schluessel) delete x.dms_schluessel;
-    if (weg.ticket) x.ticket_schluessel = "";
-    else if (!a.ticket_schluessel) delete x.ticket_schluessel;
+    for (const z of ["dms", "ticket", "inventar", "wiki"] as Ziel[]) {
+      delete x[z + "_schluessel_da"];
+      if (weg[z]) x[z + "_schluessel"] = "";
+      else if (!x[z + "_schluessel"]) delete x[z + "_schluessel"];
+    }
     return x;
   };
-  const pruefen = (ziel: "dms" | "ticket") =>
+  const pruefen = (ziel: Ziel) =>
     ausfuehren(async () => {
       setProbe(null);
       const r = await api<{ ok: boolean; meldung: string }>("POST", `/api/v1/ad/${mandant}/anbindungen/pruefen`, { ...nutzlast(), ziel });
       setProbe({ ziel, ok: r.ok, text: r.meldung });
     });
+  const Schluessel = ({ ziel, platzhalter }: { ziel: "inventar" | "wiki"; platzhalter: string }) => (
+    <>
+      <label className="feld">
+        <span>{t("anb.schluessel")}</span>
+        <input
+          type="password"
+          autoComplete="off"
+          placeholder={a[`${ziel}_schluessel_da`] ? t("anb.schluessel_da") : platzhalter}
+          value={a[`${ziel}_schluessel`] ?? ""}
+          disabled={weg[ziel]}
+          onChange={(e) => setA({ ...a, [`${ziel}_schluessel`]: e.target.value })}
+        />
+      </label>
+      {a[`${ziel}_schluessel_da`] && (
+        <label className="haken-feld">
+          <input type="checkbox" checked={weg[ziel]} onChange={(e) => setWeg({ ...weg, [ziel]: e.target.checked })} />
+          <span>{t("anb.schluessel_weg")}</span>
+        </label>
+      )}
+    </>
+  );
   const haken = (liste: string[], art: string, an: boolean) => (an ? [...new Set([...liste, art])] : liste.filter((x) => x !== art));
   const ProbeMeldung = ({ ziel }: { ziel: string }) =>
     probe && probe.ziel === ziel ? (
@@ -687,6 +722,79 @@ export function AnbindungenVerwaltung({ mandant }: { mandant: string }) {
             </button>
           </div>
           <ProbeMeldung ziel="ticket" />
+        </fieldset>
+
+        <fieldset className="unterpanel">
+          <legend>{t("anb.inventar")}</legend>
+          <label className="haken-feld">
+            <input type="checkbox" checked={a.inventar_aktiv} onChange={(e) => setA({ ...a, inventar_aktiv: e.target.checked })} />
+            <span>{t("anb.inventar_aktiv")}</span>
+          </label>
+          <p className="leise">{t("anb.inventar_text")}</p>
+          <label className="feld">
+            <span>{t("anb.adresse")}</span>
+            <input type="url" placeholder="https://inventar.intern.example" value={a.inventar_url} onChange={(e) => setA({ ...a, inventar_url: e.target.value })} />
+          </label>
+          {Schluessel({ ziel: "inventar", platzhalter: "oi_…" })}
+          <details>
+            <summary>{t("anb.ca")}</summary>
+            <textarea className="mono" rows={5} value={a.inventar_ca_pem} onChange={(e) => setA({ ...a, inventar_ca_pem: e.target.value })} />
+          </details>
+          <div className="reihe">
+            <button type="button" className="knopf" onClick={() => void pruefen("inventar")}>
+              {t("anb.pruefen")}
+            </button>
+          </div>
+          <ProbeMeldung ziel="inventar" />
+        </fieldset>
+
+        <fieldset className="unterpanel">
+          <legend>{t("anb.wiki")}</legend>
+          <label className="haken-feld">
+            <input type="checkbox" checked={a.wiki_aktiv} onChange={(e) => setA({ ...a, wiki_aktiv: e.target.checked })} />
+            <span>{t("anb.wiki_aktiv")}</span>
+          </label>
+          <p className="leise">{t("anb.wiki_text")}</p>
+          <label className="feld">
+            <span>{t("anb.adresse")}</span>
+            <input type="url" placeholder="https://wiki.intern.example" value={a.wiki_url} onChange={(e) => setA({ ...a, wiki_url: e.target.value })} />
+          </label>
+          {Schluessel({ ziel: "wiki", platzhalter: "oc_…" })}
+          <div className="reihe">
+            <label className="feld">
+              <span>{t("anb.wiki_mandant")}</span>
+              <input className="mono" value={a.wiki_mandant} onChange={(e) => setA({ ...a, wiki_mandant: e.target.value })} />
+            </label>
+            <label className="feld">
+              <span>{t("anb.wiki_suche")}</span>
+              <input className="mono" value={a.wiki_suche} maxLength={200} placeholder="{einheit} {abteilung}" onChange={(e) => setA({ ...a, wiki_suche: e.target.value })} />
+            </label>
+          </div>
+          <details>
+            <summary>{t("anb.ca")}</summary>
+            <textarea className="mono" rows={5} value={a.wiki_ca_pem} onChange={(e) => setA({ ...a, wiki_ca_pem: e.target.value })} />
+          </details>
+          <div className="reihe">
+            <button type="button" className="knopf" onClick={() => void pruefen("wiki")}>
+              {t("anb.pruefen")}
+            </button>
+          </div>
+          <ProbeMeldung ziel="wiki" />
+        </fieldset>
+
+        <fieldset className="unterpanel">
+          <legend>{t("anb.frist")}</legend>
+          <p className="leise">{t("anb.frist_text")}</p>
+          <label className="feld schmal-feld">
+            <span>{t("anb.frist_monate")}</span>
+            <input
+              type="number"
+              min={1}
+              max={120}
+              value={a.akte_frist_monate}
+              onChange={(e) => setA({ ...a, akte_frist_monate: Number(e.target.value) || 0 })}
+            />
+          </label>
         </fieldset>
         <p className="leise">{t("anb.netz_hinweis")}</p>
         {anzeige}

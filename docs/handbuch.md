@@ -121,8 +121,32 @@ PDF trägt eine Prüfsumme (SHA-256) seines Inhalts.
 - **Schlüssel und Netz:** API-Schlüssel liegen verschlüsselt und werden nie angezeigt; ändert sich die Adresse,
   verfällt der Schlüssel. Beide Ziele müssen in der Netzfreigabe des Betreibers liegen (Verwaltung › Installation).
   Eigene CA als PEM ist möglich, Weiterleitungen folgt OpenExclusa nicht.
+- **Geräte beim Austritt (OpenInventar):** Ist OpenInventar angebunden, fragt OpenExclusa beim Austritt, welche Geräte
+  die Person noch hat, und schreibt sie ins Protokoll und ins Ticket („noch nicht zurück: NB-0042 …“). Ist OpenInventar
+  nicht erreichbar, läuft der Austritt trotzdem; das Protokoll sagt, warum die Geräte fehlen.
 - **Fehler:** Klappt die Übergabe nicht, versucht OpenExclusa es mit wachsendem Abstand wieder, bis zu zwölf Mal;
   danach steht „aufgegeben“, und „Doch ans DMS“ oder „Ticket erneut versuchen“ startet neu. Der Stand steht in der Liste und im Protokoll.
+
+## Personenakte
+
+Im Konto unter **Personenakte** steht auf Knopfdruck, was die anderen Programme über die Person wissen, live
+abgefragt über die objectGUID; gespeichert wird davon nichts.
+
+- **Geräte (OpenInventar):** was die Person hat und hatte, noch ausgegebene zuerst. Schlüssel in OpenInventar mit
+  „Darf Personen abfragen“.
+- **Tickets (OpenPforte):** Tickets, die sich auf die Person beziehen (bei Eintritt und Austritt setzt OpenExclusa den
+  Bezug, in OpenPforte lässt er sich von Hand setzen). **Nicht** die Tickets, die die Person selbst gemeldet hat: Die
+  zeigen, wie oft und womit sich jemand an die IT wendet, und gehören nicht in eine Akte. Schlüssel in OpenPforte mit
+  „Tickets anlegen“ und „Tickets zu einer Person lesen“.
+- **Anleitungen (OpenChronik):** Seiten zum Suchtext (Vorgabe `{einheit}`, auch `{abteilung}`). Ans Wiki gehen keine
+  Namen.
+- **Wer:** nur Admins und Verwalter, nicht Leser. **Jedes Öffnen** steht im Audit-Log (`ad.personenakte.angesehen`);
+  ohne Eintrag zeigt OpenExclusa die Akte nicht.
+- **Löschfrist:** Nach dem Austritt verlieren die Protokolle einer Person nach der eingestellten Frist (Vorgabe 12
+  Monate) Namen, Anmeldename, Personalnummer und Inhalt; Nummer, Vorgang, Stichtag, Einheit und die Verweise ins DMS
+  und Ticketsystem bleiben. Wer wieder eingetreten ist, bleibt verschont. Das DMS behält seine Ablage, das Audit-Log
+  bleibt unverändert.
+- Ob eine solche Sicht die Mitbestimmung oder den Datenschutz betrifft, klärt die Organisation vor dem Einschalten.
 
 ## Mail
 
@@ -170,5 +194,5 @@ App. Nach einer neuen Adresse oder Betriebsart startet der Dienst neu.
 `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`, `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`,
 `ad.konten.export`, `antrag.gestellt|erledigt|abgelehnt|zurueckgezogen`, `mail.*`, `erscheinungsbild.*`,
 `ad.konto.fehlgeschlagen.<aktion>` (mit Fehler), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`,
-`ad.anbindung.geaendert` (DMS und Ticketsystem, ohne Schlüssel), `ad.protokoll.angelegt|dms|ticket`;
+`ad.anbindung.geaendert` (DMS und Ticketsystem, ohne Schlüssel), `ad.protokoll.angelegt|dms|ticket|anonymisiert`, `ad.personenakte.angesehen`;
 jeweils mit Person, Konto (DN, Anmeldename, objectGUID) und Grund. Kennwörter stehen nie darin.

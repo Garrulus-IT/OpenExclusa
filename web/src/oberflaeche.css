@@ -3195,3 +3195,8 @@ input[type="color"] {
 .protokoll h4 {
   margin: var(--a4) 0 var(--a1);
 }
+
+/* Personenakte */
+.akte h4 {
+  margin: var(--a3) 0 var(--a1);
+}

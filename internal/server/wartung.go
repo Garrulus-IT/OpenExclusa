@@ -47,6 +47,7 @@ func (s *Server) maintenanceJobs() []maintenanceJob {
 			_, err := s.svc.Exec(ctx, `SELECT openexclusa.ad_bestaetigungen_aufraeumen()`)
 			return err
 		}},
+		{"löschfrist protokolle", s.ExpireProtocols},
 	}
 }
 

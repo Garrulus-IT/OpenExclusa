@@ -119,8 +119,32 @@ PDF carries a checksum (SHA-256) of its content.
 - **Keys and network:** API keys are stored encrypted and never shown; changing the address drops the key. Both
   targets must be in the operator's network allowlist (Administration › Installation). A custom CA as PEM is
   possible; OpenExclusa does not follow redirects.
+- **Devices on offboarding (OpenInventar):** if OpenInventar is connected, OpenExclusa asks on offboarding which
+  devices the person still has and writes them into the record and the ticket ("not returned yet: NB-0042 …"). If
+  OpenInventar is unreachable, offboarding still runs; the record says why the devices are missing.
 - **Errors:** if delivery fails, OpenExclusa retries with growing intervals, up to twelve times; after that the state
   is "given up", and "Send to DMS anyway" or "Retry ticket" starts again. The state shows in the list and in the record.
+
+## Person record
+
+On the account page, **Person record** shows on request what the other programs know about the person, queried live
+by objectGUID; nothing of it is stored.
+
+- **Devices (OpenInventar):** what the person has and had, still checked out first. Key in OpenInventar with "May
+  query people".
+- **Tickets (OpenPforte):** tickets about the person (OpenExclusa sets the reference on onboarding and offboarding; in
+  OpenPforte it can be set by hand). **Not** the tickets the person reported themselves: they show how often and why
+  someone contacts IT and do not belong in a record. Key in OpenPforte with "Create tickets" and "Read tickets about a
+  person".
+- **Guides (OpenChronik):** pages for the search text (default `{einheit}`, also `{abteilung}`). No names go to the
+  wiki.
+- **Who:** admins and managers only, not readers. **Every opening** is in the audit log (`ad.personenakte.angesehen`);
+  without the entry OpenExclusa does not show the record.
+- **Retention:** after someone leaves, their records lose name, logon name, personnel number and content after the set
+  period (default 12 months); number, process, date, unit and the references into DMS and ticket system remain. People
+  who re-joined are spared. The DMS keeps its copy; the audit log stays unchanged.
+- Whether such a view concerns employee co-determination or data protection is for the organisation to settle before switching
+  it on.
 
 ## Mail
 
@@ -168,5 +192,5 @@ or operating mode the service restarts.
 `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`, `ad.konten.export`,
 `antrag.gestellt|erledigt|abgelehnt|zurueckgezogen`, `mail.*`, `erscheinungsbild.*`,
 `ad.konto.fehlgeschlagen.<action>` (with error), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`,
-`ad.anbindung.geaendert` (DMS and ticket system, without keys), `ad.protokoll.angelegt|dms|ticket`;
+`ad.anbindung.geaendert` (DMS and ticket system, without keys), `ad.protokoll.angelegt|dms|ticket|anonymisiert`, `ad.personenakte.angesehen`;
 each with person, account (DN, logon name, objectGUID) and reason. Passwords never appear.

@@ -35,6 +35,9 @@ Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md
 - **Protokolle** zu Eintritt, Wechsel und Austritt als PDF (mit Prüfsumme), durchsuchbar und im Konto; Ablage im
   **DMS** über die DMS-App-API (Kategorie und Eigenschaften zuordenbar) und **Ticket in OpenPforte**,
   alles im Browser einstellbar, mit Wiederholung bei Fehlern. Gegen ein echtes DMS noch ungeprüft.
+- **Personenakte** im Konto (nur Admins und Verwalter, jedes Öffnen im Audit-Log): Geräte aus **OpenInventar**,
+  Tickets mit Bezug auf die Person aus **OpenPforte**, Anleitungen aus **OpenChronik**, live über die objectGUID; offene
+  Geräte im Austrittsprotokoll; Löschfrist für Protokolle. Gegen echte Installationen noch ungeprüft.
 - **Sicherheit:** **Vier-Augen** für einstellbare Aktionen (die zweite Person sieht alle Angaben), **Drosselung**
   schreibender Aktionen, Vorgaben von oben nur verschärfbar; **Anker der Audit-Kette** zum Ablegen außerhalb, mit
   Prüfsumme und Signatur.

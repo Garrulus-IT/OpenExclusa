@@ -42,6 +42,7 @@ func (s *Server) protocolRoutes(mux *http.ServeMux, protected func(http.HandlerF
 	mux.Handle("GET /api/v1/ad/{mandant}/anbindungen", protected(s.handleLinksGet))
 	mux.Handle("PUT /api/v1/ad/{mandant}/anbindungen", protected(s.handleLinksSave))
 	mux.Handle("POST /api/v1/ad/{mandant}/anbindungen/pruefen", protected(s.handleLinksTest))
+	mux.Handle("GET /api/v1/ad/{mandant}/konten/{id}/akte", protected(s.handlePersonRecord))
 }
 
 func (s *Server) linkKey() []byte { return deriveKey(s.boxKey, "openexclusa anbindung v1") }
@@ -64,6 +65,9 @@ func (s *Server) recordProtocol(ctx context.Context, userID string, c *adContext
 	inh.Programm = "OpenExclusa " + version.Version
 	inh.Mail, inh.Titel = a.Mail, a.Title
 	inh.Vorname, inh.Nachname = a.GivenName, a.Surname
+	if art == "austritt" {
+		inh.GeraeteOffen, inh.GeraeteStand = s.openDevices(ctx, c.Tenant, a.GUID)
+	}
 	var requested *string
 	if ap := approvalFrom(ctx); ap != nil && uuidPattern.MatchString(ap.RequestedBy) {
 		requested = &ap.RequestedBy
@@ -80,6 +84,30 @@ func (s *Server) recordProtocol(ctx context.Context, userID string, c *adContext
 		return
 	}
 	s.wakeMail()
+}
+
+// openDevices: Was hat die Person laut OpenInventar noch? Nur wenn die
+// Anbindung an ist; ein Ausfall hält den Austritt nicht auf, er steht als
+// Hinweis im Protokoll.
+func (s *Server) openDevices(ctx context.Context, tenant, guid string) ([]string, string) {
+	l, err := s.loadLinks(ctx, tenant)
+	if err != nil || !l.InvAktiv || guid == "" {
+		return nil, ""
+	}
+	cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	g, err := s.inventarFor(l).Personengeraete(cctx, strings.ToLower(guid))
+	if err != nil {
+		return nil, "OpenInventar nicht abgefragt: " + err.Error()
+	}
+	if !g.Bekannt {
+		return nil, "OpenInventar kennt die Person nicht (keine Geräte über das Verzeichnis ausgegeben)."
+	}
+	open := g.OffeneText()
+	if len(open) == 0 {
+		return nil, "Keine Geräte mehr bei der Person."
+	}
+	return open, ""
 }
 
 // Texte für die Schritte des Austritts.
@@ -147,17 +175,28 @@ type linkRow struct {
 	TicketArten                              []string
 	TicketPrio, TicketLink, TicketCA         string
 	TicketKey                                []byte
+	InvAktiv                                 bool
+	InvURL, InvCA                            string
+	InvKey                                   []byte
+	WikiAktiv                                bool
+	WikiURL, WikiMandant, WikiSuche, WikiCA  string
+	WikiKey                                  []byte
+	FristMonate                              int
 }
 
 func (s *Server) loadLinks(ctx context.Context, tenant string) (*linkRow, error) {
 	var l linkRow
 	var felder map[string]any
 	err := s.svc.QueryRow(ctx, `SELECT tenant_id::text, dms_aktiv, dms_url, dms_repo, dms_quelle, dms_kategorie, dms_felder, dms_arten, dms_ca_pem,
-			dms_schluessel_enc, ticket_aktiv, ticket_url, ticket_arten, ticket_prioritaet, ticket_link, ticket_ca_pem, ticket_schluessel_enc
+			dms_schluessel_enc, ticket_aktiv, ticket_url, ticket_arten, ticket_prioritaet, ticket_link, ticket_ca_pem, ticket_schluessel_enc,
+			inventar_aktiv, inventar_url, inventar_ca_pem, inventar_schluessel_enc, wiki_aktiv, wiki_url, wiki_mandant, wiki_suche, wiki_ca_pem,
+			wiki_schluessel_enc, akte_frist_monate
 		FROM openexclusa.ad_anbindung_lesen($1)`, tenant).Scan(&l.Tenant, &l.DMSAktiv, &l.DMSURL, &l.DMSRepo, &l.DMSQuelle, &l.DMSKategorie,
-		&felder, &l.DMSArten, &l.DMSCA, &l.DMSKey, &l.TicketAktiv, &l.TicketURL, &l.TicketArten, &l.TicketPrio, &l.TicketLink, &l.TicketCA, &l.TicketKey)
+		&felder, &l.DMSArten, &l.DMSCA, &l.DMSKey, &l.TicketAktiv, &l.TicketURL, &l.TicketArten, &l.TicketPrio, &l.TicketLink, &l.TicketCA, &l.TicketKey,
+		&l.InvAktiv, &l.InvURL, &l.InvCA, &l.InvKey, &l.WikiAktiv, &l.WikiURL, &l.WikiMandant, &l.WikiSuche, &l.WikiCA, &l.WikiKey, &l.FristMonate)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return &linkRow{Tenant: tenant, DMSQuelle: "/openexclusa/protokolle", TicketPrio: "normal", DMSFelder: map[string]string{}}, nil
+		return &linkRow{Tenant: tenant, DMSQuelle: "/openexclusa/protokolle", TicketPrio: "normal", DMSFelder: map[string]string{},
+			WikiSuche: "{einheit}", FristMonate: 12}, nil
 	}
 	if err != nil {
 		return nil, err
@@ -190,6 +229,16 @@ func (s *Server) dmsFor(l *linkRow) protokoll.DMSApp {
 func (s *Server) pforteFor(l *linkRow) protokoll.Pforte {
 	return protokoll.Pforte{Ziel: protokoll.Ziel{URL: l.TicketURL, Schluessel: s.openLinkKey(l.Tenant, "ticket", l.TicketURL, l.TicketKey),
 		CAPEM: l.TicketCA, Waehler: protokoll.Waehler(s.ldapDial(""))}, Prioritaet: l.TicketPrio}
+}
+
+func (s *Server) inventarFor(l *linkRow) protokoll.Inventar {
+	return protokoll.Inventar{Ziel: protokoll.Ziel{URL: l.InvURL, Schluessel: s.openLinkKey(l.Tenant, "inventar", l.InvURL, l.InvKey),
+		CAPEM: l.InvCA, Waehler: protokoll.Waehler(s.ldapDial(""))}}
+}
+
+func (s *Server) wikiFor(l *linkRow) protokoll.Chronik {
+	return protokoll.Chronik{Ziel: protokoll.Ziel{URL: l.WikiURL, Schluessel: s.openLinkKey(l.Tenant, "wiki", l.WikiURL, l.WikiKey),
+		CAPEM: l.WikiCA, Waehler: protokoll.Waehler(s.ldapDial(""))}, Mandant: l.WikiMandant}
 }
 
 type protoRow struct {
@@ -280,6 +329,15 @@ func (s *Server) ticketText(p protoRow) (string, string) {
 			b.WriteString("- Nr. " + strconv.FormatInt(a.Nummer, 10) + " an " + a.Dienstleister + ": " + a.Text + "\n")
 		}
 	}
+	if len(p.Inhalt.GeraeteOffen) > 0 || p.Inhalt.GeraeteStand != "" {
+		b.WriteString("\nGeräte bei der Person (OpenInventar):\n")
+		for _, x := range p.Inhalt.GeraeteOffen {
+			b.WriteString("- noch nicht zurück: " + x + "\n")
+		}
+		if p.Inhalt.GeraeteStand != "" {
+			b.WriteString("- " + p.Inhalt.GeraeteStand + "\n")
+		}
+	}
 	if len(p.Inhalt.Hinweise) > 0 {
 		b.WriteString("\nHinweise und Fehler:\n")
 		for _, x := range p.Inhalt.Hinweise {
@@ -342,7 +400,11 @@ func (s *Server) DeliverProtocols(ctx context.Context) error {
 					break
 				}
 				betreff, text := s.ticketText(p)
-				t, err := s.pforteFor(l).Anlegen(cctx, betreff, text)
+				var person *protokoll.Person
+				if p.Name != "" || p.Login != "" {
+					person = &protokoll.Person{Kennung: p.KontoID, Name: firstNonEmpty(p.Name, p.Login)}
+				}
+				t, err := s.pforteFor(l).Anlegen(cctx, betreff, text, person)
 				ok = err == nil
 				if err != nil {
 					msg = err.Error()
@@ -616,6 +678,19 @@ type linkView struct {
 	TicketCA      string            `json:"ticket_ca_pem"`
 	TicketKey     *string           `json:"ticket_schluessel,omitempty"`
 	TicketHatKey  bool              `json:"ticket_schluessel_da"`
+	InvAktiv      bool              `json:"inventar_aktiv"`
+	InvURL        string            `json:"inventar_url"`
+	InvCA         string            `json:"inventar_ca_pem"`
+	InvKey        *string           `json:"inventar_schluessel,omitempty"`
+	InvHatKey     bool              `json:"inventar_schluessel_da"`
+	WikiAktiv     bool              `json:"wiki_aktiv"`
+	WikiURL       string            `json:"wiki_url"`
+	WikiMandant   string            `json:"wiki_mandant"`
+	WikiSuche     string            `json:"wiki_suche"`
+	WikiCA        string            `json:"wiki_ca_pem"`
+	WikiKey       *string           `json:"wiki_schluessel,omitempty"`
+	WikiHatKey    bool              `json:"wiki_schluessel_da"`
+	FristMonate   int               `json:"akte_frist_monate"`
 	Felder        []string          `json:"felder_verfuegbar,omitempty"`
 }
 
@@ -630,12 +705,14 @@ func (s *Server) handleLinksGet(w http.ResponseWriter, r *http.Request) {
 			return 0, nil, &apiError{http.StatusForbidden, "Keine Berechtigung."}
 		}
 		v := linkView{DMSQuelle: "/openexclusa/protokolle", DMSFelder: map[string]string{}, DMSArten: []string{"eintritt", "wechsel", "austritt"},
-			TicketArten: []string{}, TicketPrio: "normal", Felder: protokoll.DMSFelder}
+			TicketArten: []string{}, TicketPrio: "normal", Felder: protokoll.DMSFelder, WikiSuche: "{einheit}", FristMonate: 12}
 		var felder map[string]any
 		err := tx.QueryRow(ctx, `SELECT dms_aktiv, dms_url, dms_repo, dms_quelle, dms_kategorie, dms_felder, dms_arten, dms_ca_pem,
-				ticket_aktiv, ticket_url, ticket_arten, ticket_prioritaet, ticket_link, ticket_ca_pem
+				ticket_aktiv, ticket_url, ticket_arten, ticket_prioritaet, ticket_link, ticket_ca_pem, inventar_aktiv, inventar_url, inventar_ca_pem,
+				wiki_aktiv, wiki_url, wiki_mandant, wiki_suche, wiki_ca_pem, akte_frist_monate
 			FROM openexclusa.ad_anbindungen WHERE tenant_id = $1`, tenant).Scan(&v.DMSAktiv, &v.DMSURL, &v.DMSRepo, &v.DMSQuelle, &v.DMSKategorie,
-			&felder, &v.DMSArten, &v.DMSCA, &v.TicketAktiv, &v.TicketURL, &v.TicketArten, &v.TicketPrio, &v.TicketLink, &v.TicketCA)
+			&felder, &v.DMSArten, &v.DMSCA, &v.TicketAktiv, &v.TicketURL, &v.TicketArten, &v.TicketPrio, &v.TicketLink, &v.TicketCA,
+			&v.InvAktiv, &v.InvURL, &v.InvCA, &v.WikiAktiv, &v.WikiURL, &v.WikiMandant, &v.WikiSuche, &v.WikiCA, &v.FristMonate)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return 0, nil, err
 		}
@@ -645,7 +722,8 @@ func (s *Server) handleLinksGet(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err == nil {
-			if err := tx.QueryRow(ctx, `SELECT dms, ticket FROM openexclusa.ad_anbindung_schluessel_da($1)`, tenant).Scan(&v.DMSHatKey, &v.TicketHatKey); err != nil &&
+			if err := tx.QueryRow(ctx, `SELECT dms, ticket, inventar, wiki FROM openexclusa.ad_anbindung_schluessel_da($1)`, tenant).Scan(&v.DMSHatKey,
+				&v.TicketHatKey, &v.InvHatKey, &v.WikiHatKey); err != nil &&
 				!errors.Is(err, pgx.ErrNoRows) {
 				return 0, nil, err
 			}
@@ -669,10 +747,12 @@ var dmsKey = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,100}$`)
 // mit verständlicher Meldung).
 func validateLinks(v *linkView) error {
 	trim := func(p *string) { *p = strings.TrimSpace(*p) }
-	for _, p := range []*string{&v.DMSURL, &v.DMSRepo, &v.DMSQuelle, &v.DMSKategorie, &v.TicketURL, &v.TicketLink, &v.TicketPrio} {
+	for _, p := range []*string{&v.DMSURL, &v.DMSRepo, &v.DMSQuelle, &v.DMSKategorie, &v.TicketURL, &v.TicketLink, &v.TicketPrio,
+		&v.InvURL, &v.WikiURL, &v.WikiMandant, &v.WikiSuche} {
 		trim(p)
 	}
 	v.DMSURL, v.TicketURL = strings.TrimRight(v.DMSURL, "/"), strings.TrimRight(v.TicketURL, "/")
+	v.InvURL, v.WikiURL = strings.TrimRight(v.InvURL, "/"), strings.TrimRight(v.WikiURL, "/")
 	okURL := func(s string) bool {
 		if s == "" {
 			return true
@@ -681,7 +761,7 @@ func validateLinks(v *linkView) error {
 		return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" && len(s) <= 300 &&
 			!strings.ContainsAny(s, " \t\r\n")
 	}
-	if !okURL(v.DMSURL) || !okURL(v.TicketURL) {
+	if !okURL(v.DMSURL) || !okURL(v.TicketURL) || !okURL(v.InvURL) || !okURL(v.WikiURL) {
 		return errors.New("Adressen bitte als https://name[:port][/pfad], ohne Anmeldedaten, Parameter oder Leerzeichen.")
 	}
 	if v.DMSRepo != "" && !regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`).MatchString(v.DMSRepo) {
@@ -699,6 +779,24 @@ func validateLinks(v *linkView) error {
 	}
 	if v.TicketAktiv && v.TicketURL == "" {
 		return errors.New("Für das Ticketsystem bitte die Adresse eintragen.")
+	}
+	if v.InvAktiv && v.InvURL == "" || v.WikiAktiv && v.WikiURL == "" {
+		return errors.New("Für OpenInventar und OpenChronik bitte jeweils die Adresse eintragen.")
+	}
+	if v.WikiMandant != "" && !regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`).MatchString(v.WikiMandant) {
+		return errors.New("Mandant in OpenChronik: nur Buchstaben, Ziffern, Punkt, Bindestrich und Unterstrich.")
+	}
+	if v.WikiSuche == "" {
+		v.WikiSuche = "{einheit}"
+	}
+	if utf8.RuneCountInString(v.WikiSuche) > 200 || strings.ContainsFunc(v.WikiSuche, isControl) {
+		return errors.New("Suchtext für OpenChronik: höchstens 200 Zeichen.")
+	}
+	if v.FristMonate == 0 {
+		v.FristMonate = 12
+	}
+	if v.FristMonate < 1 || v.FristMonate > 120 {
+		return errors.New("Löschfrist: 1 bis 120 Monate.")
 	}
 	known := map[string]bool{}
 	for _, f := range protokoll.DMSFelder {
@@ -738,7 +836,7 @@ func validateLinks(v *linkView) error {
 		len(v.TicketLink) > 300 || strings.ContainsAny(v.TicketLink, " \t\r\n\"<>")) {
 		return errors.New("Vorlage für Ticket-Verweise bitte als https://…{nummer}.")
 	}
-	for _, pem := range []*string{&v.DMSCA, &v.TicketCA} {
+	for _, pem := range []*string{&v.DMSCA, &v.TicketCA, &v.InvCA, &v.WikiCA} {
 		*pem = strings.TrimSpace(*pem)
 		if len(*pem) > 20000 {
 			return errors.New("Das Zertifikat der eigenen CA ist zu groß.")
@@ -747,7 +845,8 @@ func validateLinks(v *linkView) error {
 			return errors.New("Das Zertifikat der eigenen CA bitte als PEM (-----BEGIN CERTIFICATE-----).")
 		}
 	}
-	if v.DMSSchluessel != nil && len(*v.DMSSchluessel) > 4000 || v.TicketKey != nil && len(*v.TicketKey) > 4000 {
+	if v.DMSSchluessel != nil && len(*v.DMSSchluessel) > 4000 || v.TicketKey != nil && len(*v.TicketKey) > 4000 ||
+		v.InvKey != nil && len(*v.InvKey) > 4000 || v.WikiKey != nil && len(*v.WikiKey) > 4000 {
 		return errors.New("API-Schlüssel zu lang.")
 	}
 	return nil
@@ -796,12 +895,24 @@ func (s *Server) handleLinksSave(w http.ResponseWriter, r *http.Request) {
 		internalError(w, "anbindungen", err)
 		return
 	}
+	ik, err := seal("inventar", in.InvURL, in.InvKey)
+	if err != nil {
+		internalError(w, "anbindungen", err)
+		return
+	}
+	wk, err := seal("wiki", in.WikiURL, in.WikiKey)
+	if err != nil {
+		internalError(w, "anbindungen", err)
+		return
+	}
 	daten := map[string]any{"dms_aktiv": in.DMSAktiv, "dms_url": in.DMSURL, "dms_repo": in.DMSRepo, "dms_quelle": in.DMSQuelle,
 		"dms_kategorie": in.DMSKategorie, "dms_felder": in.DMSFelder, "dms_arten": in.DMSArten, "dms_ca_pem": in.DMSCA,
 		"ticket_aktiv": in.TicketAktiv, "ticket_url": in.TicketURL, "ticket_arten": in.TicketArten, "ticket_prioritaet": in.TicketPrio,
-		"ticket_link": in.TicketLink, "ticket_ca_pem": in.TicketCA}
+		"ticket_link": in.TicketLink, "ticket_ca_pem": in.TicketCA, "inventar_aktiv": in.InvAktiv, "inventar_url": in.InvURL,
+		"inventar_ca_pem": in.InvCA, "wiki_aktiv": in.WikiAktiv, "wiki_url": in.WikiURL, "wiki_mandant": in.WikiMandant,
+		"wiki_suche": in.WikiSuche, "wiki_ca_pem": in.WikiCA, "akte_frist_monate": in.FristMonate}
 	s.handle(w, r, "anbindungen", func(ctx context.Context, tx pgx.Tx) (int, any, error) {
-		_, err := tx.Exec(ctx, `SELECT openexclusa.ad_anbindung_speichern($1, $2, $3, $4)`, tenant, daten, dk, tk)
+		_, err := tx.Exec(ctx, `SELECT openexclusa.ad_anbindung_speichern($1, $2, $3, $4, $5, $6)`, tenant, daten, dk, tk, ik, wk)
 		return http.StatusOK, map[string]string{"zustand": "ok"}, err
 	})
 }
@@ -818,14 +929,14 @@ func (s *Server) handleLinksTest(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if !uuidPattern.MatchString(tenant) || (in.Ziel != "dms" && in.Ziel != "ticket") {
+	if !uuidPattern.MatchString(tenant) || (in.Ziel != "dms" && in.Ziel != "ticket" && in.Ziel != "inventar" && in.Ziel != "wiki") {
 		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
 		return
 	}
 	if in.DMSFelder == nil {
 		in.DMSFelder = map[string]string{}
 	}
-	in.DMSAktiv, in.TicketAktiv = false, false
+	in.DMSAktiv, in.TicketAktiv, in.InvAktiv, in.WikiAktiv = false, false, false, false
 	if err := validateLinks(&in.linkView); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -871,20 +982,57 @@ func (s *Server) handleLinksTest(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "meldung": i18n.Meldung(langOf(w), "Verbindung zum DMS und API-Schlüssel in Ordnung.")})
 		return
 	}
-	key := ""
-	if in.TicketKey != nil && strings.TrimSpace(*in.TicketKey) != "" {
-		key = strings.TrimSpace(*in.TicketKey)
-	} else if saved.TicketURL == in.TicketURL {
-		key = s.openLinkKey(tenant, "ticket", saved.TicketURL, saved.TicketKey)
+	keyFor := func(ziel, url, savedURL string, typed *string, sealed []byte) string {
+		if typed != nil && strings.TrimSpace(*typed) != "" {
+			return strings.TrimSpace(*typed)
+		}
+		if savedURL == url {
+			return s.openLinkKey(tenant, ziel, savedURL, sealed)
+		}
+		return ""
 	}
-	if in.TicketURL == "" {
-		writeError(w, http.StatusBadRequest, "Bitte die Adresse des Ticketsystems eintragen.")
-		return
+	antwort := func(err error, ok, hinweis string) {
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "meldung": i18n.Meldung(langOf(w), err.Error())})
+			return
+		}
+		m := i18n.Meldung(langOf(w), ok)
+		if hinweis != "" {
+			m += " " + i18n.Meldung(langOf(w), hinweis)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "meldung": m})
 	}
-	p := protokoll.Pforte{Ziel: protokoll.Ziel{URL: in.TicketURL, Schluessel: key, CAPEM: in.TicketCA, Waehler: dial}}
-	if err := p.Pruefen(ctx); err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "meldung": i18n.Meldung(langOf(w), err.Error())})
-		return
+	switch in.Ziel {
+	case "ticket":
+		if in.TicketURL == "" {
+			writeError(w, http.StatusBadRequest, "Bitte die Adresse des Ticketsystems eintragen.")
+			return
+		}
+		p := protokoll.Pforte{Ziel: protokoll.Ziel{URL: in.TicketURL, Schluessel: keyFor("ticket", in.TicketURL, saved.TicketURL, in.TicketKey, saved.TicketKey),
+			CAPEM: in.TicketCA, Waehler: dial}}
+		err := p.Pruefen(ctx)
+		hinweis := ""
+		if err == nil {
+			if perr := p.PruefenPerson(ctx); perr != nil {
+				hinweis = "Tickets zu einer Person darf der Schlüssel nicht lesen; die Personenakte zeigt dann keine Tickets."
+			}
+		}
+		antwort(err, "Verbindung zum Ticketsystem und API-Schlüssel in Ordnung.", hinweis)
+	case "inventar":
+		if in.InvURL == "" {
+			writeError(w, http.StatusBadRequest, "Bitte die Adresse von OpenInventar eintragen.")
+			return
+		}
+		i := protokoll.Inventar{Ziel: protokoll.Ziel{URL: in.InvURL, Schluessel: keyFor("inventar", in.InvURL, saved.InvURL, in.InvKey, saved.InvKey),
+			CAPEM: in.InvCA, Waehler: dial}}
+		antwort(i.Pruefen(ctx), "Verbindung zu OpenInventar und API-Schlüssel in Ordnung.", "")
+	case "wiki":
+		if in.WikiURL == "" {
+			writeError(w, http.StatusBadRequest, "Bitte die Adresse von OpenChronik eintragen.")
+			return
+		}
+		c := protokoll.Chronik{Ziel: protokoll.Ziel{URL: in.WikiURL, Schluessel: keyFor("wiki", in.WikiURL, saved.WikiURL, in.WikiKey, saved.WikiKey),
+			CAPEM: in.WikiCA, Waehler: dial}, Mandant: in.WikiMandant}
+		antwort(c.Pruefen(ctx), "Verbindung zu OpenChronik und API-Schlüssel in Ordnung.", "")
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "meldung": i18n.Meldung(langOf(w), "Verbindung zum Ticketsystem und API-Schlüssel in Ordnung.")})
 }

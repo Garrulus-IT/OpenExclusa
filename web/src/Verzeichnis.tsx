@@ -14,6 +14,7 @@ import { OUDetail } from "./Struktur";
 import { Namensregel, Vorgaenge, WechselFormular } from "./Lebenszyklus";
 import { Bestaetigungen, OhneAntrag, SicherheitEinstellungen } from "./Sicherheit";
 import { DienstleisterVerwaltung, OffeneAuftraege, PostfachZugriff } from "./Auftraege";
+import { Personenakte } from "./Personenakte";
 import { AnbindungenVerwaltung, KontoProtokolle } from "./Protokolle";
 import { useFrage, useMeldung } from "./Verwaltung";
 
@@ -442,7 +443,7 @@ export function Einmal({ kennwort, t, onZu }: { kennwort: string; t: T; onZu: ()
 function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string; onGeaendert: () => void }) {
   const t = useT();
   const sprache = useTexte().sprache;
-  const [d, setD] = useState<{ konto: AdKonto; darf_aendern: boolean; grund: string } | null>(null);
+  const [d, setD] = useState<{ konto: AdKonto; darf_aendern: boolean; grund: string; rolle?: string } | null>(null);
   const [kennwort, setKennwort] = useState("");
   const [grund, setGrund] = useState("");
   const [pw, setPw] = useState<{ wert: string; wechseln: boolean } | null>(null);
@@ -457,7 +458,7 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
   const [neueGruppe, setNeueGruppe] = useState("");
   const [verlauf, setVerlauf] = useState<{ zeit: string; aktion: string; wer: string; details: Record<string, unknown> }[] | null>(null);
   const laden = useCallback(async () => {
-    const r = await api<{ konto: AdKonto; darf_aendern: boolean; grund: string }>("GET", `/api/v1/ad/${mandant}/konten/${id}`);
+    const r = await api<{ konto: AdKonto; darf_aendern: boolean; grund: string; rolle?: string }>("GET", `/api/v1/ad/${mandant}/konten/${id}`);
     setD(r);
     const k = r.konto;
     setFelder({ titel: k.titel ?? "", abteilung: k.abteilung ?? "", telefon: k.telefon ?? "", mobil: k.mobil ?? "", mail: k.mail ?? "", buero: k.buero ?? "", beschreibung: k.beschreibung ?? "" });
@@ -743,6 +744,7 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
           <Vorgaenge mandant={mandant} kontoId={k.id} darf={d.darf_aendern} stand={vorgangStand} />
           <PostfachZugriff mandant={mandant} konto={k} darf={d.darf_aendern} onGeaendert={() => void ausfuehren(laden)} />
           <KontoProtokolle mandant={mandant} kontoId={k.id} stand={vorgangStand} />
+          {(d.rolle === "admin" || d.rolle === "verwalter") && <Personenakte key={k.id} mandant={mandant} kontoId={k.id} />}
           {pw && (
             <form
               className="unterpanel"

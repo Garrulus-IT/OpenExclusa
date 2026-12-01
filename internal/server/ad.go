@@ -609,7 +609,7 @@ func (s *Server) handleADAccount(w http.ResponseWriter, r *http.Request) {
 	case !c.inScope(a.DN, true):
 		reason = "Die OU ist nur zum Lesen freigegeben."
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"konto": a, "darf_aendern": reason == "", "grund": reason})
+	writeJSON(w, http.StatusOK, map[string]any{"konto": a, "darf_aendern": reason == "", "grund": reason, "rolle": c.Role})
 }
 
 func (s *Server) handleADChange(w http.ResponseWriter, r *http.Request) {

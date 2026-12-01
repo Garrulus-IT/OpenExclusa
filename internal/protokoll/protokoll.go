@@ -30,6 +30,10 @@ type Inhalt struct {
 	Nachname    string    `json:"nachname,omitempty"`
 	Titel       string    `json:"titel,omitempty"`
 	Programm    string    `json:"programm,omitempty"`
+	// Geräte, die die Person beim Austritt laut OpenInventar noch hat;
+	// GeraeteStand leer = abgefragt, sonst warum nicht.
+	GeraeteOffen []string `json:"geraete_offen,omitempty"`
+	GeraeteStand string   `json:"geraete_stand,omitempty"`
 }
 
 type Auftrag struct {
@@ -209,6 +213,15 @@ func (p Protokoll) PDF() []byte {
 		d.abschnitt("Aufträge an Dienstleister")
 		for _, a := range p.Inhalt.Auftraege {
 			d.punkt("Nr. " + strconv.FormatInt(a.Nummer, 10) + " an " + a.Dienstleister + ": " + a.Text)
+		}
+	}
+	if len(p.Inhalt.GeraeteOffen) > 0 || p.Inhalt.GeraeteStand != "" {
+		d.abschnitt("Geräte bei der Person (OpenInventar)")
+		for _, g := range p.Inhalt.GeraeteOffen {
+			d.punkt("Noch nicht zurück: " + g)
+		}
+		if p.Inhalt.GeraeteStand != "" {
+			d.punkt(p.Inhalt.GeraeteStand)
 		}
 	}
 	if p.Inhalt.Grund != "" {
