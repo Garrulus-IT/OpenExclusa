@@ -173,6 +173,10 @@ apt-get "$@" update
 # Erst PostgreSQL (legt den Cluster an und startet ihn), dann OpenExclusa:
 # dessen Einrichtung braucht die laufende Datenbank.
 DEBIAN_FRONTEND=${DEBIAN_FRONTEND:-noninteractive} apt-get "$@" -y install postgresql
+# Startet das Paket den Cluster nicht (etwa wegen policy-rc.d), hier nachholen.
+if [ -d /run/systemd/system ] && ! systemctl is-active --quiet postgresql; then
+	systemctl start postgresql || echo "Hinweis: PostgreSQL ließ sich nicht starten (systemctl status postgresql)."
+fi
 DEBIAN_FRONTEND=${DEBIAN_FRONTEND:-noninteractive} apt-get "$@" -y install openexclusa
 
 echo
