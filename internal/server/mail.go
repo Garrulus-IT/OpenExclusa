@@ -16,10 +16,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	marke "github.com/garrulus-it/erscheinungsbild"
 	"github.com/garrulus-it/openexclusa/internal/ad"
 	"github.com/garrulus-it/openexclusa/internal/auth"
 	"github.com/garrulus-it/openexclusa/internal/mail"
-	"github.com/garrulus-it/openexclusa/internal/marke"
 )
 
 // Mail über SMTP. Der Betreiber stellt den Server ein; Mandanten-Admins legen

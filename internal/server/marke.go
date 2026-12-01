@@ -16,7 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/garrulus-it/openexclusa/internal/marke"
+	marke "github.com/garrulus-it/erscheinungsbild"
 )
 
 // Erscheinungsbild: Vorgabe der Installation (Betreiber, einzelne Felder

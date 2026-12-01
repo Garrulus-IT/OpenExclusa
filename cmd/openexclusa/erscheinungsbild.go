@@ -12,7 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/garrulus-it/openexclusa/internal/marke"
+	marke "github.com/garrulus-it/erscheinungsbild"
 )
 
 // cmdBrand spielt eine erscheinungsbild.json als Vorgabe der Installation

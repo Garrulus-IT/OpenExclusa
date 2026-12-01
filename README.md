@@ -105,7 +105,7 @@ go run ./tools/build                                # Pakete und Abbild nach dis
 | `cmd/openexclusa` | Programm: Server und Befehle (migrieren, einrichten, schluessel, pruefen …) |
 | `internal/ad` | Lesen und Ändern im AD, Schutz, Rechteprüfung |
 | `internal/server` | API, Anmeldung, Rollen, Freigaben (`ad.go`), Mail, Erscheinungsbild, Lebenszyklus, Sicherheit |
-| `internal/marke` | Farbrechnung, Prüfung des Erscheinungsbilds, Logo |
+| Modul `github.com/garrulus-it/erscheinungsbild` | Farbrechnung, Prüfung und Format des Erscheinungsbilds, Logo (gemeinsam mit der Familie, einkompiliert) |
 | `internal/demoad` | Beispiel-AD im Speicher für die Klick-Demo |
 | `internal/db/migrations` | Schema mit Row-Level Security |
 | `web/src` | Oberfläche (React, TypeScript); Kontenverwaltung in `Verzeichnis.tsx` |

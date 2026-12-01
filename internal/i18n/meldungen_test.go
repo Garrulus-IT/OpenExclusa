@@ -19,7 +19,8 @@ import (
 
 // Pakete, deren Meldungen Nutzer in der Oberfläche sehen. update (Befehle auf
 // der Konsole) und db (Migrationen) bleiben deutsch.
-var meldungsPakete = []string{"server", "ad", "auth", "oidc", "verzeichnis", "netzfreigabe", "mail", "marke", "pki"}
+// Die Meldungen des Moduls erscheinungsbild prüft TestMeldungenErscheinungsbild.
+var meldungsPakete = []string{"server", "ad", "auth", "oidc", "verzeichnis", "netzfreigabe", "mail", "pki"}
 
 var formatVerb = regexp.MustCompile(`%[-+# 0-9.]*[a-zA-Z%]`)
 
