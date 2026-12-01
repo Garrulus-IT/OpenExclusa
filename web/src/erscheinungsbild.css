@@ -35,6 +35,17 @@
   gap: var(--a2);
   min-height: 2.25rem;
 }
+/* Schalter „Für Mandanten sperren“: schlicht, auch wo .klein im Programm
+   eine Plakette ist. */
+.marke-seite .haken-feld.klein {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: var(--s-1);
+  min-height: 2rem;
+}
 .marke-seite .klein-text {
   font-size: var(--s-1);
   margin-top: var(--a2);
@@ -77,8 +88,10 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.marke-seite input.kurz {
+/* Stärker als „.panel input:not(…)“ der Programme (dort volle Breite). */
+.marke-seite input.kurz:not([type="checkbox"]):not([type="radio"]) {
   width: 11ch;
+  min-width: 0;
   flex: none;
 }
 

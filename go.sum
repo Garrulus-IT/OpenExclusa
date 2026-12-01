@@ -15,6 +15,10 @@ github.com/garrulus-it/erscheinungsbild v0.0.0-20261201170809-aee63e34f2c2 h1:2S
 github.com/garrulus-it/erscheinungsbild v0.0.0-20261201170809-aee63e34f2c2/go.mod h1:ez7pR6Mimyuj8NfgfpZxwHBYaPxw80GJx1deOXI0wuw=
 github.com/garrulus-it/erscheinungsbild v0.0.0-20261201171157-0621e3f949fe h1:U5cYpidVLz8wUJdgpFzRitAoKTReMxy+8A+hX5vvDCc=
 github.com/garrulus-it/erscheinungsbild v0.0.0-20261201171157-0621e3f949fe/go.mod h1:ez7pR6Mimyuj8NfgfpZxwHBYaPxw80GJx1deOXI0wuw=
+github.com/garrulus-it/erscheinungsbild v0.0.0-20261201184103-c6051fea2108 h1:BmcWoZhTSLU1/UMATo90nSrJ3O7NFVxzv75t0H8Y2cU=
+github.com/garrulus-it/erscheinungsbild v0.0.0-20261201184103-c6051fea2108/go.mod h1:ez7pR6Mimyuj8NfgfpZxwHBYaPxw80GJx1deOXI0wuw=
+github.com/garrulus-it/erscheinungsbild v0.0.0-20261201184259-3070ab300b15 h1:6/d/2nw4fRyp8vrLM/UabcOqlST8YJhnpYqhBzrnqv4=
+github.com/garrulus-it/erscheinungsbild v0.0.0-20261201184259-3070ab300b15/go.mod h1:ez7pR6Mimyuj8NfgfpZxwHBYaPxw80GJx1deOXI0wuw=
 github.com/go-asn1-ber/asn1-ber v1.5.8 h1:H9AZkK22UOmfX8J84ubyaZxKJZ3FMHVwn8swoMML7iQ=
 github.com/go-asn1-ber/asn1-ber v1.5.8/go.mod h1:hEBeB/ic+5LoWskz+yKT7vGhhPYkProFKoKdwZRWMe0=
 github.com/go-ldap/ldap/v3 v3.4.15 h1:eRB4f4Ecn1POL1mO86+uUDlecmyWsdiJwh60bAUS4UY=
