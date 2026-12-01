@@ -17,6 +17,8 @@ export interface MarkeInfo {
   leiste: string;
   logo: { hell: boolean; dunkel: boolean; sha256?: string };
   mandant: string;
+  fusszeile: string;
+  dateien: { favicon?: string; anmeldebild?: string };
 }
 
 export const leereMarke: MarkeInfo = {
@@ -27,6 +29,8 @@ export const leereMarke: MarkeInfo = {
   leiste: "nacht",
   logo: { hell: false, dunkel: false },
   mandant: "",
+  fusszeile: "",
+  dateien: {},
 };
 
 export const MarkeKontext = createContext<MarkeInfo>(leereMarke);
@@ -56,8 +60,9 @@ export function useMarkeLaden(mandant: string, stand: number): MarkeInfo {
     api<MarkeInfo>("GET", "/api/v1/marke" + q)
       .then((x) => {
         if (!aktiv) return;
-        setM(x);
+        setM({ ...leereMarke, ...x, dateien: x.dateien ?? {} });
         setzeStil(x.mandant, String(stand) + (x.logo.sha256 ?? ""));
+        setzeFavicon(x);
       })
       .catch(() => setzeStil("", String(stand)));
     return () => {
@@ -65,6 +70,28 @@ export function useMarkeLaden(mandant: string, stand: number): MarkeInfo {
     };
   }, [mandant, stand]);
   return m;
+}
+
+/** Eigenes Favicon (sonst das der Familie). */
+function setzeFavicon(m: MarkeInfo) {
+  const link = document.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
+  if (!link) return;
+  if (!link.dataset.familie) link.dataset.familie = link.getAttribute("href") ?? "";
+  if (m.dateien?.favicon) {
+    link.setAttribute("href", dateiAdresse(m, "favicon"));
+    link.removeAttribute("type");
+  } else if (link.getAttribute("href") !== link.dataset.familie) {
+    link.setAttribute("href", link.dataset.familie);
+    link.setAttribute("type", "image/svg+xml");
+  }
+}
+
+/** Adresse einer Datei des Erscheinungsbilds (Favicon, Bild der Anmeldeseite). */
+export function dateiAdresse(m: MarkeInfo, art: "favicon" | "anmeldebild"): string {
+  const q = new URLSearchParams();
+  if (m.mandant) q.set("mandant", m.mandant);
+  q.set("v", (m.dateien?.[art] ?? "").slice(0, 16));
+  return adresse("/api/v1/marke/datei/" + art + "?" + q.toString());
 }
 
 export function logoAdresse(m: MarkeInfo, dunkel: boolean): string {

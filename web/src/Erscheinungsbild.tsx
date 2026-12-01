@@ -3,7 +3,9 @@
 // Einstellungsseite Erscheinungsbild: Vorgabe der Installation (Betreiber,
 // mit sperrbaren Feldern) und je Mandant (Admins). Der Server rechnet die
 // Farbwerte und misst die Kontraste; die Vorschau zeigt genau diese Werte.
-// Kein freies CSS, keine eigenen Schriften.
+// Im Feinschliff lässt sich jeder Wert einzeln setzen (alle Farben je
+// Darstellung, Schriftgrößen, Abstände, Rundungen), dazu eigene Schrift,
+// Favicon, Bild der Anmeldeseite und Fußzeile. Kein freies CSS.
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { api, ApiError } from "./api";
@@ -18,12 +20,33 @@ interface Daten {
   name?: string;
   markenfarbe?: string;
   leiste?: "" | "nacht" | "marke";
-  schrift?: "" | "d-din" | "system";
+  schrift?: "" | "d-din" | "system" | "eigene";
   siegel?: boolean | null;
   hinweis_anmeldung?: string;
   mail?: { name?: string; knopffarbe?: string };
+  werte?: Werte;
+  fusszeile?: string;
   gesperrt?: string[];
 }
+
+interface Werte {
+  hell?: Record<string, string>;
+  dunkel?: Record<string, string>;
+  alle?: Record<string, string>;
+}
+
+interface WertDef {
+  name: string;
+  art: "farbe" | "laenge";
+  gruppe: string;
+  einheit?: string;
+  min?: number;
+  max?: number;
+}
+
+// Weitere Dateien neben den Logos.
+const DATEIEN = ["schriftdatei", "schriftdatei_fett", "favicon", "anmeldebild"] as const;
+type DateiName = (typeof DATEIEN)[number];
 
 interface Pruefung {
   thema: string;
@@ -50,6 +73,8 @@ interface Wirksam {
   hinweis_anmeldung: string;
   mail_name: string;
   mail_knopffarbe: string;
+  werte?: Werte;
+  fusszeile: string;
   herkunft: Record<string, string>;
 }
 
@@ -63,6 +88,9 @@ interface Ansicht {
   gesperrt: string[] | null;
   versionen: { version: number; aktion: string; von_version: number | null; von: string; am: string }[];
   felder: string[];
+  dateien: Partial<Record<DateiName, string>>;
+  werte_liste: WertDef[];
+  familie: { hell: Record<string, string>; dunkel: Record<string, string>; alle: Record<string, string> };
 }
 
 type LogoWahl = { art: "behalten" } | { art: "entfernen" } | { art: "neu"; typ: string; daten: string; name: string };
@@ -88,6 +116,12 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
   const [d, setD] = useState<Daten>({});
   const [logo, setLogo] = useState<LogoWahl>({ art: "behalten" });
   const [logoDunkel, setLogoDunkel] = useState<LogoWahl>({ art: "behalten" });
+  const [dateien, setDateien] = useState<Record<DateiName, LogoWahl>>({
+    schriftdatei: { art: "behalten" },
+    schriftdatei_fett: { art: "behalten" },
+    favicon: { art: "behalten" },
+    anmeldebild: { art: "behalten" },
+  });
   const [tok, setTok] = useState<Tokens | null>(null);
   const [vorschauFehler, setVorschauFehler] = useState("");
   const [frageZurueck, setFrageZurueck] = useState(false);
@@ -99,6 +133,7 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
     setD({ ...x.eigene, mail: { ...(x.eigene.mail ?? {}) } });
     setLogo({ art: "behalten" });
     setLogoDunkel({ art: "behalten" });
+    setDateien({ schriftdatei: { art: "behalten" }, schriftdatei_fett: { art: "behalten" }, favicon: { art: "behalten" }, anmeldebild: { art: "behalten" } });
     setTok(x.tokens);
   };
   useEffect(() => {
@@ -115,8 +150,15 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
     };
     bild(logo, "logo", "logo_behalten", !!a?.logo.hell);
     bild(logoDunkel, "logo_dunkel", "logo_dunkel_behalten", !!a?.logo.dunkel);
+    const behalten: string[] = [];
+    for (const n of DATEIEN) {
+      const w = dateien[n];
+      if (w.art === "neu") body[n] = { typ: w.typ, daten: w.daten };
+      else if (w.art === "behalten" && a?.dateien?.[n]) behalten.push(n);
+    }
+    body.behalten = behalten;
     return body;
-  }, [d, logo, logoDunkel, a, installation]);
+  }, [d, logo, logoDunkel, dateien, a, installation]);
 
   // Vorschau: dieselbe Rechnung wie beim Speichern, kurz verzögert.
   useEffect(() => {
@@ -189,6 +231,52 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
     </div>
   );
 
+  const dateiFeld = (n: DateiName, label: string, accept: string) => {
+    const w = dateien[n];
+    const vorhanden = !!a.dateien?.[n];
+    const setW = (x: LogoWahl) => setDateien((alt) => ({ ...alt, [n]: x }));
+    const sperre = n === "schriftdatei_fett" ? "schriftdatei" : n;
+    return (
+      <div className="feld">
+        <span>{label}</span>
+        <div className="reihe">
+          {vorhanden && w.art === "behalten" && n !== "schriftdatei" && n !== "schriftdatei_fett" && (
+            <span className="logo-platte">
+              <img src={adresse(`/api/v1/marke/datei/${n}?v=${a.version}${installation ? "" : "&mandant=" + ebene}`)} alt="" />
+            </span>
+          )}
+          {vorhanden && w.art === "behalten" && (n === "schriftdatei" || n === "schriftdatei_fett") && (
+            <span className="mono klein-text">{t("marke.datei_vorhanden")}</span>
+          )}
+          {w.art === "neu" && <span className="mono klein-text">{w.name}</span>}
+          <label className="knopf">
+            {t("marke.datei_waehlen")}
+            <input
+              type="file"
+              className="unsichtbar"
+              accept={accept}
+              disabled={zu(sperre)}
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                const typ = n.startsWith("schrift") ? "font/woff2" : f.type === "image/svg+xml" ? "image/svg+xml" : "image/png";
+                setW({ art: "neu", typ, daten: await liesDatei(f), name: f.name });
+                e.target.value = "";
+              }}
+            />
+          </label>
+          {(vorhanden || w.art === "neu") && w.art !== "entfernen" && (
+            <button type="button" className="knopf leise" disabled={zu(sperre)} onClick={() => setW({ art: "entfernen" })}>
+              {t("marke.logo_entfernen")}
+            </button>
+          )}
+          {w.art === "entfernen" && <span className="klein-text">{t("marke.logo_wird_entfernt")}</span>}
+        </div>
+        {sperrHinweis(sperre)}
+      </div>
+    );
+  };
+
   return (
     <div className="marke-seite">
       <section className="panel">
@@ -257,7 +345,7 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
           </fieldset>
           <fieldset className="feld">
             <legend>{t("marke.schrift")}</legend>
-            {(["", "d-din", "system"] as const).map((v) => (
+            {(["", "d-din", "system", "eigene"] as const).map((v) => (
               <label key={v || "erben"} className="haken-feld">
                 <input type="radio" name="schrift" checked={(d.schrift ?? "") === v} disabled={zu("schrift")} onChange={() => set({ schrift: v })} />
                 <span>{v === "" ? t("marke.erben_wert", t("marke.schrift_" + (geerbt("schrift") || "d-din"))) : t("marke.schrift_" + v)}</span>
@@ -265,6 +353,14 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
             ))}
             {sperrHinweis("schrift")}
             {sperreSchalter("schrift")}
+            {(d.schrift === "eigene" || dateien.schriftdatei.art === "neu" || !!a.dateien?.schriftdatei) && (
+              <div className="unterpanel">
+                <p className="klein-text">{t("marke.schrift_eigene_hinweis")}</p>
+                {dateiFeld("schriftdatei", t("marke.schriftdatei"), ".woff2,font/woff2")}
+                {dateiFeld("schriftdatei_fett", t("marke.schriftdatei_fett"), ".woff2,font/woff2")}
+                {sperreSchalter("schriftdatei")}
+              </div>
+            )}
           </fieldset>
           <fieldset className="feld">
             <legend>{t("marke.siegel")}</legend>
@@ -311,6 +407,32 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
               {sperreSchalter("mail_knopffarbe")}
             </label>
           </div>
+          <label className="feld">
+            <span>{t("marke.fusszeile")}</span>
+            <input
+              value={d.fusszeile ?? ""}
+              maxLength={120}
+              disabled={zu("fusszeile")}
+              placeholder={geerbt("fusszeile") || "OpenExclusa · Garrulus IT"}
+              onChange={(e) => set({ fusszeile: e.target.value })}
+            />
+            <small className="leise">{t("marke.fusszeile_hinweis")}</small>
+            {sperrHinweis("fusszeile")}
+            {sperreSchalter("fusszeile")}
+          </label>
+          {dateiFeld("favicon", t("marke.favicon"), "image/png,image/svg+xml")}
+          {sperreSchalter("favicon")}
+          {dateiFeld("anmeldebild", t("marke.anmeldebild"), "image/png,image/svg+xml")}
+          {sperreSchalter("anmeldebild")}
+          <Feinschliff
+            liste={a.werte_liste}
+            familie={a.familie}
+            geerbt={a.geerbt.werte ?? {}}
+            werte={d.werte ?? {}}
+            gesperrt={zu("werte")}
+            onWerte={(w) => set({ werte: w })}
+          />
+          {sperreSchalter("werte")}
           {vorschauFehler && (
             <p className="meldung fehler" role="alert">
               {vorschauFehler}
@@ -462,6 +584,7 @@ function Vorschau({ tok, name }: { tok: Tokens; name: string }) {
   const t = useT();
   const stil = (m: Record<string, string>): CSSProperties =>
     ({
+      ...Object.fromEntries(Object.entries(m).filter(([k]) => k !== "marke-linie").map(([k, v]) => ["--" + k, v])),
       "--v-marke": m["marke"],
       "--v-tief": m["marke-tief"],
       "--v-hauch": m["marke-hauch"],
@@ -497,5 +620,139 @@ function Vorschau({ tok, name }: { tok: Tokens; name: string }) {
         ))}
       </div>
     </section>
+  );
+}
+
+/** Feinschliff: jeden Wert einzeln setzen. Leer heißt erben (vom
+ *  übergeordneten Mandanten, der Installation oder der Familie). */
+function Feinschliff({
+  liste,
+  familie,
+  geerbt,
+  werte,
+  gesperrt,
+  onWerte,
+}: {
+  liste: WertDef[];
+  familie: { hell: Record<string, string>; dunkel: Record<string, string>; alle: Record<string, string> };
+  geerbt: Werte;
+  werte: Werte;
+  gesperrt: boolean;
+  onWerte: (w: Werte) => void;
+}) {
+  const t = useT();
+  const gruppen = [...new Set(liste.map((x) => x.gruppe))];
+  const name = (n: string) => {
+    const k = "marke.wert_" + n;
+    const s = t(k);
+    return s === k ? n : s;
+  };
+  const setzen = (teil: "hell" | "dunkel" | "alle", n: string, v: string) => {
+    const neu: Werte = { hell: { ...(werte.hell ?? {}) }, dunkel: { ...(werte.dunkel ?? {}) }, alle: { ...(werte.alle ?? {}) } };
+    const m = neu[teil]!;
+    if (v === "") delete m[n];
+    else m[n] = v;
+    onWerte(neu);
+  };
+  const farbe = (teil: "hell" | "dunkel", n: string) => {
+    const eigen = werte[teil]?.[n] ?? "";
+    const vorgabe = geerbt[teil]?.[n] ?? familie[teil][n];
+    const id = `fein-${teil}-${n}`;
+    return (
+      <div className="reihe fein-farbe">
+        <input
+          type="color"
+          aria-label={name(n) + " (" + t("marke.thema_" + teil) + ")"}
+          value={eigen || vorgabe}
+          disabled={gesperrt}
+          onChange={(e) => setzen(teil, n, e.target.value)}
+        />
+        <input
+          id={id}
+          className="mono kurz"
+          maxLength={7}
+          value={eigen}
+          placeholder={vorgabe}
+          disabled={gesperrt}
+          aria-label={name(n) + " (" + t("marke.thema_" + teil) + ", " + t("marke.markenfarbe_hex") + ")"}
+          onChange={(e) => setzen(teil, n, e.target.value.trim())}
+        />
+        {eigen && (
+          <button type="button" className="knopf leise klein" disabled={gesperrt} onClick={() => setzen(teil, n, "")}>
+            {t("marke.erben")}
+          </button>
+        )}
+      </div>
+    );
+  };
+  const anzahl = Object.keys(werte.hell ?? {}).length + Object.keys(werte.dunkel ?? {}).length + Object.keys(werte.alle ?? {}).length;
+  return (
+    <details className="feinschliff">
+      <summary>
+        {t("marke.feinschliff")}
+        {anzahl > 0 && <span className="leise"> · {t("marke.feinschliff_n", anzahl)}</span>}
+      </summary>
+      <p className="klein-text">{t("marke.feinschliff_hinweis")}</p>
+      {gesperrt && <p className="leise">{t("marke.gesperrt_hinweis")}</p>}
+      {gruppen.map((g) => {
+        const defs = liste.filter((x) => x.gruppe === g);
+        const istFarbe = defs[0]?.art === "farbe";
+        return (
+          <fieldset key={g} className="feld fein-gruppe">
+            <legend>{t("marke.gruppe_" + g)}</legend>
+            <div className="tabelle-rahmen" tabIndex={0} role="region" aria-label={t("marke.gruppe_" + g)}>
+              <table className="daten">
+                <thead>
+                  <tr>
+                    <th>{t("marke.spalte_wert_name")}</th>
+                    {istFarbe ? (
+                      <>
+                        <th>{t("marke.thema_hell")}</th>
+                        <th>{t("marke.thema_dunkel")}</th>
+                      </>
+                    ) : (
+                      <th>{t("marke.spalte_groesse")}</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {defs.map((x) => (
+                    <tr key={x.name}>
+                      <td>
+                        {name(x.name)}
+                        <small className="block leise mono">--{x.name}</small>
+                      </td>
+                      {istFarbe ? (
+                        <>
+                          <td>{farbe("hell", x.name)}</td>
+                          <td>{farbe("dunkel", x.name)}</td>
+                        </>
+                      ) : (
+                        <td>
+                          <div className="reihe">
+                            <input
+                              className="mono kurz"
+                              maxLength={10}
+                              value={werte.alle?.[x.name] ?? ""}
+                              placeholder={geerbt.alle?.[x.name] ?? familie.alle[x.name]}
+                              disabled={gesperrt}
+                              aria-label={name(x.name)}
+                              onChange={(e) => setzen("alle", x.name, e.target.value.trim())}
+                            />
+                            <small className="leise">
+                              {x.min}–{x.max} {x.einheit}
+                            </small>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </fieldset>
+        );
+      })}
+    </details>
   );
 }

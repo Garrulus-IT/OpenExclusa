@@ -46,6 +46,9 @@ type Config struct {
 	// HTTPS: Zertifikat der Oberfläche, wenn OpenExclusa TLS selbst macht
 	// (nil: Reverse Proxy oder Zertifikat aus Dateien).
 	HTTPS *HTTPS
+	// ModeFromEnv: Betriebsart aus den Startoptionen (OPENEXCLUSA_BASIS_URL);
+	// die Einstellung im Browser wirkt dann erst, wenn sie dort fehlt.
+	ModeFromEnv bool
 	// Restart: Server neu starten (nach einer neuen Adresse); nil = keiner.
 	Restart func()
 
@@ -220,6 +223,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/einstellungen/https", protected(s.handleHTTPSGet))
 	mux.Handle("PUT /api/v1/einstellungen/https", protected(s.handleHTTPSPut))
 	mux.Handle("PUT /api/v1/einstellungen/adresse", protected(s.handleAddressPut))
+	mux.Handle("GET /api/v1/einstellungen/betrieb", protected(s.handleBetriebGet))
+	mux.Handle("PUT /api/v1/einstellungen/betrieb", protected(s.handleBetriebPut))
 	mux.Handle("GET /api/v1/anmeldeantraege", protected(s.handleClaimList))
 	mux.Handle("POST /api/v1/anmeldeantraege", protected(s.handleClaimDecide))
 

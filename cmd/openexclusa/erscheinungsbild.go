@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -36,7 +35,7 @@ func cmdBrand(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	tok, err := marke.Ableiten(d.Markenfarbe, d.Leiste, d.Mail.Knopffarbe)
+	tok, err := marke.Zusammenfuehren([]marke.Ebene{{Herkunft: "installation", Daten: d}}).Tokens()
 	if err != nil {
 		return err
 	}
@@ -48,17 +47,7 @@ func cmdBrand(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	defer conn.Close(ctx)
-	logo, dark := d.Logo, d.LogoDunkel
-	var lb, db []byte
-	if logo != nil {
-		lb = logo.Daten
-		d.Logo = &marke.Bild{Typ: logo.Typ, SHA256: logo.SHA256}
-	}
-	if dark != nil {
-		db = dark.Daten
-		d.LogoDunkel = &marke.Bild{Typ: dark.Typ, SHA256: dark.SHA256}
-	}
-	data, err := json.Marshal(d)
+	data, lb, db, files, err := d.Trennen()
 	if err != nil {
 		return err
 	}
@@ -70,8 +59,8 @@ func cmdBrand(ctx context.Context, args []string, out io.Writer) error {
 		if err := tx.QueryRow(ctx, `SELECT coalesce(max(version), 0) + 1 FROM openexclusa.brand_versions WHERE tenant_id IS NULL`).Scan(&v); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO openexclusa.brand_versions (tenant_id, version, data, logo, logo_dark, derivation, action)
-			VALUES (NULL, $1, $2, $3, $4, $5, 'eingespielt')`, v, data, lb, db, marke.Ableitung); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO openexclusa.brand_versions (tenant_id, version, data, logo, logo_dark, dateien, derivation, action)
+			VALUES (NULL, $1, $2, $3, $4, $5, $6, 'eingespielt')`, v, data, lb, db, files, marke.Ableitung); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM openexclusa.brand_versions WHERE tenant_id IS NULL AND version <= $1 - 10`, v); err != nil {

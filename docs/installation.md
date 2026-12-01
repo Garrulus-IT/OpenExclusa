@@ -1,186 +1,129 @@
 # Installation (Stand 0.9.0)
 
-Diese Anleitung führt von einem leeren Server bis zur ersten Anmeldung, so wie ein Kunde installiert: Debian-Paket,
-PostgreSQL auf demselben Rechner, ein Reverse Proxy mit HTTPS davor. Rechne mit einer halben Stunde. Was die
-einzelnen Einstellungen bedeuten, steht in [betrieb.md](betrieb.md).
+Von einem leeren Server bis zur ersten Anmeldung, so wie ein Kunde installiert: PostgreSQL und das Debian-Paket
+installieren, den Link öffnen, den das Paket ausgibt, und im Browser einrichten. HTTPS macht OpenExclusa selbst;
+ein Reverse Proxy ist nicht nötig. Rechne mit zehn Minuten. Was die einzelnen Einstellungen bedeuten, steht in
+[betrieb.md](betrieb.md).
 
-Nach jedem Schritt sagt `openexclusa pruefen`, was noch fehlt. Der Befehl liest dieselben Einstellungen wie der
-Dienst, ändert nichts und meldet je Punkt **ok**, **Hinweis** oder **FEHLER** mit dem nächsten Schritt.
+`openexclusa pruefen` sagt jederzeit, was noch fehlt. Der Befehl liest dieselben Einstellungen wie der Dienst,
+ändert nichts und meldet je Punkt **ok**, **Hinweis** oder **FEHLER** mit dem nächsten Schritt.
 
 ## Voraussetzungen
 
-- Debian 13 oder Ubuntu 24.04 (amd64 oder arm64), 2 vCPU, 2 GB RAM, Platz für die Datenbank.
-- PostgreSQL 16 oder neuer. Ubuntu 24.04 bringt 16 mit, Debian 13 bringt 17. Unter Debian 12 (15) das Repository
-  von postgresql.org verwenden. Geprüft wird mit 16.
-- Eine eigene (Sub-)Domain wie `exclusa.example.com`, die auf den Server zeigt, und ein Reverse Proxy, der HTTPS
-  spricht. Unten stehen Beispiele für Caddy (holt das Zertifikat selbst) und nginx.
-- Ausgehend nichts. Eingehend nur 443 (und 80 für das Zertifikat).
+- Debian 13 oder Ubuntu 24.04 (amd64 oder arm64) mit systemd, 2 vCPU, 2 GB RAM, Platz für die Datenbank.
+- PostgreSQL 16 oder neuer aus dem System (Debian 13 bringt 17, Ubuntu 24.04 bringt 16). Geprüft wird mit 16.
+- Ein Name oder eine feste IP-Adresse, unter der die Browser den Server erreichen, z. B. `konten.example.com`.
+- Ein Active Directory, erreichbar über LDAPS (Port 636) vom Server aus, und ein Dienstkonto mit delegierten Rechten
+  (`tools/ad/rechte-delegieren.ps1`, siehe betrieb.md, „Kontenverwaltung im Active Directory“).
+- Port 443 frei (kein anderer Webserver darauf). Ausgehend nichts.
+
+Ohne Internet auf dem Server: [Offline-Paket](#ohne-internet) statt der beiden `apt install`-Zeilen.
 
 Alle Befehle als root (`sudo -i`).
 
-## 1. Pakete
+## 1. Installieren
 
-```sh
-apt install postgresql caddy        # oder nginx statt caddy
-apt install ./openexclusa_0.9.0_amd64.deb
-```
-
-Vorher die Herkunft prüfen: Signatur über `SHA256SUMS`, Prüfsumme, Version (betrieb.md, „Pakete prüfen“). Bei der
-ersten Installation mit dem beiliegenden Programm, danach mit dem installierten:
+Vorher die Herkunft des Pakets prüfen (Signatur über `SHA256SUMS`, betrieb.md, „Pakete prüfen“):
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
 chmod +x openexclusa_linux_amd64 && ./openexclusa_linux_amd64 paket-pruefen -paket ./openexclusa_0.9.0_amd64.deb -gleiche-version
 ```
 
-Statt des Pakets geht auch das Container-Abbild (betrieb.md, „Container“).
-
-Das Paket legt an, was noch fehlt, und lässt Vorhandenes stehen:
-
-- den Systembenutzer `svc_openexclusa`,
-- `/var/lib/openexclusa` für Daten des Dienstes (Rechte 0750),
-- `/etc/openexclusa/schluessel`, den Hauptschlüssel (0600, nur `svc_openexclusa`). **Gleich sichern**, getrennt von
-  allem anderen: Ohne ihn lassen sich die zweiten Faktoren nicht mehr entschlüsseln.
-- `/etc/openexclusa/openexclusa.env`, die Startoptionen des Dienstes (0640, Gruppe `svc_openexclusa`), und
-  `/etc/openexclusa/eigentuemer.env`, die Verbindung des Eigentümers für die Shell (0600, nur root),
-- den Dienst `openexclusa.service`, noch nicht gestartet.
-
-## 2. Datenbank
-
-Drei Rollen: Der **Eigentümer** führt Migrationen aus. Der **Server** (`openexclusa_server`) arbeitet im Namen der
-angemeldeten Person mit Row-Level Security und darf die Mandantentrennung nicht umgehen. Der **Dienst**
-(`openexclusa_service`) ist eine zweite Verbindung desselben Programms nur für Anmeldung, Sitzungen und
-Hintergrundläufe; er liest keine Inhalte. Die Trennung sorgt dafür, dass ein Fehler in einer Abfrage für Inhalte nicht
-an Passwort-Hashes oder fremde Sitzungen führt. Alle melden sich ohne Passwort über den Unix-Socket an (`peer`). Eine
-Zuordnung in `pg_ident.conf` legt fest, wer welche Rolle bekommt: der Dienst `svc_openexclusa` Server und Dienst,
-`root` nur den Eigentümer. So kommt das laufende Programm nie an die Eigentümer-Rolle, und in keiner Datei steht ein
-Passwort.
+Dann:
 
 ```sh
-sudo -u postgres psql -v ON_ERROR_STOP=1 <<'SQL'
-CREATE ROLE openexclusa_app NOLOGIN;
-CREATE ROLE openexclusa_owner LOGIN;
-CREATE ROLE openexclusa_dienst NOLOGIN;
-CREATE ROLE openexclusa_server LOGIN IN ROLE openexclusa_app;
-CREATE ROLE openexclusa_service LOGIN IN ROLE openexclusa_dienst;
-CREATE DATABASE openexclusa OWNER openexclusa_owner;
-REVOKE ALL ON DATABASE openexclusa FROM PUBLIC;
-GRANT CONNECT ON DATABASE openexclusa TO openexclusa_server, openexclusa_service;
-SQL
-
-PGDIR=$(ls -d /etc/postgresql/*/main | sort -V | tail -1)
-cat >> "$PGDIR/pg_ident.conf" <<'EOF'
-openexclusa     svc_openexclusa     openexclusa_server
-openexclusa     svc_openexclusa     openexclusa_service
-openexclusa     root                openexclusa_owner
-EOF
-# vor die erste "local"-Zeile, denn die erste passende Zeile gilt
-sed -i '0,/^local/s//local   openexclusa     openexclusa_server,openexclusa_service,openexclusa_owner    peer map=openexclusa\n&/' "$PGDIR/pg_hba.conf"
-systemctl reload postgresql
+apt install postgresql
+apt install ./openexclusa_0.9.0_amd64.deb
 ```
 
-Die Zugangsdaten stehen schon richtig in den Dateien, die das Paket angelegt hat:
-`/etc/openexclusa/openexclusa.env` (Server, für den Dienst) und `/etc/openexclusa/eigentuemer.env` (Eigentümer,
-nur für root auf der Shell). Es fehlt nur die eigene Adresse:
+Das Paket richtet sich mit `openexclusa installieren` selbst ein und meldet jeden Schritt:
+
+- Systembenutzer `svc_openexclusa`, `/var/lib/openexclusa` (0750),
+- `/etc/openexclusa/schluessel`, den **Hauptschlüssel** (0600, nur `svc_openexclusa`). **Gleich sichern**, getrennt
+  von allem anderen: Ohne ihn lassen sich zweite Faktoren, Zertifikate und Geheimnisse nicht mehr entschlüsseln.
+- `/etc/openexclusa/openexclusa.env` (Startoptionen, 0640) und `/etc/openexclusa/eigentuemer.env` (Verbindung
+  des Eigentümers für die Shell, 0600, nur root),
+- in PostgreSQL die Rollen und die Datenbank `openexclusa`, Zeilen in `pg_hba.conf` und `pg_ident.conf` (die
+  vorherige Fassung bleibt als `*.vor-openexclusa` liegen), das Schema,
+- `openexclusa.socket` (Port 443) und `openexclusa.service`, gestartet.
+
+Vorhandenes bleibt unverändert; der Befehl lässt sich jederzeit wiederholen (`sudo openexclusa installieren`). Am
+Ende steht der Link zur Einrichtung:
+
+```text
+Einrichtung im Browser öffnen (gilt 120 Minuten, nur einmal bis „Fertig“):
+
+    https://konten/einrichtung#…
+    https://10.20.0.15/einrichtung#…
+
+Der Browser warnt vor dem vorläufigen Zertifikat. Weiter nur, wenn er diesen
+SHA-256-Fingerabdruck zeigt:
+
+    3C:8E:…:44:11
+```
+
+Einen neuen Link (der alte wird ungültig) gibt `sudo openexclusa einrichtungslink` aus.
+
+## 2. Einrichten im Browser
+
+Den Link auf einem Rechner im selben Netz öffnen. Der Browser warnt, weil das Zertifikat vorläufig und
+selbstsigniert ist; in den Details des Zertifikats den SHA-256-Fingerabdruck mit dem aus der Ausgabe vergleichen und
+nur bei Gleichheit fortfahren. Die Seite fragt in drei Schritten (auch auf Englisch, Knopf oben rechts):
+
+1. **Hauptmandant und erster Admin:** Name der Organisation, Name, E-Mail-Adresse und Passwort (mindestens
+   12 Zeichen). Der erste Admin ist auch Betreiber der Installation.
+2. **Adresse und HTTPS:** die Namen und IP-Adressen, unter denen OpenExclusa erreichbar ist (die erste ist die
+   Adresse der Oberfläche), und das Zertifikat:
+   - **Eigene Wurzel (empfohlen):** OpenExclusa stellt sich das Serverzertifikat selbst aus und erneuert es
+     30 Tage vor Ablauf. Die Wurzel gilt per Name Constraints nur für die eingetragenen Namen und Adressen; wer den
+     Server übernimmt, kann damit keine fremden Seiten fälschen.
+   - **Eigenes Zertifikat:** Zertifikat mit Kette und Schlüssel (PEM) aus der eigenen PKI; erneuern musst du es dann
+     selbst (Verwaltung → Installation).
+3. **Prüfen und fertig:** Mit „Einrichtung abschließen“ wird alles in einem Schritt gespeichert, der Link wird
+   ungültig, und OpenExclusa antwortet ab sofort mit dem neuen Zertifikat.
+
+Bei eigener Wurzel bietet die letzte Seite die Wurzel zum Herunterladen an (später auch unter
+`https://<adresse>/openexclusa-wurzel.crt` und in der Verwaltung). Sie auf jedem Gerät installieren, das
+OpenExclusa öffnet (Windows: „Vertrauenswürdige Stammzertifizierungsstellen“, per Gruppenrichtlinie für alle;
+Handy: Profil bzw. Sicherheitseinstellungen) und den Fingerabdruck dabei vergleichen.
+
+Danach unter der Adresse anmelden; beim ersten Anmelden richtet der Admin die Zwei-Faktor-Anmeldung ein (Pflicht).
+Unter Verwaltung legt er Untermandanten, Konten und Rollen an.
+
+Wer lieber auf der Shell einrichtet: `openexclusa einrichten` (betrieb.md, „Einrichten“) schließt die Einrichtung
+im Browser; Adresse und Zertifikat fehlen dann, also nur zusammen mit einem Reverse Proxy (unten).
+
+Danach im Browser weiter (alles in der Oberfläche, nichts auf der Shell):
+
+- **Verwaltung › Installation** (Betreiber): **Netzfreigabe** für das Netz der Domänencontroller (ohne sie baut
+  OpenExclusa keine Verbindung auf), Mail-Server, Zwei-Faktor-Regel, Adresse und Zertifikat, **Betriebsart**
+  (HTTPS durch OpenExclusa oder hinter einem Reverse Proxy, mit vertrauten Proxies), Anker der Audit-Kette,
+  Erscheinungsbild der Installation.
+- **Verwaltung › Verzeichnis** und **Active Directory:** Anbindung mit dem Dienstkonto, Freigaben, Vorlagen,
+  Rechteprüfung (handbuch.md, „Einrichten“).
+
+## 3. Prüfen
 
 ```sh
-sed -i 's|^#\?OPENEXCLUSA_BASIS_URL=.*|OPENEXCLUSA_BASIS_URL=https://exclusa.example.com|' /etc/openexclusa/openexclusa.env
+sudo -u svc_openexclusa openexclusa pruefen
 ```
 
-`https://exclusa.example.com` durch die eigene Adresse ersetzen. Unter einem Unterpfad wie
-`https://firma.example/exclusa` geht es auch, mit einer Einschränkung (siehe betrieb.md, „Unter einem Unterpfad“).
-
-**Datenbank auf einem anderen Rechner:** Dann geht `peer` nicht. Stattdessen beiden Rollen ein Passwort geben
-(`ALTER ROLE … PASSWORD '…'`, etwa aus `openssl rand -hex 24`), in `pg_hba.conf` `hostssl … scram-sha-256` und in
-den beiden Dateien `host=<rechner> sslmode=verify-full user=… password=… dbname=openexclusa`. `openexclusa.env` behält
-die Rechte 0640 (root, Gruppe `svc_openexclusa`), damit nur der Dienst das Passwort lesen kann.
-
-## 3. Schema und erster Admin
-
-```sh
-set -a; . /etc/openexclusa/eigentuemer.env; set +a
-openexclusa migrieren
-openexclusa einrichten -mandant "Beispiel GmbH" -email admin@example.com -name "Alex Admin"
-openexclusa betreiber -email admin@example.com      # optional: darf die Installation verwalten
-```
-
-`einrichten` fragt das Passwort des ersten Admins zweimal verdeckt ab (mindestens 12 Zeichen).
-
-## 4. Prüfen
-
-```sh
-sudo -u svc_openexclusa openexclusa pruefen -ohne-netz
-```
-
-Als `svc_openexclusa`, damit die Rechte so geprüft werden, wie der Dienst sie sieht. Erwartet ist „0 Fehler“.
-Ob der Hauptmandant einen Admin hat, prüft der Befehl mit der Eigentümer-Rolle, also nur als root
-(`openexclusa pruefen -ohne-netz`; er liest dann `/etc/openexclusa/eigentuemer.env` selbst). Dass root keine
-Verbindung als Server bekommt, meldet er dort als Hinweis: so ist es gewollt. Typische Meldungen:
+Als `svc_openexclusa`, damit die Rechte so geprüft werden, wie der Dienst sie sieht. Erwartet ist „0 Fehler“; die
+Zeile „HTTPS“ nennt Adresse, Art und Laufzeit des Zertifikats, „Erreichbar“ den Abruf über die Adresse. Als root
+prüft der Befehl zusätzlich die Einrichtung (er liest dann `/etc/openexclusa/eigentuemer.env`). Typische Meldungen:
 
 | Meldung | Abhilfe |
 |---|---|
 | `Schlüssel … für andere lesbar` | `chmod 0600 /etc/openexclusa/schluessel` |
-| `keine Verbindung als openexclusa_server` | Zeilen in `pg_hba.conf` und `pg_ident.conf` (Schritt 2), `systemctl reload postgresql`; läuft PostgreSQL? |
-| `Dienst … fehlt` oder `keine Verbindung` | Rolle `openexclusa_service` anlegen, Zeilen in `pg_ident.conf` und `pg_hba.conf` (Schritt 2), `OPENEXCLUSA_DB_DIENST` in `openexclusa.env` |
-| `Rolle … Eigentümer` | In `OPENEXCLUSA_DB` steht der Eigentümer statt `openexclusa_server` |
-| `Schema … offen` | `openexclusa migrieren` mit den Zugangsdaten des Eigentümers |
-| `Basis-Adresse … https` | `OPENEXCLUSA_BASIS_URL` mit `https://` (http nur für localhost) |
+| `keine Verbindung als openexclusa_server` | läuft PostgreSQL? `sudo openexclusa installieren` |
+| `Schema … offen` | `sudo openexclusa installieren` |
+| `Einrichtung im Browser noch offen` | Link mit `sudo openexclusa einrichtungslink` |
+| `… antwortet nicht` | `journalctl -u openexclusa -e`; Port 443 frei? Firewall? |
 
-## 5. Reverse Proxy
+## 4. Sichern
 
-**Caddy** (`/etc/caddy/Caddyfile`, holt und erneuert das Zertifikat selbst):
-
-```caddy
-exclusa.example.com {
-	request_body {
-		max_size 100MB
-	}
-	reverse_proxy 127.0.0.1:8080
-}
-```
-
-Danach `systemctl reload caddy`.
-
-**nginx** (Zertifikat etwa mit certbot):
-
-```nginx
-server {
-    listen 443 ssl;
-    http2 on;
-    server_name exclusa.example.com;
-    ssl_certificate     /etc/letsencrypt/live/exclusa.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/exclusa.example.com/privkey.pem;
-
-    client_max_body_size 100m;
-
-    location / {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_read_timeout 300s;
-    }
-}
-```
-
-`OPENEXCLUSA_VERTRAUTE_PROXIES=127.0.0.1/32` steht schon in der Vorlage: Nur dann sieht der Server die Adresse der
-Besucher, und die Sperre nach Fehlversuchen trifft den Richtigen statt alle.
-
-## 6. Starten
-
-```sh
-systemctl enable --now openexclusa
-sudo -u svc_openexclusa openexclusa pruefen
-```
-
-Jetzt auch mit der Prüfung „Erreichbar“: Der Befehl ruft `https://exclusa.example.com/api/v1/gesund` auf, also über
-DNS, Zertifikat und Proxy. Meldet er dort einen Hinweis, steht im Log, warum: `journalctl -u openexclusa -e`.
-
-Dann im Browser anmelden; beim ersten Anmelden richtet der Admin die Zwei-Faktor-Anmeldung ein (Pflicht). Unter
-Verwaltung die Untermandanten, Konten und Rollen anlegen.
-
-## 7. Sichern
-
-Zwei Teile: Datenbank und Schlüssel. Ein Beispiel für einen täglichen Lauf
+Zwei Teile: Datenbank und Hauptschlüssel. Ein Beispiel für einen täglichen Lauf
 (`/etc/cron.daily/openexclusa-sicherung`, ausführbar, Ziel nach Bedarf):
 
 ```sh
@@ -193,27 +136,113 @@ pg_dump -d "$OPENEXCLUSA_DB_EIGENTUEMER" -Fc -f "$ziel/openexclusa.dump"
 find /var/backups/openexclusa -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -r {} +
 ```
 
-Den Schlüssel einmal getrennt ablegen (Passwortmanager, Tresor), nicht neben die Sicherung. Dazu ab und zu einen
-Anker der Audit-Kette herunterladen (Verwaltung › Installation) und ebenfalls außerhalb ablegen. Das Zurückspielen
-steht in betrieb.md unter „Sichern und Zurückspielen“; einmal ausprobieren, bevor es ernst wird.
+Den Schlüssel einmal getrennt ablegen (Passwortmanager, Tresor), nicht neben die Sicherung. Zertifikat und Wurzel
+liegen verschlüsselt in der Datenbank und sind in der Sicherung enthalten. Das Zurückspielen steht in betrieb.md
+unter „Sichern und Zurückspielen“; einmal ausprobieren, bevor es ernst wird.
 
-## 8. Aktualisieren
+## 5. Aktualisieren
 
 ```sh
 openexclusa paket-pruefen -paket ./openexclusa_<neu>_amd64.deb
-systemctl stop openexclusa
 apt install ./openexclusa_<neu>_amd64.deb
-set -a; . /etc/openexclusa/eigentuemer.env; set +a
-openexclusa migrieren
-systemctl start openexclusa
-sudo -u svc_openexclusa openexclusa pruefen
 ```
 
-Der Server startet nicht mit einem veralteten Schema. Geprobt ohne Internet von 0.1.0 auf 0.9.0 mit
-`tools/probe/installation.sh` (Ubuntu 24.04, PostgreSQL 16; Debian 13 ungeprüft). Migrationen laufen nur vorwärts; vor einem Update sichern.
+Das Paket ruft wieder `openexclusa installieren` auf: Migrationen, Neustart, Prüfung. Migrationen laufen nur
+vorwärts; vor einem Update sichern. Geprobt ohne Internet von 0.1.0 auf 0.9.0 mit `tools/probe/installation.sh`.
 Ab und zu `openexclusa audit-pruefen` (mit den Zugangsdaten des Eigentümers): prüft die Hash-Kette des Audit-Logs.
+
+## Ohne Internet
+
+Für Server ohne Zugang ins Internet gibt es ein **Offline-Paket**: eine Datei mit OpenExclusa, PostgreSQL und allen
+Abhängigkeiten aus dem Debian-Spiegel, signiert wie die Pakete. Gebaut wird es auf einem Rechner mit Internet
+(betrieb.md, „Ohne Internet“). Auf dem Server:
+
+```sh
+sha256sum -c openexclusa-offline_0.9.0_debian-13_amd64.tar.sha256
+tar -xf openexclusa-offline_0.9.0_debian-13_amd64.tar
+cd openexclusa-offline_0.9.0_debian-13_amd64
+sh installieren.sh -pruefen -abdruck <kennung>      # nur prüfen, ändert nichts
+sh installieren.sh -abdruck <kennung>
+```
+
+`<kennung>` ist die Kennung des Signaturschlüssels (16 Hexziffern) aus einer **zweiten Quelle** (Website, Brief,
+Telefon), nie aus dem Paket selbst. `installieren.sh` prüft Signatur und alle Prüfsummen, ob System und Architektur
+passen, und installiert dann PostgreSQL und OpenExclusa mit apt aus einer Paketliste, die nur das Paket kennt; die
+Paketquellen des Systems werden nicht gefragt. Danach steht wie oben der Link zur Einrichtung. Updates: neues
+Offline-Paket, `sh installieren.sh` (ohne `-abdruck`; geprüft wird dann mit dem installierten Programm).
+
+## Hinter einem Reverse Proxy
+
+Wer schon einen Reverse Proxy mit HTTPS betreibt (Caddy, nginx) oder OpenExclusa unter einem Unterpfad neben anderen
+Seiten braucht, stellt das am einfachsten im Browser ein: **Verwaltung › Installation › Betriebsart** (öffentliche
+Adresse, Adresse zum Lauschen, vertraute Proxies; mit Code aus der App, danach startet der Dienst neu). Passt die
+Einstellung nicht und die Oberfläche ist nicht mehr erreichbar: `sudo openexclusa betriebsart-zuruecksetzen` und
+`systemctl restart openexclusa`.
+
+Ohne Einrichtung im Browser geht es auch über die Startoptionen; sie gehen der Einstellung im Browser vor. Dann bleibt Port 443 dem Proxy, und OpenExclusa lauscht nur
+lokal mit HTTP:
+
+```sh
+cat >> /etc/openexclusa/openexclusa.env <<'EOF'
+OPENEXCLUSA_BASIS_URL=https://konten.example.com
+OPENEXCLUSA_ADRESSE=127.0.0.1:8080
+OPENEXCLUSA_VERTRAUTE_PROXIES=127.0.0.1/32
+EOF
+openexclusa installieren      # schaltet openexclusa.socket ab und startet neu
+set -a; . /etc/openexclusa/eigentuemer.env; set +a
+openexclusa einrichten -mandant "Beispiel GmbH" -email admin@example.com -name "Alex Admin"
+openexclusa betreiber -email admin@example.com
+```
+
+`einrichten` fragt das Passwort des ersten Admins zweimal verdeckt ab. Die Einrichtung im Browser gibt es in dieser
+Betriebsart nicht. Proxy-Beispiele:
+
+**Caddy** (`/etc/caddy/Caddyfile`, holt und erneuert das Zertifikat selbst):
+
+```caddy
+konten.example.com {
+	request_body {
+		max_size 10MB
+	}
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+**nginx** (Zertifikat etwa mit certbot):
+
+```nginx
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name konten.example.com;
+    ssl_certificate     /etc/letsencrypt/live/konten.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/konten.example.com/privkey.pem;
+
+    client_max_body_size 10m;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+`OPENEXCLUSA_VERTRAUTE_PROXIES=127.0.0.1/32`: Nur dann sieht der Server die Adresse der Besucher, und die Sperre nach
+Fehlversuchen trifft den Richtigen statt alle. Installationen bis 0.1.0 laufen so weiter: Das Update erkennt
+`OPENEXCLUSA_BASIS_URL` und lässt die Betriebsart, wie sie ist.
+
+## Datenbank auf einem anderen Rechner
+
+Dann geht `peer` nicht. Rollen und Datenbank dort anlegen wie in betrieb.md unter „Datenbank“, den Rollen Passwörter
+geben (`openssl rand -hex 24`), in `pg_hba.conf` `hostssl … scram-sha-256` und in `eigentuemer.env` bzw.
+`openexclusa.env` `host=<rechner> sslmode=verify-full user=… password=… dbname=openexclusa`. `openexclusa
+installieren` erkennt die fremde Verbindung, legt dann lokal nichts an und führt nur die Migrationen aus.
+`openexclusa.env` behält die Rechte 0640 (root, Gruppe `svc_openexclusa`), damit nur der Dienst das Passwort lesen
+kann.
 
 ## Entfernen
 
-`apt remove openexclusa` hält den Dienst an. Datenbank, `/etc/openexclusa` und `/var/lib/openexclusa` bleiben auch
-bei `apt purge` stehen: Sie sind die Daten. Wer wirklich alles löschen will, löscht sie von Hand.
+`apt remove openexclusa` hält Dienst und Socket an. Datenbank, `/etc/openexclusa` und `/var/lib/openexclusa`
+bleiben auch bei `apt purge` stehen: Sie sind die Daten. Wer wirklich alles löschen will, löscht sie von Hand.

@@ -18,6 +18,12 @@ in `installation.md` und `betrieb.md`.
 Rollen gelten für einen Mandanten und alles darunter. Vergeben unter Verwaltung › Konten oder über eine Gruppe im
 Verzeichnis (Verwaltung › Verzeichnis, Gruppe → Rolle). Admins und Verwalter melden sich mit zweitem Faktor an.
 
+## Installieren
+
+`apt install ./openexclusa_<version>_amd64.deb` richtet alles selbst ein und gibt einen Link aus. Im Browser öffnen:
+Hauptmandant, erster Admin (zugleich Betreiber), Adresse und Zertifikat (eigene Wurzel oder eigenes Zertifikat).
+Danach lässt sich alles in der Oberfläche einstellen; Einzelheiten in `installation.md`.
+
 ## Einrichten (Admin)
 
 1. **Dienstkonto** im AD anlegen und Rechte delegieren: `tools/ad/rechte-delegieren.ps1` (siehe `betrieb.md`). Für
@@ -101,12 +107,21 @@ einer Mail.
 
 ## Erscheinungsbild
 
-Verwaltung › Erscheinungsbild: Name, Logo (SVG oder PNG), Markenfarbe, Leiste, Schrift, Siegel, Hinweis auf der
-Anmeldeseite, Name in Mails, Knopffarbe. OpenExclusa rechnet daraus die Farben für hell und dunkel und lehnt ab, was
-zu wenig Kontrast hätte oder sich mit den Zustandsfarben (grün, gelb, rot) verwechseln ließe. Fest bleiben die
-Zustandsfarben, der Fokusrahmen und die Fußzeile „OpenExclusa · Garrulus IT“. Der Betreiber setzt eine Vorgabe für die
+Verwaltung › Erscheinungsbild: Name, Logo (SVG oder PNG), Markenfarbe, Leiste, Schrift (auch eine eigene als WOFF2),
+Siegel, Hinweis und Bild auf der Anmeldeseite, Favicon, Text der Fußzeile, Name in Mails, Knopffarbe. Im
+**Feinschliff** lässt sich jeder Wert einzeln setzen: jede Farbe für hell und dunkel (auch die Zustandsfarben),
+Schriftgrößen, Abstände und Rundungen. OpenExclusa rechnet die Farben, misst alle Kontraste und lehnt ab, was schlecht
+lesbar wäre oder Zustände (grün, gelb, rot) verwechselbar macht. Freies CSS gibt es nicht. Der Link „Über
+OpenExclusa“ mit Lizenz und Quellcode bleibt immer. Der Betreiber setzt eine Vorgabe für die
 Installation und kann einzelne Felder sperren. Jede Änderung steht im Audit-Log; die letzten zehn Fassungen lassen
 sich zurückholen. Export und Import als `erscheinungsbild.json` mit Prüfsumme.
+
+## Installation (Betreiber)
+
+Verwaltung › Installation: Mail-Server, Netzfreigabe, Zwei-Faktor-Regel, Adresse und HTTPS-Zertifikat (eigene Wurzel,
+erneuert sich selbst, oder eigenes Zertifikat hochladen), **Betriebsart** (HTTPS durch OpenExclusa oder hinter einem
+Reverse Proxy mit vertrauten Proxies), Anker der Audit-Kette. Heikle Änderungen verlangen den aktuellen Code aus der
+App. Nach einer neuen Adresse oder Betriebsart startet der Dienst neu.
 
 ## Sicherheit
 

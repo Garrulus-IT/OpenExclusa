@@ -18,6 +18,12 @@ operation are covered in `installation.md` and `betrieb.md` (German).
 Roles apply to a tenant and everything below it. Assign them under Administration › Accounts or through a directory
 group (Administration › Directory, group → role). Admins and managers sign in with a second factor.
 
+## Installing
+
+`apt install ./openexclusa_<version>_amd64.deb` sets everything up and prints a link. Open it in the browser: main
+tenant, first admin (also operator), address and certificate (own root or own certificate). After that everything
+can be set in the interface; details in `installation.md` (German).
+
 ## Setting up (admin)
 
 1. **Service account:** create it in AD and delegate rights with `tools/ad/rechte-delegieren.ps1` (see
@@ -98,12 +104,21 @@ shown under Administration › Mail. Passwords never appear in a mail.
 
 ## Branding
 
-Administration › Branding: name, logo (SVG or PNG), brand colour, sidebar, font, seal, notice on the sign-in page,
-name in mails, button colour. OpenExclusa derives the colours for light and dark and rejects what would have too
-little contrast or could be mistaken for the status colours (green, yellow, red). Fixed: the status colours, the focus
-ring and the footer "OpenExclusa · Garrulus IT". The operator sets a default for the installation and can lock single
+Administration › Branding: name, logo (SVG or PNG), brand colour, sidebar, font (also your own as WOFF2), seal,
+notice and image on the sign-in page, favicon, footer text, name in mails, button colour. In **fine-tuning** every
+value can be set individually: every colour for light and dark (including the status colours), font sizes, spacing
+and corner radii. OpenExclusa derives the colours, measures all contrasts and rejects anything hard to read or that
+makes states (green, yellow, red) easy to confuse. There is no free CSS. The link "About OpenExclusa" with licence and
+source code always stays. The operator sets a default for the installation and can lock single
 fields. Every change is in the audit log; the last ten versions can be restored. Export and import as
 `erscheinungsbild.json` with checksum.
+
+## Installation (operator)
+
+Administration › Installation: mail server, network release, two-factor rule, address and HTTPS certificate (own
+root, renewed automatically, or upload your own), **operating mode** (HTTPS by OpenExclusa or behind a reverse proxy
+with trusted proxies), audit chain anchor. Sensitive changes need the current code from the app. After a new address
+or operating mode the service restarts.
 
 ## Security
 

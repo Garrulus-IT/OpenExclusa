@@ -599,6 +599,7 @@ function Installation() {
         {anzeige}
       </section>
       <HttpsVerwaltung />
+      <BetriebVerwaltung />
       <Netzfreigabe />
       <MailInstallation />
       <AuditAnker />
@@ -606,6 +607,102 @@ function Installation() {
       <Antraege />
       <Benennungen mandant="" />
     </>
+  );
+}
+
+// --- Installation: Betriebsart --------------------------------------------------
+
+interface BetriebStand {
+  art: "eigenes-https" | "proxy";
+  aus_startoptionen: boolean;
+  adresse: string;
+  neustart_moeglich: boolean;
+  gespeichert: { proxy_url: string; proxy_adresse: string; vertraute_proxies: string[] };
+}
+
+/** Betriebsart: HTTPS durch OpenExclusa oder hinter einem Reverse Proxy. */
+function BetriebVerwaltung() {
+  const t = useT();
+  const { ausfuehren, anzeige } = useMeldung(t);
+  const [stand, setStand] = useState<BetriebStand | null>(null);
+  const [proxy, setProxy] = useState(false);
+  const [url, setUrl] = useState("");
+  const [lauschen, setLauschen] = useState("");
+  const [netze, setNetze] = useState("");
+  const [code, setCode] = useState("");
+  const laden = useCallback(async () => {
+    const s = await api<BetriebStand>("GET", "/api/v1/einstellungen/betrieb");
+    setStand(s);
+    setProxy(!!s.gespeichert.proxy_url || s.art === "proxy");
+    setUrl(s.gespeichert.proxy_url || (s.art === "proxy" ? s.adresse : ""));
+    setLauschen(s.gespeichert.proxy_adresse);
+    setNetze((s.gespeichert.vertraute_proxies ?? []).join("\n"));
+  }, []);
+  useEffect(() => {
+    void ausfuehren(laden);
+  }, [ausfuehren, laden]);
+  if (!stand) return <section className="panel">{anzeige}</section>;
+  return (
+    <section className="panel">
+      <h2>{t("betrieb.titel")}</h2>
+      <p className="klein-text">{t("betrieb.text")}</p>
+      {stand.aus_startoptionen && <p className="hinweis-text">{t("betrieb.startoptionen")}</p>}
+      <form
+        className="formular"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ausfuehren(async () => {
+            const r = await api<{ neustart: boolean }>("PUT", "/api/v1/einstellungen/betrieb", {
+              proxy_url: proxy ? url.trim() : "",
+              proxy_adresse: proxy ? lauschen.trim() : "",
+              vertraute_proxies: proxy ? netze.split(/[\s,]+/).filter(Boolean) : [],
+              code: code.trim(),
+            });
+            setCode("");
+            await laden();
+            return r.neustart ? t("betrieb.ok_neustart") : t("betrieb.ok_ohne_neustart");
+          });
+        }}
+      >
+        <fieldset className="feld">
+          <legend>{t("betrieb.art")}</legend>
+          <label className="haken-feld">
+            <input type="radio" name="betriebsart" checked={!proxy} onChange={() => setProxy(false)} />
+            <span>{t("betrieb.eigenes_https")}</span>
+          </label>
+          <label className="haken-feld">
+            <input type="radio" name="betriebsart" checked={proxy} onChange={() => setProxy(true)} />
+            <span>{t("betrieb.proxy")}</span>
+          </label>
+        </fieldset>
+        {proxy && (
+          <>
+            <label className="feld">
+              <span>{t("betrieb.url")}</span>
+              <input className="mono" value={url} placeholder="https://konten.example.com" onChange={(e) => setUrl(e.target.value)} />
+            </label>
+            <label className="feld">
+              <span>{t("betrieb.lauschen")}</span>
+              <input className="mono" value={lauschen} placeholder="127.0.0.1:8080" onChange={(e) => setLauschen(e.target.value)} />
+            </label>
+            <label className="feld">
+              <span>{t("betrieb.netze")}</span>
+              <textarea className="mono" rows={3} value={netze} placeholder="10.0.0.5/32" onChange={(e) => setNetze(e.target.value)} />
+              <small className="leise">{t("betrieb.netze_hinweis")}</small>
+            </label>
+          </>
+        )}
+        <p className="meldung warnung">{t("betrieb.warnung")}</p>
+        <label className="feld">
+          <span>{t("installation.code")}</span>
+          <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
+        </label>
+        <div className="reihe">
+          <button className="knopf voll">{t("verw.speichern")}</button>
+        </div>
+      </form>
+      {anzeige}
+    </section>
   );
 }
 

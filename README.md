@@ -36,8 +36,13 @@ Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md
   schreibender Aktionen, Vorgaben von oben nur verschärfbar; **Anker der Audit-Kette** zum Ablegen außerhalb, mit
   Prüfsumme und Signatur.
 - **Erscheinungsbild** je Mandant und als Vorgabe der Installation mit sperrbaren Feldern: Name, Logo, Farben,
-  Schrift, Siegel, Hinweis auf der Anmeldeseite, Name in Mails. Der Server rechnet die Farben und lehnt zu wenig
-  Kontrast oder Verwechslung mit den Zustandsfarben ab; die letzten zehn Fassungen sind zurückholbar.
+  Schrift (auch eigene), Siegel, Hinweis und Bild der Anmeldeseite, Favicon, Fußzeile, Name in Mails; im Feinschliff
+  **jeder Wert einzeln** (alle Farben hell und dunkel, Schriftgrößen, Abstände, Rundungen). Der Server rechnet die
+  Farben und lehnt zu wenig Kontrast oder verwechselbare Zustände ab; kein freies CSS; die letzten zehn Fassungen
+  sind zurückholbar.
+- **Installation wie bei OpenWacht:** `apt install` richtet alles ein, Einrichtung im Browser per Einmal-Link, HTTPS
+  durch OpenExclusa (eigene Wurzel mit Selbsterneuerung oder eigenes Zertifikat); danach **alle Einstellungen im
+  Browser**, auch die Betriebsart hinter einem Reverse Proxy; Offline-Paket für Server ohne Internet.
 - **Geschützte Konten** fasst OpenExclusa nie an: adminCount=1, Administrator, krbtgt, Mitglieder privilegierter
   Gruppen (auch verschachtelt), das Dienstkonto selbst.
 - **Rechteprüfung des Dienstkontos** und **Skript zum Delegieren** der Rechte
@@ -62,8 +67,10 @@ Zurücksetzen.
   Aufträge, Mail, über die API mit allen Rollen und dem Audit-Log. **Gegen ein Windows-AD ungeprüft.**
 - Oberfläche im Browser (Chrome) hell und dunkel, 1360 und 390 px, ohne Querscrollen, mit axe; auch gegen die
   Klick-Demo. **Firefox, Safari und Edge ungeprüft.**
-- Update von 0.1.0 auf 0.9.0 und Sichern/Zurückspielen mit `tools/probe/installation.sh` (Ubuntu 24.04,
-  PostgreSQL 16), Paket mit Probe-Schlüssel signiert und geprüft.
+- Neuinstallation mit Einrichtung über die Schnittstelle der Browser-Einrichtung (eigene Wurzel, Abruf mit
+  Zertifikatsprüfung), Update von 0.1.0 auf 0.9.0 und Sichern/Zurückspielen mit `tools/probe/installation.sh`
+  (Ubuntu 24.04, PostgreSQL 16, ohne systemd), Paket mit Probe-Schlüssel signiert und geprüft. **Mit systemd (Socket
+  auf Port 443), Debian 13 und das Offline-Paket ungeprüft.**
 - Mail gegen einen Test-Server in den Go-Tests; **gegen einen echten Mail-Server ungeprüft.**
 - Container-Abbild: Schlüssel, Migration, Start mit selbst signiertem Zertifikat. Docker Compose mit dem
   PostgreSQL-Abbild: **ungeprüft** (das Abbild war in der Bauumgebung nicht ladbar); das Skript für die Rollen ist

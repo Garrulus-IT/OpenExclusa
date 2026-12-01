@@ -234,3 +234,37 @@ $$;
 REVOKE ALL ON FUNCTION openexclusa.setup_close_on_root() FROM PUBLIC;
 CREATE TRIGGER tenants_setup_close AFTER INSERT ON openexclusa.tenants
     FOR EACH ROW EXECUTE FUNCTION openexclusa.setup_close_on_root();
+
+-- --- Betriebsart im Browser ------------------------------------------------------
+
+-- Betrieb hinter einem Reverse Proxy, im Browser eingestellt (statt
+-- OPENEXCLUSA_BASIS_URL in den Startoptionen): öffentliche Adresse, Adresse,
+-- auf der der Server lauscht, und Netze der vertrauten Proxies. Leer = HTTPS
+-- durch OpenExclusa. Startoptionen gehen vor.
+ALTER TABLE openexclusa.settings
+    ADD COLUMN proxy_url text CHECK (proxy_url ~ '^https?://[A-Za-z0-9.:\[\]-]{1,253}(/[A-Za-z0-9_-]{1,64})*$'),
+    ADD COLUMN proxy_adresse text CHECK (proxy_adresse ~ '^[A-Za-z0-9.:\[\]-]{1,100}:[0-9]{1,5}$'),
+    ADD COLUMN vertraute_proxies cidr[] CHECK (cardinality(vertraute_proxies) <= 32);
+
+CREATE FUNCTION openexclusa.runtime_betrieb() RETURNS TABLE (proxy_url text, proxy_adresse text, vertraute_proxies text[])
+    LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, openexclusa AS $$
+    SELECT s.proxy_url, s.proxy_adresse, coalesce((SELECT array_agg(n::text) FROM unnest(s.vertraute_proxies) n), '{}')
+      FROM openexclusa.settings s
+$$;
+REVOKE ALL ON FUNCTION openexclusa.runtime_betrieb() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION openexclusa.runtime_betrieb() TO openexclusa_dienst;
+
+CREATE FUNCTION openexclusa.install_set_betrieb(p_url text, p_adresse text, p_proxies cidr[]) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, openexclusa AS $$
+BEGIN
+    IF NOT openexclusa.is_platform_operator() THEN
+        RAISE EXCEPTION 'Nur für Betreiber.' USING ERRCODE = '42501';
+    END IF;
+    UPDATE openexclusa.settings SET proxy_url = nullif(p_url, ''), proxy_adresse = nullif(p_adresse, ''),
+           vertraute_proxies = p_proxies, updated_at = now();
+    PERFORM openexclusa.audit_write(NULL, 'installation.betriebsart',
+        jsonb_build_object('proxy_url', p_url, 'adresse', p_adresse, 'vertraute_proxies', to_jsonb(p_proxies::text[])));
+END
+$$;
+REVOKE ALL ON FUNCTION openexclusa.install_set_betrieb(text, text, cidr[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION openexclusa.install_set_betrieb(text, text, cidr[]) TO openexclusa_app;

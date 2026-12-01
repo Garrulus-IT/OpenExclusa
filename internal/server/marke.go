@@ -6,10 +6,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +28,7 @@ func (s *Server) brandRoutes(mux *http.ServeMux, protected func(http.HandlerFunc
 	mux.HandleFunc("GET /api/v1/marke", s.handleBrandInfo)
 	mux.HandleFunc("GET /api/v1/marke.css", s.handleBrandCSS)
 	mux.HandleFunc("GET /api/v1/marke/logo", s.handleBrandLogo)
+	mux.HandleFunc("GET /api/v1/marke/datei/{art}", s.handleBrandFile)
 	mux.Handle("GET /api/v1/erscheinungsbild/{ebene}", protected(s.handleBrandGet))
 	mux.Handle("PUT /api/v1/erscheinungsbild/{ebene}", protected(s.handleBrandPut))
 	mux.Handle("POST /api/v1/erscheinungsbild/{ebene}/vorschau", protected(s.handleBrandPreview))
@@ -41,42 +42,18 @@ type queryer interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }
 
-// stored: Daten aus der Datenbank (ohne Logo-Bytes) plus Logos.
-func storedToData(raw []byte, logo, dark []byte) (marke.Daten, error) {
-	var d marke.Daten
-	if err := json.Unmarshal(raw, &d); err != nil {
-		return d, err
-	}
-	attach := func(b *marke.Bild, data []byte) *marke.Bild {
-		if b == nil || data == nil {
-			return nil
-		}
-		return &marke.Bild{Typ: b.Typ, Daten: data, SHA256: b.SHA256}
-	}
-	d.Logo, d.LogoDunkel = attach(d.Logo, logo), attach(d.LogoDunkel, dark)
-	return d, nil
+func storedToData(raw, logo, dark, dateien []byte) (marke.Daten, error) {
+	return marke.Zusammensetzen(raw, logo, dark, dateien)
 }
 
-// dataToStored trennt die Logo-Bytes ab.
-func dataToStored(d marke.Daten) (raw, logo, dark []byte, err error) {
-	strip := func(b *marke.Bild) (*marke.Bild, []byte) {
-		if b == nil {
-			return nil, nil
-		}
-		return &marke.Bild{Typ: b.Typ, SHA256: b.SHA256}, b.Daten
-	}
-	d.Logo, logo = strip(d.Logo)
-	d.LogoDunkel, dark = strip(d.LogoDunkel)
-	raw, err = json.Marshal(d)
-	return raw, logo, dark, err
-}
+func dataToStored(d marke.Daten) (raw, logo, dark, dateien []byte, err error) { return d.Trennen() }
 
 func brandChain(ctx context.Context, q queryer, tenant string) ([]marke.Ebene, error) {
 	var arg any
 	if tenant != "" {
 		arg = tenant
 	}
-	rows, err := q.Query(ctx, `SELECT origin, data, logo, logo_dark FROM openexclusa.brand_chain($1)`, arg)
+	rows, err := q.Query(ctx, `SELECT origin, data, logo, logo_dark, dateien FROM openexclusa.brand_chain($1)`, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -84,11 +61,11 @@ func brandChain(ctx context.Context, q queryer, tenant string) ([]marke.Ebene, e
 	var out []marke.Ebene
 	for rows.Next() {
 		var origin string
-		var raw, logo, dark []byte
-		if err := rows.Scan(&origin, &raw, &logo, &dark); err != nil {
+		var raw, logo, dark, files []byte
+		if err := rows.Scan(&origin, &raw, &logo, &dark, &files); err != nil {
 			return nil, err
 		}
-		d, err := storedToData(raw, logo, dark)
+		d, err := storedToData(raw, logo, dark, files)
 		if err != nil {
 			return nil, err
 		}
@@ -140,8 +117,14 @@ func (s *Server) handleBrandInfo(w http.ResponseWriter, r *http.Request) {
 		logo["sha256"] = wk.Logo.SHA256
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	files := map[string]string{}
+	for name, b := range map[string]*marke.Bild{"favicon": wk.Favicon, "anmeldebild": wk.Anmeldebild} {
+		if b != nil {
+			files[name] = b.SHA256
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"name": wk.Name, "siegel": wk.Siegel, "hinweis_anmeldung": wk.HinweisAnmeldung,
-		"schrift": wk.Schrift, "leiste": wk.Leiste, "logo": logo, "mandant": tenant})
+		"schrift": wk.Schrift, "leiste": wk.Leiste, "logo": logo, "mandant": tenant, "fusszeile": wk.Fusszeile, "dateien": files})
 }
 
 func (s *Server) handleBrandCSS(w http.ResponseWriter, r *http.Request) {
@@ -151,13 +134,20 @@ func (s *Server) handleBrandCSS(w http.ResponseWriter, r *http.Request) {
 		internalError(w, "marke", err)
 		return
 	}
-	tok, err := marke.Ableiten(wk.Markenfarbe, wk.Leiste, wk.MailKnopffarbe)
+	tok, err := wk.Tokens()
 	if err != nil || !tok.OK() {
 		// Gespeichert wird nur, was die Prüfung besteht; ändern sich die
 		// Regeln, gilt bis zur nächsten Speicherung die Familie.
 		tok, _ = marke.Ableiten("", "nacht", "")
+		wk.Werte = marke.Werte{}
 	}
-	css := marke.CSS(wk, tok)
+	css := marke.CSS(wk, tok, func(art, sha string) string {
+		q := url.Values{"v": {sha[:16]}}
+		if tenant != "" {
+			q.Set("mandant", tenant)
+		}
+		return s.base + "/api/v1/marke/datei/" + art + "?" + q.Encode()
+	})
 	sum := sha256.Sum256([]byte(css))
 	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
@@ -198,6 +188,33 @@ func (s *Server) handleBrandLogo(w http.ResponseWriter, r *http.Request) {
 	w.Write(b.Daten)
 }
 
+// handleBrandFile liefert Schrift, Favicon oder Bild der Anmeldeseite.
+func (s *Server) handleBrandFile(w http.ResponseWriter, r *http.Request) {
+	tenant := s.brandTenant(r)
+	wk, err := s.brandFor(r.Context(), tenant)
+	if err != nil {
+		internalError(w, "marke", err)
+		return
+	}
+	b := map[string]*marke.Bild{"schriftdatei": wk.Schriftdatei, "schriftdatei_fett": wk.SchriftdateiFett, "favicon": wk.Favicon,
+		"anmeldebild": wk.Anmeldebild}[r.PathValue("art")]
+	if b == nil {
+		writeError(w, http.StatusNotFound, "Nicht gefunden.")
+		return
+	}
+	etag := `"` + b.SHA256[:16] + `"`
+	w.Header().Set("Content-Type", b.Typ)
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("ETag", etag)
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Write(b.Daten)
+}
+
 // --- Bearbeiten -------------------------------------------------------------
 
 func brandScope(r *http.Request) (tenant string, installation bool, ok bool) {
@@ -229,20 +246,20 @@ func (s *Server) requireBrandEdit(ctx context.Context, tx pgx.Tx, tenant string)
 // brandOwn: eigene, aktuelle Daten der Ebene (leer, wenn es keine gibt).
 func brandOwn(ctx context.Context, tx pgx.Tx, tenant string, version *int) (marke.Daten, int, error) {
 	var v int
-	var raw, logo, dark []byte
+	var raw, logo, dark, files []byte
 	var arg any
 	if version != nil {
 		arg = *version
 	}
-	err := tx.QueryRow(ctx, `SELECT version, data, logo, logo_dark FROM openexclusa.brand_version($1, $2)`, scopeArg(tenant), arg).
-		Scan(&v, &raw, &logo, &dark)
+	err := tx.QueryRow(ctx, `SELECT version, data, logo, logo_dark, dateien FROM openexclusa.brand_version($1, $2)`, scopeArg(tenant), arg).
+		Scan(&v, &raw, &logo, &dark, &files)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return marke.Daten{Schema: marke.Schema}, 0, nil
 	}
 	if err != nil {
 		return marke.Daten{}, 0, err
 	}
-	d, err := storedToData(raw, logo, dark)
+	d, err := storedToData(raw, logo, dark, files)
 	return d, v, err
 }
 
@@ -262,7 +279,7 @@ func (s *Server) brandView(ctx context.Context, tx pgx.Tx, tenant string, own ma
 	}
 	merged := marke.Zusammenfuehren(append(parent, marke.Ebene{Herkunft: ebeneName(tenant), Daten: own}))
 	inherited := marke.Zusammenfuehren(parent)
-	tok, err := marke.Ableiten(merged.Markenfarbe, merged.Leiste, merged.MailKnopffarbe)
+	tok, err := merged.Tokens()
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +305,6 @@ func (s *Server) brandView(ctx context.Context, tx pgx.Tx, tenant string, own ma
 	}
 	rows.Close()
 	ownView := own
-	ownView.Logo, ownView.LogoDunkel = nil, nil
 	logo := map[string]any{"hell": own.Logo != nil, "dunkel": own.LogoDunkel != nil}
 	if own.Logo != nil {
 		logo["hell_sha256"] = own.Logo.SHA256
@@ -296,8 +312,16 @@ func (s *Server) brandView(ctx context.Context, tx pgx.Tx, tenant string, own ma
 	if own.LogoDunkel != nil {
 		logo["dunkel_sha256"] = own.LogoDunkel.SHA256
 	}
-	return map[string]any{"eigene": ownView, "logo": logo, "version": version, "wirksam": merged, "geerbt": inherited,
-		"tokens": tok, "gesperrt": locked, "versionen": hist, "felder": marke.Felder, "ableitung": marke.Ableitung}, nil
+	files := map[string]string{}
+	for name, bp := range ownView.Dateien() {
+		if *bp != nil {
+			files[name] = (*bp).SHA256
+		}
+		*bp = nil
+	}
+	return map[string]any{"eigene": ownView, "logo": logo, "dateien": files, "version": version, "wirksam": merged, "geerbt": inherited,
+		"tokens": tok, "gesperrt": locked, "versionen": hist, "felder": marke.Felder, "ableitung": marke.Ableitung,
+		"werte_liste": marke.WertDefs(), "familie": marke.FamilieWerte()}, nil
 }
 
 func ebeneName(tenant string) string {
@@ -332,22 +356,31 @@ type brandInput struct {
 	marke.Daten
 	LogoBehalten       bool `json:"logo_behalten"`
 	LogoDunkelBehalten bool `json:"logo_dunkel_behalten"`
+	// Behalten: weitere gespeicherte Dateien übernehmen (schriftdatei,
+	// schriftdatei_fett, favicon, anmeldebild).
+	Behalten []string `json:"behalten"`
 }
 
 // prepareBrand prüft Eingaben, Sperren und Kontraste. Gibt die geprüften
 // Daten und die Tokens zurück.
 func (s *Server) prepareBrand(ctx context.Context, tx pgx.Tx, tenant string, in brandInput) (marke.Daten, marke.Tokens, error) {
 	d := in.Daten
-	if in.LogoBehalten || in.LogoDunkelBehalten {
+	if in.LogoBehalten {
+		in.Behalten = append(in.Behalten, "logo")
+	}
+	if in.LogoDunkelBehalten {
+		in.Behalten = append(in.Behalten, "logo_dunkel")
+	}
+	if len(in.Behalten) > 0 {
 		own, _, err := brandOwn(ctx, tx, tenant, nil)
 		if err != nil {
 			return d, marke.Tokens{}, err
 		}
-		if in.LogoBehalten {
-			d.Logo = own.Logo
-		}
-		if in.LogoDunkelBehalten {
-			d.LogoDunkel = own.LogoDunkel
+		ownFiles, newFiles := own.Dateien(), d.Dateien()
+		for _, name := range in.Behalten {
+			if src, ok := ownFiles[name]; ok {
+				*newFiles[name] = *src
+			}
 		}
 	}
 	if err := d.Pruefen(tenant == ""); err != nil {
@@ -371,7 +404,7 @@ func (s *Server) prepareBrand(ctx context.Context, tx pgx.Tx, tenant string, in 
 		}
 	}
 	merged := marke.Zusammenfuehren(append(parent, marke.Ebene{Herkunft: ebeneName(tenant), Daten: d}))
-	tok, err := marke.Ableiten(merged.Markenfarbe, merged.Leiste, merged.MailKnopffarbe)
+	tok, err := merged.Tokens()
 	if err != nil {
 		return d, tok, badRequest(err.Error())
 	}
@@ -395,12 +428,12 @@ func (s *Server) saveBrand(w http.ResponseWriter, r *http.Request, in brandInput
 		if !tok.OK() {
 			return http.StatusUnprocessableEntity, map[string]any{"fehler": "Kontrast nicht erreicht: " + tok.Fehlend(), "tokens": tok}, nil
 		}
-		raw, logo, dark, err := dataToStored(d)
+		raw, logo, dark, files, err := dataToStored(d)
 		if err != nil {
 			return 0, nil, err
 		}
 		var v int
-		if err := tx.QueryRow(ctx, `SELECT openexclusa.brand_save($1, $2, $3, $4, $5, $6, NULL)`, scopeArg(tenant), raw, logo, dark,
+		if err := tx.QueryRow(ctx, `SELECT openexclusa.brand_save($1, $2, $3, $4, $5, $6, $7, NULL)`, scopeArg(tenant), raw, logo, dark, files,
 			marke.Ableitung, action).Scan(&v); err != nil {
 			return 0, nil, err
 		}
@@ -506,12 +539,12 @@ func (s *Server) handleBrandRestore(w http.ResponseWriter, r *http.Request) {
 		if !tok.OK() {
 			return 0, nil, &apiError{http.StatusUnprocessableEntity, "Kontrast nicht erreicht: " + tok.Fehlend()}
 		}
-		raw, logo, dark, err := dataToStored(d)
+		raw, logo, dark, files, err := dataToStored(d)
 		if err != nil {
 			return 0, nil, err
 		}
 		var nv int
-		if err := tx.QueryRow(ctx, `SELECT openexclusa.brand_save($1, $2, $3, $4, $5, 'zurueckgeholt', $6)`, scopeArg(tenant), raw, logo, dark,
+		if err := tx.QueryRow(ctx, `SELECT openexclusa.brand_save($1, $2, $3, $4, $5, $6, 'zurueckgeholt', $7)`, scopeArg(tenant), raw, logo, dark, files,
 			marke.Ableitung, v).Scan(&nv); err != nil {
 			return 0, nil, err
 		}
@@ -533,9 +566,9 @@ func (s *Server) handleBrandReset(w http.ResponseWriter, r *http.Request) {
 			return 0, nil, err
 		}
 		empty := marke.Daten{Schema: marke.Schema}
-		raw, _, _, _ := dataToStored(empty)
+		raw, _, _, _, _ := dataToStored(empty)
 		var v int
-		if err := tx.QueryRow(ctx, `SELECT openexclusa.brand_save($1, $2, NULL, NULL, $3, 'zurueckgesetzt', NULL)`, scopeArg(tenant), raw,
+		if err := tx.QueryRow(ctx, `SELECT openexclusa.brand_save($1, $2, NULL, NULL, '{}', $3, 'zurueckgesetzt', NULL)`, scopeArg(tenant), raw,
 			marke.Ableitung).Scan(&v); err != nil {
 			return 0, nil, err
 		}
