@@ -435,7 +435,12 @@ kbd {
 }
 .unterpanel {
   border: 1px solid var(--linie);
+  border-radius: var(--r);
   margin: var(--a4) 0;
+  padding: var(--a2) var(--a4) var(--a4);
+}
+.unterpanel > h3:first-child {
+  margin-top: var(--a2);
 }
 .raster-2 {
   display: grid;

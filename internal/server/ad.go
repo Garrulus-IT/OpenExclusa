@@ -757,6 +757,7 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	details["id"] = a.GUID
 	s.adProtocol(r.Context(), sess.UserID, c.Tenant, "ad.konto.angelegt", details)
+	s.createOrders(context.WithoutCancel(r.Context()), sess.UserID, c, "eintritt", a, todayBerlin())
 	if in.Nummer != nil && *in.Nummer >= 0 {
 		s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
 			_, err := tx.Exec(r.Context(), `SELECT openexclusa.ad_nummer_verbraucht($1, $2)`, c.Tenant, *in.Nummer)

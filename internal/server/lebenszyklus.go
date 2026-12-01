@@ -231,6 +231,7 @@ func (s *Server) handleADMove(w http.ResponseWriter, r *http.Request) {
 			writeDBError(w, "ad wechsel", err)
 			return
 		}
+		s.createOrders(context.WithoutCancel(r.Context()), userID, c, "wechsel", a, day)
 		writeJSON(w, http.StatusAccepted, map[string]any{"geplant": id, "datum": day.Format(dayFormat)})
 		return
 	}
@@ -250,6 +251,7 @@ func (s *Server) handleADMove(w http.ResponseWriter, r *http.Request) {
 		d["fehler"] = res.Failed
 	}
 	s.adProtocol(r.Context(), userID, c.Tenant, "ad.konto.wechsel", d)
+	s.createOrders(context.WithoutCancel(r.Context()), userID, c, "wechsel", a, day)
 	after, _ := c.dir.Account(mustGUID(a.GUID))
 	writeJSON(w, http.StatusOK, map[string]any{"konto": after, "gruppen_dazu": len(res.Added), "gruppen_weg": len(res.Removed), "fehler": res.Failed})
 }

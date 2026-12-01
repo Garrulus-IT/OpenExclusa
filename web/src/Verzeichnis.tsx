@@ -13,6 +13,7 @@ import { datum, useT, useTexte, type T } from "./texte";
 import { OUDetail } from "./Struktur";
 import { Namensregel, Vorgaenge, WechselFormular } from "./Lebenszyklus";
 import { Bestaetigungen, OhneAntrag, SicherheitEinstellungen } from "./Sicherheit";
+import { DienstleisterVerwaltung, OffeneAuftraege, PostfachZugriff } from "./Auftraege";
 import { useFrage, useMeldung } from "./Verwaltung";
 
 export interface AdKonto {
@@ -270,6 +271,7 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
       )}
       {status.anbindung && <Bestaetigungen mandant={mandant} rolle={status.rolle} />}
       {status.anbindung && <Vorgaenge mandant={mandant} darf={status.rolle !== "leser"} panel />}
+      {status.anbindung && <OffeneAuftraege mandant={mandant} darf={status.rolle !== "leser"} />}
       {gesperrt && gesperrt.length > 0 && (
         <section className="panel">
           <h2>{t("ad.gesperrt_titel")}</h2>
@@ -738,6 +740,7 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
             </form>
           )}
           <Vorgaenge mandant={mandant} kontoId={k.id} darf={d.darf_aendern} stand={vorgangStand} />
+          <PostfachZugriff mandant={mandant} konto={k} darf={d.darf_aendern} onGeaendert={() => void ausfuehren(laden)} />
           {pw && (
             <form
               className="unterpanel"
@@ -1505,6 +1508,7 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
       {status.anbindung && ous && <Vorlagen mandant={mandant} ous={ous} freigaben={status.freigaben} />}
       {status.anbindung && <Namensregel mandant={mandant} />}
       {status.anbindung && <SicherheitEinstellungen mandant={mandant} />}
+      {status.anbindung && status.rolle !== "leser" && <DienstleisterVerwaltung mandant={mandant} admin={status.rolle === "admin"} />}
 
       {bericht && (
         <section className="panel">
