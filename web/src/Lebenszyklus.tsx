@@ -175,7 +175,7 @@ export function Namensregel({ mandant }: { mandant: string }) {
   return (
     <section className="panel">
       <h2>{t("leben.regel_titel")}</h2>
-      <p className="leise">{t("leben.regel_text")}</p>
+      <p className="leise">{t("leben.regel_text", "{nr}")}</p>
       <form
         className="formular"
         onSubmit={(e) => {
@@ -191,7 +191,7 @@ export function Namensregel({ mandant }: { mandant: string }) {
           <label className="feld">
             <span>{t("leben.muster")}</span>
             <input className="mono" value={r.muster} maxLength={60} disabled={!r.darf_aendern} onChange={(e) => setR({ ...r, muster: e.target.value })} />
-            <small className="leise">{t("leben.muster_hinweis")}</small>
+            <small className="leise">{t("leben.muster_hinweis", "{vorname}", "{nachname}", "{v}", "{n}", "{nr}")}</small>
           </label>
           <label className="feld">
             <span>{t("leben.stellen")}</span>

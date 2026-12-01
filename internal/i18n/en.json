@@ -596,9 +596,9 @@
   "leben.abbrechen": "Cancel",
   "leben.frage_abbrechen": "Cancel {1} for {2}? Expiry dates already set remain.",
   "leben.regel_titel": "User names",
-  "leben.regel_text": "Pattern for new user names. If a name is taken, the server counts up ({nr}) or appends a number.",
+  "leben.regel_text": "Pattern for new user names. If a name is taken, the server counts up ({1}) or appends a number.",
   "leben.muster": "Pattern",
-  "leben.muster_hinweis": "{vorname}, {nachname}, {v} and {n} (first letter), {nr} (number range); umlauts are transcribed, at most 20 characters.",
+  "leben.muster_hinweis": "{1}, {2}, {3} and {4} (first letter), {5} (number range); umlauts are transcribed, at most 20 characters.",
   "leben.stellen": "Digits of the number",
   "leben.naechste": "Next number",
   "leben.probe": "Example: Erika Mustermann → {1}"
