@@ -2955,3 +2955,170 @@ input[type="color"] {
 .bestaetigung-felder del {
   color: var(--leise);
 }
+
+/* Einrichtung im Browser (Einrichtung.tsx) und Adresse/HTTPS in der Verwaltung */
+.einrichtung .anmeldung-spalte {
+  width: min(600px, 100%);
+}
+.einr-kopf {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--a3);
+  margin-bottom: var(--a4);
+}
+.einrichtung .einr-kopf .marke-kopf {
+  margin-bottom: 0;
+}
+.einr-titel {
+  font-family: var(--schrift-anzeige);
+  font-size: var(--s2);
+  line-height: 1.2;
+  margin: 0 0 var(--a3);
+}
+.einr-schritte {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--a2) var(--a4);
+  padding: 0 0 var(--a3);
+  margin: 0 0 var(--a4);
+  border-bottom: 1px solid var(--linie);
+  font-size: var(--s-1);
+}
+.einr-schritte li {
+  display: flex;
+  align-items: center;
+  gap: var(--a2);
+  color: var(--leise);
+}
+.einr-schritte li.aktuell {
+  color: var(--tinte);
+  font-weight: 700;
+}
+.einr-nr {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  border: 1px solid var(--linie);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.einr-schritte li.aktuell .einr-nr {
+  background: var(--marke);
+  border-color: var(--marke);
+  color: var(--auf-marke);
+}
+.einr-schritte li.erledigt .einr-nr {
+  border-color: var(--marke-tief);
+  color: var(--marke-tief);
+}
+.einr-h2 {
+  font-size: var(--s1);
+  margin: 0 0 var(--a2);
+}
+.einr-h2:focus:not(:focus-visible) {
+  outline: none;
+}
+.einr-wahl {
+  border: 0;
+  padding: 0;
+  margin: var(--a3) 0 0;
+}
+.einr-wahl legend {
+  font-size: var(--s-1);
+  color: var(--leise);
+  padding: 0;
+}
+.einr-wahl .schalter {
+  align-items: flex-start;
+  padding: var(--a2) var(--a3);
+  border: 1px solid var(--linie);
+  border-radius: var(--r);
+  margin-top: var(--a2);
+}
+.einr-wahl .schalter:has(input:checked) {
+  border-color: var(--marke);
+  background: var(--marke-hauch);
+}
+.einr-wahl .schalter input {
+  margin-top: 0.2rem;
+}
+.einr-wahl .schalter b,
+.einr-wahl .schalter small {
+  display: block;
+}
+.einr-wahl .schalter small {
+  font-size: var(--s-1);
+  color: var(--leise);
+  margin-top: 2px;
+}
+.einr-dl {
+  margin-top: var(--a3);
+}
+.fingerabdruck {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.einr-befehl {
+  font-family: var(--mono);
+  font-size: var(--s-1);
+  background: var(--zart);
+  border: 1px solid var(--linie);
+  border-radius: var(--r);
+  padding: var(--a2) var(--a3);
+  overflow-x: auto;
+}
+.einr-datei {
+  margin-top: var(--a1);
+  font-size: var(--s-1);
+  max-width: 100%;
+}
+.anmeldung .einr-knoepfe {
+  margin-top: var(--a4);
+}
+.anmeldung .einr-knoepfe .knopf {
+  margin-top: 0;
+  width: auto;
+}
+.anmeldung .einr-knoepfe .knopf.voll {
+  flex: 1 1 10rem;
+}
+.einrichtung .meldung .dl {
+  color: var(--tinte);
+}
+.https-teil {
+  margin-top: var(--a3);
+  border-top: 1px solid var(--linie);
+  padding-top: var(--a3);
+}
+.https-teil summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+@media (max-width: 520px) {
+  .einr-dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .einr-dl dt {
+    margin-top: var(--a1);
+  }
+}
+.einr-dl .mono {
+  font-size: 0.875rem;
+}
+.einrichtung .meldung p {
+  margin: var(--a1) 0 0;
+}
+.einrichtung .meldung .knopf {
+  margin-top: var(--a3);
+}
+.einrichtung .schritte {
+  margin-top: var(--a4);
+}

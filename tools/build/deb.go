@@ -24,64 +24,28 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/garrulus-it/openexclusa/internal/einheiten"
 )
 
 const debPostinst = `#!/bin/sh
-# OpenExclusa: Systembenutzer, Ordner, Hauptschlüssel und eine Vorlage für die
-# Startoptionen anlegen. Vorhandenes bleibt unverändert. Die Datenbank richtet
-# der Betreiber nach docs/installation.md ein; den Dienst startet er selbst,
-# wenn "openexclusa pruefen" keine Fehler mehr meldet.
+# OpenExclusa: alles einrichten bzw. aktualisieren mit "openexclusa
+# installieren": Systembenutzer, Ordner, Hauptschlüssel, Startoptionen,
+# PostgreSQL-Rollen und Datenbank, Migrationen, Dienste. Am Ende steht der
+# Link zur Einrichtung im Browser. Vorhandenes bleibt unverändert.
+# Scheitert es (etwa ohne PostgreSQL), bleibt das Paket installiert; der
+# Befehl lässt sich danach von Hand wiederholen.
 set -e
 case "$1" in
     configure)
-        if ! getent passwd svc_openexclusa >/dev/null; then
-            useradd --system --home-dir /var/lib/openexclusa --shell /usr/sbin/nologin svc_openexclusa
+        if [ "${OPENEXCLUSA_OHNE_INSTALLIEREN:-}" = 1 ]; then
+            echo "OpenExclusa: OPENEXCLUSA_OHNE_INSTALLIEREN=1, nichts eingerichtet (sudo openexclusa installieren)."
+            exit 0
         fi
-        install -d -m 0750 -o svc_openexclusa -g svc_openexclusa /var/lib/openexclusa
-        # Der Ordner mit den Einstellungen gehört root (auch nach einem Update):
-        # Das Dienstkonto liest dort, ersetzt aber keine Datei.
-        install -d -m 0750 -o root -g svc_openexclusa /etc/openexclusa
-        if [ ! -e /etc/openexclusa/schluessel ]; then
-            (umask 077; /usr/bin/openexclusa schluessel > /etc/openexclusa/schluessel.neu)
-            chown svc_openexclusa:svc_openexclusa /etc/openexclusa/schluessel.neu
-            mv /etc/openexclusa/schluessel.neu /etc/openexclusa/schluessel
-        fi
-        if [ ! -e /etc/openexclusa/openexclusa.env ]; then
-            (umask 027; cat > /etc/openexclusa/openexclusa.env.neu <<'ENDE'
-# Startoptionen für openexclusa.service, Anleitung: docs/installation.md
-# Werte ohne Anführungszeichen. Nach Änderungen: systemctl restart openexclusa
-# Prüfen: sudo -u svc_openexclusa openexclusa pruefen
-# Datenbank über den Unix-Socket mit peer und pg_ident.conf, ohne Passwort.
-OPENEXCLUSA_DB=host=/run/postgresql user=openexclusa_server dbname=openexclusa
-# Zweite Verbindung für Anmeldung, Sitzungen und Hintergrundläufe (Dienst-Rolle).
-OPENEXCLUSA_DB_DIENST=host=/run/postgresql user=openexclusa_service dbname=openexclusa
-#OPENEXCLUSA_BASIS_URL=https://konten.example.com
-OPENEXCLUSA_ADRESSE=127.0.0.1:8080
-OPENEXCLUSA_VERTRAUTE_PROXIES=127.0.0.1/32
-ENDE
-            )
-            chown root:svc_openexclusa /etc/openexclusa/openexclusa.env.neu
-            mv /etc/openexclusa/openexclusa.env.neu /etc/openexclusa/openexclusa.env
-        fi
-        # Ältere Einstellungen ohne Dienst-Rolle: Die Zeile für die Dienst-Rolle ergänzen, wenn sie
-        # fehlt (nur bei Verbindung über den Socket; sonst trägt der Betreiber
-        # sie nach docs/betrieb.md selbst ein).
-        if ! grep -q '^OPENEXCLUSA_DB_DIENST=' /etc/openexclusa/openexclusa.env \
-           && grep -q '^OPENEXCLUSA_DB=host=/run/postgresql user=openexclusa_server dbname=openexclusa$' /etc/openexclusa/openexclusa.env; then
-            printf '%s\n' '# Zweite Verbindung für Anmeldung, Sitzungen und Hintergrundläufe (Dienst-Rolle).' \
-                'OPENEXCLUSA_DB_DIENST=host=/run/postgresql user=openexclusa_service dbname=openexclusa' >> /etc/openexclusa/openexclusa.env
-        fi
-        if [ ! -e /etc/openexclusa/eigentuemer.env ]; then
-            (umask 077; cat > /etc/openexclusa/eigentuemer.env.neu <<'ENDE'
-# Verbindung des Eigentümers für die Shell (migrieren, einrichten, Sicherung),
-# nur für root. Laden: set -a; . /etc/openexclusa/eigentuemer.env; set +a
-OPENEXCLUSA_DB_EIGENTUEMER='host=/run/postgresql user=openexclusa_owner dbname=openexclusa'
-ENDE
-            )
-            mv /etc/openexclusa/eigentuemer.env.neu /etc/openexclusa/eigentuemer.env
-        fi
-        if [ -d /run/systemd/system ]; then
-            systemctl daemon-reload >/dev/null 2>&1 || true
+        if ! /usr/bin/openexclusa installieren -paket; then
+            echo
+            echo "OpenExclusa ist installiert, aber noch nicht eingerichtet (siehe oben)."
+            echo "Nach der Ursache, z. B. apt install postgresql: sudo openexclusa installieren"
         fi
         ;;
 esac
@@ -92,7 +56,7 @@ const debPrerm = `#!/bin/sh
 # OpenExclusa: Beim Entfernen den Dienst anhalten.
 set -e
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
-    systemctl disable --now openexclusa.service >/dev/null 2>&1 || true
+    systemctl disable --now openexclusa.socket openexclusa.service >/dev/null 2>&1 || true
 fi
 exit 0
 `
@@ -105,35 +69,6 @@ if [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 exit 0
-`
-
-// debUnit: systemd-Dienst. Startoptionen stehen in /etc/openexclusa/openexclusa.env.
-const debUnit = `[Unit]
-Description=OpenExclusa (Benutzerverwaltung im Active Directory)
-After=network-online.target postgresql.service
-Wants=network-online.target
-
-[Service]
-Type=simple
-User=svc_openexclusa
-Group=svc_openexclusa
-EnvironmentFile=/etc/openexclusa/openexclusa.env
-ExecStart=/usr/bin/openexclusa starten
-Restart=on-failure
-NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-ReadWritePaths=/var/lib/openexclusa
-CapabilityBoundingSet=
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-SystemCallArchitectures=native
-LockPersonality=yes
-MemoryDenyWriteExecute=yes
-
-[Install]
-WantedBy=multi-user.target
 `
 
 type debFile struct {
@@ -255,7 +190,8 @@ func buildDeb(out, binName, goarch, ver string, mtime time.Time) (string, error)
 	data := []debFile{
 		{"usr/bin/openexclusa", bin, 0o755},
 		{"usr/share/doc/openexclusa/copyright", copyrightFile("openexclusa"), 0o644},
-		{"usr/lib/systemd/system/openexclusa.service", []byte(debUnit), 0o644},
+		{"usr/lib/systemd/system/openexclusa.service", []byte(einheiten.Service), 0o644},
+		{"usr/lib/systemd/system/openexclusa.socket", []byte(einheiten.Socket), 0o644},
 	}
 	// Handbuch als HTML (Deutsch und Englisch), aus tools/handbuch.
 	for _, h := range []string{"handbuch.html", "handbook.html"} {

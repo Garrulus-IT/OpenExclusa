@@ -14,7 +14,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
@@ -38,6 +37,10 @@ const programName = "openexclusa"
 const usage = `Aufruf: openexclusa <befehl> [optionen]
 
 Befehle:
+  installieren alles einrichten bzw. aktualisieren (root): Systembenutzer, Schlüssel,
+               PostgreSQL-Rollen und Datenbank, Migrationen, Dienste; gibt den Link zur
+               Einrichtung im Browser aus. Läuft beim Installieren des Pakets von selbst.
+  einrichtungslink  neuen Link zur Einrichtung im Browser ausgeben (root)
   migrieren    Datenbankschema anlegen oder aktualisieren (OPENEXCLUSA_DB_EIGENTUEMER)
   einrichten   Hauptmandant und ersten Admin anlegen (OPENEXCLUSA_DB_EIGENTUEMER),
                Passwort am Terminal verdeckt (zweimal), sonst eine Zeile von der Standardeingabe
@@ -55,6 +58,7 @@ Befehle:
   pruefen      Installation prüfen: Einstellungen, Schlüssel, Datenbank, Rolle, Schema,
                Erreichbarkeit (liest /etc/openexclusa/openexclusa.env wie der Dienst, als root auch
                eigentuemer.env für die Einrichtung; ändert nichts)
+  signatur-pruefen  SHA256SUMS gegen SHA256SUMS.sig prüfen (Offline-Paket; Code 3: kein Schlüssel eingebaut)
   paket-pruefen  heruntergeladenes Paket vor dem Installieren prüfen: Signatur (SHA256SUMS.sig),
                Prüfsumme, neuere Version (-paket <datei.deb>; ändert nichts)
   version      Version ausgeben
@@ -74,6 +78,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "-version", "--version", "version":
 		fmt.Fprintln(stdout, version.String(programName))
+	case "installieren":
+		err = cmdInstall(ctx, args[1:], stdout)
+	case "intern-postgres":
+		err = cmdInternPostgres(ctx, args[1:], stdout)
+	case "einrichtungslink":
+		err = cmdSetupLink(ctx, args[1:], stdout)
 	case "migrieren":
 		err = cmdMigrate(ctx, args[1:], stdout)
 	case "einrichten":
@@ -96,6 +106,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = cmdCheck(ctx, args[1:], os.Getenv, stdout)
 	case "paket-pruefen":
 		err = cmdPackageCheck(args[1:], stdout)
+	case "signatur-pruefen":
+		err = cmdSignatureCheck(args[1:], stdout)
 	case "-h", "--help", "hilfe":
 		fmt.Fprint(stdout, usage)
 		return 0
@@ -108,6 +120,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "Fehler:", err)
+		if errors.Is(err, errKeinSchluessel) {
+			return 3
+		}
 		return 1
 	}
 	return 0
@@ -434,8 +449,10 @@ func cmdServe(ctx context.Context, args []string) error {
 		return d
 	}
 	// Vorgaben aus der Umgebung (systemd: /etc/openexclusa/openexclusa.env).
-	addr := fs.String("adresse", env("OPENEXCLUSA_ADRESSE", "127.0.0.1:8080"), "Adresse und Port (OPENEXCLUSA_ADRESSE)")
-	base := fs.String("basis-url", env("OPENEXCLUSA_BASIS_URL", ""), "öffentliche Adresse, z. B. https://konten.example.com (Pflicht, OPENEXCLUSA_BASIS_URL)")
+	addr := fs.String("adresse", env("OPENEXCLUSA_ADRESSE", ""), "Adresse und Port (OPENEXCLUSA_ADRESSE); hinter einem Reverse Proxy Vorgabe 127.0.0.1:8080, "+
+		"mit HTTPS durch OpenExclusa kommt Port 443 von openexclusa.socket")
+	base := fs.String("basis-url", env("OPENEXCLUSA_BASIS_URL", ""), "öffentliche Adresse hinter einem Reverse Proxy oder im Container, z. B. https://konten.example.com "+
+		"(OPENEXCLUSA_BASIS_URL); leer: HTTPS durch OpenExclusa mit Adresse und Zertifikat aus der Einrichtung im Browser")
 	keyFile := fs.String("schluessel", env("OPENEXCLUSA_SCHLUESSEL", "/etc/openexclusa/schluessel"), "Datei mit dem Hauptschlüssel (OPENEXCLUSA_SCHLUESSEL)")
 	certFile := fs.String("zertifikat", env("OPENEXCLUSA_ZERTIFIKAT", ""), "TLS-Zertifikat (PEM); \"selbst\" = selbst signiert beim Start (nur zum Ausprobieren); leer = HTTP, nur hinter einem Reverse Proxy oder für localhost (OPENEXCLUSA_ZERTIFIKAT)")
 	certKey := fs.String("zertifikat-schluessel", env("OPENEXCLUSA_ZERTIFIKAT_SCHLUESSEL", ""), "privater Schlüssel zum Zertifikat (PEM, OPENEXCLUSA_ZERTIFIKAT_SCHLUESSEL)")
@@ -443,12 +460,14 @@ func cmdServe(ctx context.Context, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *base == "" {
-		return errors.New("-basis-url ist Pflicht")
-	}
-	bu, err := url.Parse(*base)
-	if err != nil || bu.Host == "" {
-		return errors.New("-basis-url ist keine gültige Adresse")
+	var bu *url.URL
+	if *base != "" {
+		var err error
+		if bu, err = url.Parse(*base); err != nil || bu.Host == "" {
+			return errors.New("-basis-url ist keine gültige Adresse")
+		}
+	} else if *certFile != "" {
+		return errors.New("-zertifikat nur zusammen mit -basis-url; ohne -basis-url macht OpenExclusa HTTPS mit dem Zertifikat aus der Einrichtung")
 	}
 	key, err := auth.LoadKeyFile(*keyFile)
 	if err != nil {
@@ -506,25 +525,27 @@ func cmdServe(ctx context.Context, args []string) error {
 	if fresh || pending > 0 {
 		return fmt.Errorf("Datenbankschema nicht aktuell (%d Migration(en) offen): erst openexclusa migrieren", pending)
 	}
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if bu == nil {
+		return serveOwnHTTPS(ctx, *addr, pool, svc, key)
+	}
+
+	// Hinter einem Reverse Proxy (oder TLS aus Dateien): wie bisher.
+	if *addr == "" {
+		*addr = "127.0.0.1:8080"
+	}
 	srv, err := server.New(server.Config{BaseURL: bu, TrustedProxies: trusted}, pool, svc, key)
 	if err != nil {
 		return err
 	}
-	hs := &http.Server{
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       60 * time.Second,
-		WriteTimeout:      120 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		MaxHeaderBytes:    64 << 10,
-		ErrorLog:          slog.NewLogLogger(slog.Default().Handler(), slog.LevelWarn),
-	}
+	hs := newHTTPServer(srv.Handler())
+	// Port 443 von openexclusa.socket gehört nur dem Betrieb mit eigenem
+	// HTTPS; hinter einem Proxy lauscht der Server selbst (meist 127.0.0.1).
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	errc := make(chan error, 1)
 	go srv.Maintain(ctx)
 	go func() {

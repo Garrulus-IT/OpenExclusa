@@ -10,6 +10,7 @@ import { logoAdresse, MarkeKontext, useMarke, useMarkeLaden } from "./markeLaufz
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, setCsrf, setSprache, type Ich, type MandantWahl } from "./api";
 import { Anmeldung } from "./Anmeldung";
+import { Einrichtung } from "./Einrichtung";
 import { Konto } from "./Konto";
 import { Verwaltung } from "./Verwaltung";
 import { Eintritt, Heute, KontenSeite, Organisation } from "./Verzeichnis";
@@ -426,7 +427,20 @@ export function App() {
   };
 
   let inhalt: ReactNode;
-  if (ich === "aus" || pfad === "/anmelden" || ich.zwei_faktor_einrichten) {
+  if (pfad === "/einrichtung") {
+    // Einrichtung im Browser (nur solange es keinen Hauptmandanten gibt).
+    inhalt = (
+      <Einrichtung
+        onSprache={(s) =>
+          void ladeTexte(s).then((tx) => {
+            setTexte(tx);
+            setSprache(tx.sprache);
+            document.documentElement.lang = tx.sprache;
+          })
+        }
+      />
+    );
+  } else if (ich === "aus" || pfad === "/anmelden" || ich.zwei_faktor_einrichten) {
     inhalt = (
       <Anmeldung
         einrichten={ich !== "aus" && ich.zwei_faktor_einrichten}
