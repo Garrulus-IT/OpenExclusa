@@ -598,6 +598,7 @@ function Installation() {
         </form>
         {anzeige}
       </section>
+      <HttpsVerwaltung />
       <Netzfreigabe />
       <MailInstallation />
       <AuditAnker />
@@ -605,6 +606,175 @@ function Installation() {
       <Antraege />
       <Benennungen mandant="" />
     </>
+  );
+}
+
+// --- Installation: Adresse und HTTPS -----------------------------------------
+
+interface HttpsStand {
+  aktiv: boolean;
+  adresse: string;
+  art?: "eigene-ca" | "hochgeladen" | "einrichtung";
+  namen?: string[];
+  gueltig_bis?: string;
+  fingerabdruck?: string;
+  aussteller?: string;
+  ca_fingerabdruck?: string;
+  ca_gueltig_bis?: string;
+}
+
+function HttpsVerwaltung() {
+  const t = useT();
+  const tx = useTexte();
+  const { ausfuehren, anzeige } = useMeldung(t);
+  const { fragen, element } = useFrage();
+  const [stand, setStand] = useState<HttpsStand | null>(null);
+  const [code, setCode] = useState("");
+  const [zert, setZert] = useState("");
+  const [schl, setSchl] = useState("");
+  const [namen, setNamen] = useState("");
+  const laden = useCallback(async () => {
+    const s = await api<HttpsStand>("GET", "/api/v1/einstellungen/https");
+    setStand(s);
+    setNamen((s.namen ?? []).join("\n"));
+  }, []);
+  useEffect(() => {
+    void ausfuehren(laden);
+  }, [ausfuehren, laden]);
+  if (!stand) return <section className="panel">{anzeige}</section>;
+  if (!stand.aktiv)
+    return (
+      <section className="panel">
+        <h2>{t("https.titel")}</h2>
+        <p className="klein-text">{t("https.proxy", stand.adresse)}</p>
+      </section>
+    );
+  const setzen = (body: Record<string, unknown>, ok: string) =>
+    ausfuehren(async () => {
+      await api("PUT", "/api/v1/einstellungen/https", { ...body, code: code.trim() });
+      setCode("");
+      setSchl("");
+      await laden();
+    }, ok);
+  const codeFeld = (
+    <label className="feld">
+      <span>{t("installation.code")}</span>
+      <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
+    </label>
+  );
+  return (
+    <section className="panel">
+      <h2>{t("https.titel")}</h2>
+      <dl className="dl">
+        <div className="dl-paar">
+          <dt>{t("einr.adresse")}</dt>
+          <dd className="mono">{stand.adresse}</dd>
+        </div>
+        <div className="dl-paar">
+          <dt>{t("einr.zert_art")}</dt>
+          <dd>{t(stand.art === "eigene-ca" ? "einr.art_eigene" : "einr.art_hochgeladen")}</dd>
+        </div>
+        <div className="dl-paar">
+          <dt>{t("einr.zert_namen")}</dt>
+          <dd>{(stand.namen ?? []).join(", ")}</dd>
+        </div>
+        <div className="dl-paar">
+          <dt>{t("einr.zert_gueltig")}</dt>
+          <dd>
+            {stand.gueltig_bis && datum(stand.gueltig_bis, tx.sprache)}
+            {stand.art === "eigene-ca" && <> · {t("https.erneuert_selbst")}</>}
+          </dd>
+        </div>
+        <div className="dl-paar">
+          <dt>{t("einr.zert_fingerabdruck")}</dt>
+          <dd className="mono fingerabdruck">{stand.fingerabdruck}</dd>
+        </div>
+        {stand.ca_fingerabdruck && (
+          <div className="dl-paar">
+            <dt>{t("einr.zert_wurzel")}</dt>
+            <dd className="mono fingerabdruck">{stand.ca_fingerabdruck}</dd>
+          </div>
+        )}
+      </dl>
+      {stand.art === "eigene-ca" && (
+        <div className="reihe">
+          <a className="knopf" href={adresse("/openexclusa-wurzel.crt")} download>
+            {t("einr.wurzel_laden")}
+          </a>
+          <button type="button" className="knopf" onClick={() => void setzen({ art: "erneuern" }, t("https.erneuert"))}>
+            {t("https.erneuern")}
+          </button>
+        </div>
+      )}
+      <p className="klein-text">{t("https.code_hilfe")}</p>
+      <details className="https-teil">
+        <summary>{t("https.neue_wurzel")}</summary>
+        <p className="klein-text">{t("https.neue_wurzel_hilfe")}</p>
+        <form
+          className="reihe"
+          onSubmit={(e) => {
+            e.preventDefault();
+            fragen(t("https.neue_wurzel_frage"), t("https.neue_wurzel"), () => void setzen({ art: "eigene-ca" }, t("https.gespeichert")));
+          }}
+        >
+          {codeFeld}
+          <button className="knopf voll">{t("https.neue_wurzel")}</button>
+        </form>
+      </details>
+      <details className="https-teil">
+        <summary>{t("https.hochladen")}</summary>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void setzen({ art: "hochgeladen", zertifikat: zert, schluessel: schl }, t("https.gespeichert"));
+          }}
+        >
+          <label className="feld">
+            <span>{t("einr.zert_pem")}</span>
+            <textarea rows={4} className="mono" value={zert} onChange={(e) => setZert(e.target.value)} spellCheck={false} required />
+          </label>
+          <label className="feld">
+            <span>{t("einr.schluessel_pem")}</span>
+            <textarea rows={4} className="mono" value={schl} onChange={(e) => setSchl(e.target.value)} spellCheck={false} required />
+          </label>
+          <div className="reihe">
+            {codeFeld}
+            <button className="knopf voll">{t("https.hochladen")}</button>
+          </div>
+        </form>
+      </details>
+      <details className="https-teil">
+        <summary>{t("https.adresse_aendern")}</summary>
+        <p className="klein-text">{t("https.adresse_hilfe")}</p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void ausfuehren(async () => {
+              const r = await api<{ adresse: string; neustart: boolean }>("PUT", "/api/v1/einstellungen/adresse", {
+                adressen: namen.split(/[\s,;]+/).filter(Boolean),
+                zertifikat: stand.art === "hochgeladen" ? zert : "",
+                schluessel: stand.art === "hochgeladen" ? schl : "",
+                code: code.trim(),
+              });
+              setCode("");
+              if (r.neustart) setTimeout(() => window.location.assign(r.adresse + "/verwaltung/installation"), 4000);
+            }, t("https.adresse_neu"));
+          }}
+        >
+          <label className="feld">
+            <span>{t("einr.adressen")}</span>
+            <textarea rows={3} value={namen} onChange={(e) => setNamen(e.target.value)} spellCheck={false} required />
+            <small>{t("einr.adressen_hilfe")}</small>
+          </label>
+          <div className="reihe">
+            {codeFeld}
+            <button className="knopf voll">{t("https.adresse_aendern")}</button>
+          </div>
+        </form>
+      </details>
+      {anzeige}
+      {element}
+    </section>
   );
 }
 

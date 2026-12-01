@@ -35,6 +35,7 @@ import (
 
 	"github.com/garrulus-it/openexclusa/internal/auth"
 	"github.com/garrulus-it/openexclusa/internal/db"
+	"github.com/garrulus-it/openexclusa/internal/pki"
 	"github.com/garrulus-it/openexclusa/internal/server"
 	"github.com/garrulus-it/openexclusa/internal/version"
 )
@@ -169,10 +170,12 @@ func cmdCheck(ctx context.Context, args []string, getenv func(string) string, ou
 		r.add(checkHint, "Benutzer", "geprüft als root; der Dienst läuft als svc_openexclusa, genauer: sudo -u svc_openexclusa openexclusa pruefen")
 	}
 
-	// Basis-Adresse
+	// Basis-Adresse. Ohne sie macht OpenExclusa HTTPS selbst (Port 443 von
+	// openexclusa.socket, Adresse und Zertifikat aus der Einrichtung).
 	var bu *url.URL
-	if *base == "" {
-		r.add(checkFail, "Basis-Adresse", "OPENEXCLUSA_BASIS_URL fehlt, z. B. https://konten.example.com")
+	ownHTTPS := *base == ""
+	if ownHTTPS {
+		r.add(checkOK, "Betriebsart", "HTTPS durch OpenExclusa (Port 443, openexclusa.socket); Adresse und Zertifikat aus der Einrichtung")
 	} else if u, err := url.Parse(*base); err != nil {
 		r.add(checkFail, "Basis-Adresse", "%q ist keine Adresse: %v", *base, err)
 	} else if err := server.CheckBaseURL(u); err != nil {
@@ -185,10 +188,12 @@ func cmdCheck(ctx context.Context, args []string, getenv func(string) string, ou
 		}
 	}
 
-	// Adresse, TLS und Proxies
+	// Adresse, TLS und Proxies (nur hinter einem Reverse Proxy)
 	host, _, err := net.SplitHostPort(*addr)
 	loopback := false
-	if err != nil {
+	if ownHTTPS {
+		// Port und Zertifikat prüft checkOwnHTTPS.
+	} else if err != nil {
 		r.add(checkFail, "Adresse", "%q: %v (erwartet Host:Port, z. B. 127.0.0.1:8080)", *addr, err)
 	} else {
 		ip, perr := netip.ParseAddr(host)
@@ -216,7 +221,7 @@ func cmdCheck(ctx context.Context, args []string, getenv func(string) string, ou
 		trusted++
 	}
 	switch {
-	case !proxyOK:
+	case !proxyOK, ownHTTPS:
 	case trusted > 0:
 		r.add(checkOK, "Proxies", "%d vertraute Netze", trusted)
 	case loopback && *certFile == "":
@@ -252,12 +257,14 @@ func cmdCheck(ctx context.Context, args []string, getenv func(string) string, ou
 	checkDatabase(ctx, r, get("OPENEXCLUSA_DB", ""))
 	checkServiceDatabase(ctx, r, get("OPENEXCLUSA_DB", ""), get("OPENEXCLUSA_DB_DIENST", ""))
 	if owner := get("OPENEXCLUSA_DB_EIGENTUEMER", ""); owner != "" {
-		checkSetup(ctx, r, owner)
+		checkSetup(ctx, r, owner, ownHTTPS)
 	}
 
 	// Läuft der Server?
-	if bu != nil && !*noNet {
-		checkHealth(ctx, r, bu)
+	if ownHTTPS {
+		checkOwnHTTPS(ctx, r, get("OPENEXCLUSA_DB_DIENST", ""), !*noNet)
+	} else if bu != nil && !*noNet {
+		checkHealth(ctx, r, bu, nil)
 	}
 
 	fmt.Fprintf(out, "\n%d Fehler, %d Hinweise.\n", r.fails, r.hints)
@@ -398,7 +405,7 @@ func checkDatabase(ctx context.Context, r *checkReport, dsn string) {
 
 // checkSetup: mit der Eigentümer-Rolle (nur wenn bekannt) prüfen, ob der
 // Hauptmandant mit einem Admin eingerichtet ist.
-func checkSetup(ctx context.Context, r *checkReport, ownerDSN string) {
+func checkSetup(ctx context.Context, r *checkReport, ownerDSN string, ownHTTPS bool) {
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	oc, err := pgx.Connect(cctx, ownerDSN)
@@ -422,6 +429,8 @@ func checkSetup(ctx context.Context, r *checkReport, ownerDSN string) {
 	switch {
 	case err != nil:
 		r.add(checkHint, "Einrichtung", "nicht prüfbar: %v", err)
+	case tenants == 0 && ownHTTPS:
+		r.add(checkHint, "Einrichtung", "noch offen: im Browser einrichten, Link mit sudo openexclusa einrichtungslink")
 	case tenants == 0:
 		r.add(checkFail, "Einrichtung", "kein Hauptmandant: openexclusa einrichten -mandant … -email … -name …")
 	case admins == 0:
@@ -431,7 +440,70 @@ func checkSetup(ctx context.Context, r *checkReport, ownerDSN string) {
 	}
 }
 
-func checkHealth(ctx context.Context, r *checkReport, bu *url.URL) {
+// checkOwnHTTPS: Einrichtung, Adresse und Zertifikat aus der Datenbank (mit
+// der Dienst-Rolle), dann Abruf über die Adresse. Mit eigener Wurzel prüft
+// der Abruf gegen diese Wurzel.
+func checkOwnHTTPS(ctx context.Context, r *checkReport, svcDSN string, online bool) {
+	if svcDSN == "" {
+		return // meldet checkServiceDatabase
+	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	c, err := pgx.Connect(cctx, svcDSN)
+	if err != nil {
+		return // meldet checkServiceDatabase
+	}
+	defer c.Close(ctx)
+	var open bool
+	if err := c.QueryRow(cctx, `SELECT openexclusa.setup_open()`).Scan(&open); err != nil {
+		r.add(checkHint, "HTTPS", "nicht prüfbar: %v", err)
+		return
+	}
+	if open {
+		r.add(checkHint, "HTTPS", "Einrichtung im Browser noch offen (vorläufiges Zertifikat); Link: sudo openexclusa einrichtungslink")
+		return
+	}
+	var base *string
+	if err := c.QueryRow(cctx, `SELECT base_url FROM openexclusa.runtime_install()`).Scan(&base); err != nil || base == nil {
+		r.add(checkFail, "HTTPS", "keine Adresse gespeichert (Einrichtung auf der Shell?); hinter einem Reverse Proxy OPENEXCLUSA_BASIS_URL setzen")
+		return
+	}
+	var kind, certPEM string
+	var caPEM *string
+	if err := c.QueryRow(cctx, `SELECT kind, cert_pem, ca_cert_pem FROM openexclusa.https_get()`).Scan(&kind, &certPEM, &caPEM); err != nil {
+		r.add(checkFail, "HTTPS", "kein Zertifikat gespeichert: %v", err)
+		return
+	}
+	var roots *x509.CertPool
+	if leaf, err := pki.ParseCertPEM([]byte(certPEM)); err != nil {
+		r.add(checkFail, "HTTPS", "Zertifikat nicht lesbar: %v", err)
+	} else {
+		left := time.Until(leaf.NotAfter)
+		art := map[string]string{"eigene-ca": "eigene Wurzel, erneuert sich selbst", "hochgeladen": "hochgeladen"}[kind]
+		switch {
+		case left < 0:
+			r.add(checkFail, "HTTPS", "%s: abgelaufen am %s", *base, leaf.NotAfter.Format("2006-01-02"))
+		case left < 14*24*time.Hour && kind == "hochgeladen":
+			r.add(checkHint, "HTTPS", "%s: Zertifikat (%s) läuft am %s ab; neues unter Verwaltung → Installation hochladen", *base, art, leaf.NotAfter.Format("2006-01-02"))
+		default:
+			r.add(checkOK, "HTTPS", "%s, Zertifikat %s, gültig bis %s", *base, art, leaf.NotAfter.Format("2006-01-02"))
+		}
+	}
+	if caPEM != nil {
+		if ca, err := pki.ParseCertPEM([]byte(*caPEM)); err == nil {
+			roots = x509.NewCertPool()
+			roots.AddCert(ca)
+		}
+	}
+	if !online {
+		return
+	}
+	if bu, err := url.Parse(*base); err == nil {
+		checkHealth(ctx, r, bu, roots)
+	}
+}
+
+func checkHealth(ctx context.Context, r *checkReport, bu *url.URL, roots *x509.CertPool) {
 	u := strings.TrimSuffix(bu.String(), "/") + "/api/v1/gesund"
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -441,6 +513,9 @@ func checkHealth(ctx context.Context, r *checkReport, bu *url.URL) {
 		return
 	}
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if roots != nil {
+		client.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		r.add(checkHint, "Erreichbar", "%s antwortet nicht: %v (läuft der Dienst? Reverse Proxy, DNS, Zertifikat?)", u, err)

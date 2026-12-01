@@ -13,7 +13,7 @@ import (
 )
 
 // Basis-Pfad: OpenExclusa kann unter einem Unterpfad laufen, etwa
-// https://firma.example/inventar/ hinter einem vorhandenen Webserver. Der Pfad
+// https://firma.example/konten/ hinter einem vorhandenen Webserver. Der Pfad
 // kommt aus BaseURL. Intern arbeitet alles ab „/“: Eingehende Anfragen
 // verlieren den Basis-Pfad (stripBase), ausgehende Adressen bekommen ihn
 // zurück: Location-Köpfe (baseWriter), index.html
@@ -40,7 +40,7 @@ func CheckBaseURL(u *url.URL) error {
 		return errors.New("BaseURL muss https sein (http nur für localhost)")
 	}
 	if u.RawQuery != "" || u.Fragment != "" || !validBasePath(basePath(u)) {
-		return errors.New("BaseURL: Pfad nur aus Buchstaben, Ziffern, - und _ (z. B. https://firma.example/inventar), ohne ? und #")
+		return errors.New("BaseURL: Pfad nur aus Buchstaben, Ziffern, - und _ (z. B. https://firma.example/konten), ohne ? und #")
 	}
 	return nil
 }
@@ -62,7 +62,7 @@ func (s *Server) ck(name string) string {
 }
 
 // stripBase nimmt den Basis-Pfad von eingehenden Anfragen ab. Anfragen
-// außerhalb davon gibt es nicht (404); „/inventar“ ohne Schrägstrich leitet weiter.
+// außerhalb davon gibt es nicht (404); „/konten“ ohne Schrägstrich leitet weiter.
 func (s *Server) stripBase(next http.Handler) http.Handler {
 	if s.base == "" {
 		return next

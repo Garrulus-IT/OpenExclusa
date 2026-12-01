@@ -43,6 +43,12 @@ type Config struct {
 	// Origins: weitere erlaubte Ursprünge neben BaseURL.
 	Origins []string
 
+	// HTTPS: Zertifikat der Oberfläche, wenn OpenExclusa TLS selbst macht
+	// (nil: Reverse Proxy oder Zertifikat aus Dateien).
+	HTTPS *HTTPS
+	// Restart: Server neu starten (nach einer neuen Adresse); nil = keiner.
+	Restart func()
+
 	PasswordParams        *auth.Params
 	MaxConcurrentHashes   int
 	LoginsPerMinutePerIP  int
@@ -92,6 +98,7 @@ type Server struct {
 	// oder ohne Anmeldung (public_*) läuft. So erreicht eingeschleustes SQL in
 	// einer Abfrage für Inhalte weder Passwort-Hashes noch fremde Sitzungen.
 	svc         *pgxpool.Pool
+	key         []byte // Hauptschlüssel (HTTPS-Material verschlüsseln)
 	csrfKey     []byte
 	boxKey      []byte
 	sourceKey   []byte
@@ -210,6 +217,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/v1/einstellungen", protected(s.handleSettingsPut))
 	mux.Handle("GET /api/v1/einstellungen/netzfreigabe", protected(s.handleNetworksGet))
 	mux.Handle("PUT /api/v1/einstellungen/netzfreigabe", protected(s.handleNetworksPut))
+	mux.Handle("GET /api/v1/einstellungen/https", protected(s.handleHTTPSGet))
+	mux.Handle("PUT /api/v1/einstellungen/https", protected(s.handleHTTPSPut))
+	mux.Handle("PUT /api/v1/einstellungen/adresse", protected(s.handleAddressPut))
 	mux.Handle("GET /api/v1/anmeldeantraege", protected(s.handleClaimList))
 	mux.Handle("POST /api/v1/anmeldeantraege", protected(s.handleClaimDecide))
 
@@ -230,6 +240,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Unbekannter Endpunkt.")
 	})
+
+	// Eigene HTTPS-Wurzel zum Installieren auf PC und Handy (öffentlich)
+	mux.HandleFunc("GET "+WurzelPfad, s.handleWurzel)
 
 	// Oberfläche im Browser (Rahmen, Anmeldung, Konto, Verwaltung) und Dateien
 	mux.Handle("/", uiHandler(s.ui, s.base))

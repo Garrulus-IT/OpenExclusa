@@ -73,3 +73,49 @@ func cmdPackageCheck(args []string, out io.Writer) error {
 	fmt.Fprintf(out, "ok: %s ist von Schlüssel %s signiert, Prüfsumme stimmt, Version %s (installiert %s).\n", name, id, neu, version.Version)
 	return nil
 }
+
+// errKeinSchluessel: Beendet mit Code 3, wenn das Programm noch keinen
+// vertrauten Schlüssel kennt (installieren.sh prüft dann mit openssl).
+var errKeinSchluessel = errors.New("kein vertrauter Schlüssel eingebaut")
+
+// cmdSignatureCheck prüft SHA256SUMS gegen SHA256SUMS.sig (Offline-Paket,
+// deploy/offline/installieren.sh). Ändert nichts.
+func cmdSignatureCheck(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("signatur-pruefen", flag.ContinueOnError)
+	summen := fs.String("summen", "SHA256SUMS", "Datei mit den Prüfsummen")
+	signatur := fs.String("signatur", "SHA256SUMS.sig", "Signaturdatei")
+	schluessel := fs.String("schluessel", "", "Datei mit vertrauten öffentlichen Schlüsseln statt der eingebauten (nur für Proben)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	vertraut, err := update.Eingebaut()
+	if err != nil {
+		return err
+	}
+	if *schluessel != "" {
+		b, err := os.ReadFile(*schluessel)
+		if err != nil {
+			return err
+		}
+		if vertraut, err = update.LiesSchluessel(b); err != nil {
+			return err
+		}
+	}
+	if len(vertraut) == 0 {
+		return errKeinSchluessel
+	}
+	sums, err := os.ReadFile(*summen)
+	if err != nil {
+		return err
+	}
+	sig, err := os.ReadFile(*signatur)
+	if err != nil {
+		return err
+	}
+	id, err := update.PruefeSignatur(sums, sig, vertraut)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Signatur in Ordnung (Schlüssel %s).\n", id)
+	return nil
+}

@@ -130,31 +130,15 @@ func TestDebReproduzierbar(t *testing.T) {
 	}
 }
 
-// /etc/openexclusa gehört root: Dem Dienstkonto gehört dort nur der
-// Schlüssel. Gehörte ihm der Ordner, könnte es eigentuemer.env ersetzen, die
-// root nach Anleitung in die Shell lädt (Review Etappe 16).
-func TestPostinstOrdnerRechte(t *testing.T) {
-	var etc, lib bool
-	for _, line := range strings.Split(debPostinst, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "install -d ") {
-			continue
-		}
-		if strings.Contains(line, "/etc/openexclusa") {
-			etc = true
-			if !strings.Contains(line, "-o root ") || !strings.Contains(line, "-g svc_openexclusa ") || !strings.Contains(line, "-m 0750 ") {
-				t.Errorf("/etc/openexclusa: %s", line)
-			}
-		}
-		if strings.Contains(line, "/var/lib/openexclusa") {
-			lib = true
-			if strings.Contains(line, "/etc/") || !strings.Contains(line, "-o svc_openexclusa ") {
-				t.Errorf("/var/lib/openexclusa: %s", line)
-			}
-		}
+// Das Paket richtet sich mit "openexclusa installieren -paket" selbst ein
+// und bringt beide Units mit; die Rechte der Ordner prüft der Test von
+// installieren (cmd/openexclusa).
+func TestPostinstRuftInstallieren(t *testing.T) {
+	if !strings.Contains(debPostinst, "/usr/bin/openexclusa installieren -paket") {
+		t.Fatal("postinst ruft installieren nicht auf")
 	}
-	if !etc || !lib {
-		t.Errorf("Ordner fehlen im postinst (etc %v, lib %v)", etc, lib)
+	if !strings.Contains(debPrerm, "openexclusa.socket") {
+		t.Fatal("prerm hält den Socket nicht an")
 	}
 }
 

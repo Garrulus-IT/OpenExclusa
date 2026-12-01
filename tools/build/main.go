@@ -76,8 +76,15 @@ func run(args []string) error {
 	out := fs.String("out", "dist", "Ausgabeordner")
 	noWeb := fs.Bool("ohne-web", false, "Web-Oberfläche nicht bauen (vorhandenen Stand einbetten)")
 	sigKey := fs.String("signatur-schluessel", "", "privater Ed25519-Schlüssel (PEM, PKCS#8) für SHA256SUMS.sig; leer: nicht signieren")
+	onlySign := fs.String("nur-signieren", "", "nichts bauen, nur <ordner>/SHA256SUMS signieren (Offline-Paket, deploy/offline); braucht -signatur-schluessel")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *onlySign != "" {
+		if *sigKey == "" {
+			return errors.New("-nur-signieren braucht -signatur-schluessel")
+		}
+		return signChecksums(*onlySign, *sigKey)
 	}
 	if *ver == "" {
 		v, err := readVersionFile("VERSION")
