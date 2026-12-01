@@ -16,7 +16,7 @@ import (
 func TestErscheinungsbildFeinschliff(t *testing.T) {
 	f := shared(t)
 	t.Cleanup(func() { f.exec(context.Background(), `DELETE FROM openexclusa.brand_versions`) })
-	b, _ := operatorClient(t, f)
+	b, secret := operatorClient(t, f)
 	pfad := "/api/v1/erscheinungsbild/installation"
 	// Unlesbar: abgelehnt.
 	if code, _ := b.do(http.MethodPut, pfad, map[string]any{"werte": map[string]any{"hell": map[string]string{"tinte": "#dddddd"}}}); code != http.StatusUnprocessableEntity {
@@ -36,6 +36,7 @@ func TestErscheinungsbildFeinschliff(t *testing.T) {
 		"favicon":      map[string]any{"typ": "image/png", "daten": base64.StdEncoding.EncodeToString(raw)},
 		"schriftdatei": map[string]any{"typ": "font/woff2", "daten": woff},
 	}
+	ok["code"] = frischerCode(t, f, secret)
 	if code, body := b.do(http.MethodPut, pfad, ok); code != http.StatusOK {
 		t.Fatalf("speichern: %d %s", code, body)
 	}
@@ -64,7 +65,8 @@ func TestErscheinungsbildFeinschliff(t *testing.T) {
 		t.Fatalf("marke: %s", info)
 	}
 	// Nochmals speichern mit „behalten“: Dateien bleiben.
-	if code, body := b.do(http.MethodPut, pfad, map[string]any{"fusszeile": "Neu", "schrift": "eigene", "behalten": []string{"favicon", "schriftdatei"}}); code != http.StatusOK {
+	if code, body := b.do(http.MethodPut, pfad, map[string]any{"fusszeile": "Neu", "schrift": "eigene", "behalten": []string{"favicon", "schriftdatei"},
+		"code": frischerCode(t, f, secret)}); code != http.StatusOK {
 		t.Fatalf("speichern 2: %d %s", code, body)
 	}
 	if code, _, _ := get("/api/v1/marke/datei/favicon"); code != http.StatusOK {

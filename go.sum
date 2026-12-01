@@ -7,6 +7,14 @@ github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/garrulus-it/erscheinungsbild v0.0.0-20261201155702-665fa326b4ec h1:5x0hbw7Te4lGAU++diHeUGpu6j4kQQnS8ro1Or97cIY=
 github.com/garrulus-it/erscheinungsbild v0.0.0-20261201155702-665fa326b4ec/go.mod h1:ez7pR6Mimyuj8NfgfpZxwHBYaPxw80GJx1deOXI0wuw=
+github.com/garrulus-it/erscheinungsbild v0.0.0-20261201170003-312ee4ea93f5 h1:kRQtJ5EBxuzQoWe6W2HkWAfv1pf4TLYYaooUx5NRoX4=
+github.com/garrulus-it/erscheinungsbild v0.0.0-20261201170003-312ee4ea93f5/go.mod h1:ez7pR6Mimyuj8NfgfpZxwHBYaPxw80GJx1deOXI0wuw=
+github.com/garrulus-it/erscheinungsbild v0.0.0-20261201170427-55978851ca1a h1:k032Fxk8VlLuOtvIO9IOhtJUGrjXnZim7BCn6eNY/Yc=
+github.com/garrulus-it/erscheinungsbild v0.0.0-20261201170427-55978851ca1a/go.mod h1:ez7pR6Mimyuj8NfgfpZxwHBYaPxw80GJx1deOXI0wuw=
+github.com/garrulus-it/erscheinungsbild v0.0.0-20261201170809-aee63e34f2c2 h1:2SkDumuECfsYiiHJz/5re7umXe4bcE+TCJ74WW+GJ9E=
+github.com/garrulus-it/erscheinungsbild v0.0.0-20261201170809-aee63e34f2c2/go.mod h1:ez7pR6Mimyuj8NfgfpZxwHBYaPxw80GJx1deOXI0wuw=
+github.com/garrulus-it/erscheinungsbild v0.0.0-20261201171157-0621e3f949fe h1:U5cYpidVLz8wUJdgpFzRitAoKTReMxy+8A+hX5vvDCc=
+github.com/garrulus-it/erscheinungsbild v0.0.0-20261201171157-0621e3f949fe/go.mod h1:ez7pR6Mimyuj8NfgfpZxwHBYaPxw80GJx1deOXI0wuw=
 github.com/go-asn1-ber/asn1-ber v1.5.8 h1:H9AZkK22UOmfX8J84ubyaZxKJZ3FMHVwn8swoMML7iQ=
 github.com/go-asn1-ber/asn1-ber v1.5.8/go.mod h1:hEBeB/ic+5LoWskz+yKT7vGhhPYkProFKoKdwZRWMe0=
 github.com/go-ldap/ldap/v3 v3.4.15 h1:eRB4f4Ecn1POL1mO86+uUDlecmyWsdiJwh60bAUS4UY=

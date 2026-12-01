@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -23,6 +24,9 @@ import (
 // sperrbar) und je Mandant (Admins). Der Server rechnet die Farbwerte, misst
 // die Kontraste und verweigert das Speichern, wenn eines der Ziele verfehlt
 // wird. Ausgeliefert wird eine eigene Stildatei; freies CSS gibt es nicht.
+// Die Vorgabe der Installation gilt für alle (auch die Anmeldeseite):
+// Speichern, Einspielen, Zurückholen und Zurücksetzen dort nur mit frischem
+// Code aus der Authenticator-App.
 
 func (s *Server) brandRoutes(mux *http.ServeMux, protected func(http.HandlerFunc) http.Handler) {
 	mux.HandleFunc("GET /api/v1/marke", s.handleBrandInfo)
@@ -383,6 +387,33 @@ type brandInput struct {
 	// Behalten: weitere gespeicherte Dateien übernehmen (schriftdatei,
 	// schriftdatei_fett, favicon, anmeldebild).
 	Behalten []string `json:"behalten"`
+	// Code: frischer Code aus der App (nur Ebene Installation).
+	Code string `json:"code"`
+}
+
+// brandConfirm verlangt für die Ebene Installation einen frischen Code
+// (nach der Prüfung der Berechtigung, damit Unbefugte nur „nicht gefunden“
+// sehen).
+func (s *Server) brandConfirm(r *http.Request, tenant, code string) error {
+	if tenant != "" {
+		return nil
+	}
+	return s.confirmCode(r, code)
+}
+
+// brandCode liest den Code aus einem Aufruf ohne weitere Daten
+// (Zurückholen, Zurücksetzen); ohne Inhalt ist er leer.
+func brandCode(w http.ResponseWriter, r *http.Request) (string, bool) {
+	if r.ContentLength == 0 {
+		return "", true
+	}
+	var in struct {
+		Code string `json:"code"`
+	}
+	if !readJSONMax(w, r, &in, 4096) {
+		return "", false
+	}
+	return in.Code, true
 }
 
 // prepareBrand prüft Eingaben, Sperren und Kontraste. Gibt die geprüften
@@ -452,6 +483,9 @@ func (s *Server) saveBrand(w http.ResponseWriter, r *http.Request, in brandInput
 		if !tok.OK() {
 			return http.StatusUnprocessableEntity, map[string]any{"fehler": "Kontrast nicht erreicht: " + tok.Fehlend(), "tokens": tok}, nil
 		}
+		if err := s.brandConfirm(r, tenant, in.Code); err != nil {
+			return 0, nil, err
+		}
 		raw, logo, dark, files, err := dataToStored(d)
 		if err != nil {
 			return 0, nil, err
@@ -481,12 +515,20 @@ func (s *Server) handleBrandImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, installation, _ := brandScope(r)
+	// Mit Code kommt die Datei verpackt: {"datei": {...}, "code": "…"}.
+	var huelle struct {
+		Datei json.RawMessage `json:"datei"`
+		Code  string          `json:"code"`
+	}
+	if json.Unmarshal(body, &huelle) == nil && len(huelle.Datei) > 0 {
+		body = huelle.Datei
+	}
 	d, err := marke.LeseDatei(body, installation)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.saveBrand(w, r, brandInput{Daten: d}, "eingespielt")
+	s.saveBrand(w, r, brandInput{Daten: d, Code: huelle.Code}, "eingespielt")
 }
 
 func (s *Server) handleBrandPreview(w http.ResponseWriter, r *http.Request) {
@@ -545,6 +587,10 @@ func (s *Server) handleBrandRestore(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
 		return
 	}
+	code, ok := brandCode(w, r)
+	if !ok {
+		return
+	}
 	s.handle(w, r, "erscheinungsbild", func(ctx context.Context, tx pgx.Tx) (int, any, error) {
 		if err := s.requireBrandEdit(ctx, tx, tenant); err != nil {
 			return 0, nil, err
@@ -562,6 +608,9 @@ func (s *Server) handleBrandRestore(w http.ResponseWriter, r *http.Request) {
 		}
 		if !tok.OK() {
 			return 0, nil, &apiError{http.StatusUnprocessableEntity, "Kontrast nicht erreicht: " + tok.Fehlend()}
+		}
+		if err := s.brandConfirm(r, tenant, code); err != nil {
+			return 0, nil, err
 		}
 		raw, logo, dark, files, err := dataToStored(d)
 		if err != nil {
@@ -585,8 +634,15 @@ func (s *Server) handleBrandReset(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Ungültige ID.")
 		return
 	}
+	code, ok := brandCode(w, r)
+	if !ok {
+		return
+	}
 	s.handle(w, r, "erscheinungsbild", func(ctx context.Context, tx pgx.Tx) (int, any, error) {
 		if err := s.requireBrandEdit(ctx, tx, tenant); err != nil {
+			return 0, nil, err
+		}
+		if err := s.brandConfirm(r, tenant, code); err != nil {
 			return 0, nil, err
 		}
 		empty := marke.Daten{Schema: marke.Schema}

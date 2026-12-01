@@ -4,10 +4,12 @@
 // sie als eigene Stildatei (marke.css); hier wird sie eingehängt und bei
 // einem Wechsel des Mandanten getauscht. Dazu Name, Logo, Siegel und der
 // Hinweis für die Anmeldeseite.
+//
+// Aus dem Modul github.com/garrulus-it/erscheinungsbild (web/), unverändert
+// kopiert; ein Test im Programm prüft den Gleichstand.
 
 import { createContext, useContext, useEffect, useState } from "react";
-import { api } from "./api";
-import { adresse } from "./basis";
+import { adresse, api } from "./erscheinungsbildUmgebung";
 
 export interface MarkeInfo {
   name: string;
@@ -33,6 +35,9 @@ export const leereMarke: MarkeInfo = {
   dateien: {},
 };
 
+/** Kennung des Stil-Links und Name des Ereignisses nach einer Änderung. */
+export const MARKE_EREIGNIS = "eb-marke";
+
 export const MarkeKontext = createContext<MarkeInfo>(leereMarke);
 export const useMarke = () => useContext(MarkeKontext);
 
@@ -41,10 +46,10 @@ function setzeStil(mandant: string, stand: string) {
   if (mandant) q.set("mandant", mandant);
   q.set("v", stand);
   const href = adresse("/api/v1/marke.css?" + q.toString());
-  let link = document.getElementById("oe-marke") as HTMLLinkElement | null;
+  let link = document.getElementById(MARKE_EREIGNIS) as HTMLLinkElement | null;
   if (!link) {
     link = document.createElement("link");
-    link.id = "oe-marke";
+    link.id = MARKE_EREIGNIS;
     link.rel = "stylesheet";
     document.head.appendChild(link);
   }
@@ -103,4 +108,4 @@ export function logoAdresse(m: MarkeInfo, dunkel: boolean): string {
 }
 
 /** Signal, dass sich das Erscheinungsbild geändert hat (nach dem Speichern). */
-export const markeGeaendert = () => window.dispatchEvent(new Event("oe-marke"));
+export const markeGeaendert = () => window.dispatchEvent(new Event(MARKE_EREIGNIS));

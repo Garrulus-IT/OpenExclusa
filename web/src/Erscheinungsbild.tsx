@@ -5,14 +5,17 @@
 // Farbwerte und misst die Kontraste; die Vorschau zeigt genau diese Werte.
 // Im Feinschliff lässt sich jeder Wert einzeln setzen (alle Farben je
 // Darstellung, Schriftgrößen, Abstände, Rundungen), dazu eigene Schrift,
-// Favicon, Bild der Anmeldeseite und Fußzeile. Kein freies CSS.
+// Favicon, Bild der Anmeldeseite und Fußzeile. Kein freies CSS. Änderungen
+// an der Vorgabe der Installation gelten für alle und brauchen einen frischen
+// Code aus der Authenticator-App.
+//
+// Diese Datei stammt aus dem Modul github.com/garrulus-it/erscheinungsbild
+// (web/) und wird unverändert in web/src kopiert; ein Test im Programm prüft
+// den Gleichstand. Was vom Programm kommt, steht in erscheinungsbildUmgebung.ts
+// (siehe web/LIESMICH.md im Modul).
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { api, ApiError } from "./api";
-import { adresse } from "./basis";
-import { datum, useT, useTexte } from "./texte";
-import { useMeldung } from "./Verwaltung";
-import { Zst } from "./Zustand";
+import { adresse, api, ApiError, datum, MAILS, PRODUKT, useMeldung, useT, useTexte, VORSCHAU, Zst } from "./erscheinungsbildUmgebung";
 import { markeGeaendert } from "./markeLaufzeit";
 
 interface Daten {
@@ -125,11 +128,13 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
   const [tok, setTok] = useState<Tokens | null>(null);
   const [vorschauFehler, setVorschauFehler] = useState("");
   const [frageZurueck, setFrageZurueck] = useState(false);
+  const [code, setCode] = useState("");
   const importFeld = useRef<HTMLInputElement>(null);
   const pfad = `/api/v1/erscheinungsbild/${ebene}`;
 
   const uebernehmen = (x: Ansicht) => {
     setA(x);
+    setCode("");
     setD({ ...x.eigene, mail: { ...(x.eigene.mail ?? {}) } });
     setLogo({ art: "behalten" });
     setLogoDunkel({ art: "behalten" });
@@ -173,6 +178,9 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
     }, 300);
     return () => window.clearTimeout(h);
   }, [nutzlast, a, pfad]);
+
+  // Installation: Code mitschicken (Speichern, Einspielen, Zurückholen, Zurücksetzen).
+  const mitCode = (body: Record<string, unknown> = {}) => (installation ? { ...body, code: code.trim() } : body);
 
   if (!a) return <>{anzeige}</>;
   const gesperrt = new Set(a.gesperrt ?? []);
@@ -287,7 +295,7 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
           onSubmit={(e) => {
             e.preventDefault();
             void ausfuehren(async () => {
-              uebernehmen(await api<Ansicht>("PUT", pfad, nutzlast));
+              uebernehmen(await api<Ansicht>("PUT", pfad, mitCode(nutzlast)));
               markeGeaendert();
             }, t("konto.gespeichert"));
           }}
@@ -295,7 +303,7 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
           <div className="raster-2">
             <label className="feld">
               <span>{t("marke.name")}</span>
-              <input value={d.name ?? ""} maxLength={60} disabled={zu("name")} placeholder={geerbt("name") || "OpenExclusa"} onChange={(e) => set({ name: e.target.value })} />
+              <input value={d.name ?? ""} maxLength={60} disabled={zu("name")} placeholder={geerbt("name") || PRODUKT} onChange={(e) => set({ name: e.target.value })} />
               {sperrHinweis("name")}
               {sperreSchalter("name")}
             </label>
@@ -380,40 +388,42 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
               {sperreSchalter("hinweis_anmeldung")}
             </label>
           )}
-          <div className="raster-2">
-            <label className="feld">
-              <span>{t("marke.mail_name")}</span>
-              <input
-                value={d.mail?.name ?? ""}
-                maxLength={60}
-                disabled={zu("mail_name")}
-                placeholder={geerbt("mail_name") || d.name || geerbt("name") || "OpenExclusa"}
-                onChange={(e) => set({ mail: { ...d.mail, name: e.target.value } })}
-              />
-              {sperrHinweis("mail_name")}
-              {sperreSchalter("mail_name")}
-            </label>
-            <label className="feld">
-              <span>{t("marke.mail_knopf")}</span>
-              <input
-                className="mono"
-                maxLength={7}
-                value={d.mail?.knopffarbe ?? ""}
-                placeholder={geerbt("mail_knopffarbe") || t("marke.wie_marke")}
-                disabled={zu("mail_knopffarbe")}
-                onChange={(e) => set({ mail: { ...d.mail, knopffarbe: e.target.value.trim() } })}
-              />
-              {sperrHinweis("mail_knopffarbe")}
-              {sperreSchalter("mail_knopffarbe")}
-            </label>
-          </div>
+          {MAILS && (
+            <div className="raster-2">
+              <label className="feld">
+                <span>{t("marke.mail_name")}</span>
+                <input
+                  value={d.mail?.name ?? ""}
+                  maxLength={60}
+                  disabled={zu("mail_name")}
+                  placeholder={geerbt("mail_name") || d.name || geerbt("name") || PRODUKT}
+                  onChange={(e) => set({ mail: { ...d.mail, name: e.target.value } })}
+                />
+                {sperrHinweis("mail_name")}
+                {sperreSchalter("mail_name")}
+              </label>
+              <label className="feld">
+                <span>{t("marke.mail_knopf")}</span>
+                <input
+                  className="mono"
+                  maxLength={7}
+                  value={d.mail?.knopffarbe ?? ""}
+                  placeholder={geerbt("mail_knopffarbe") || t("marke.wie_marke")}
+                  disabled={zu("mail_knopffarbe")}
+                  onChange={(e) => set({ mail: { ...d.mail, knopffarbe: e.target.value.trim() } })}
+                />
+                {sperrHinweis("mail_knopffarbe")}
+                {sperreSchalter("mail_knopffarbe")}
+              </label>
+            </div>
+          )}
           <label className="feld">
             <span>{t("marke.fusszeile")}</span>
             <input
               value={d.fusszeile ?? ""}
               maxLength={120}
               disabled={zu("fusszeile")}
-              placeholder={geerbt("fusszeile") || "OpenExclusa · Garrulus IT"}
+              placeholder={geerbt("fusszeile") || PRODUKT + " · Garrulus IT"}
               onChange={(e) => set({ fusszeile: e.target.value })}
             />
             <small className="leise">{t("marke.fusszeile_hinweis")}</small>
@@ -437,6 +447,22 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
             <p className="meldung fehler" role="alert">
               {vorschauFehler}
             </p>
+          )}
+          {installation && (
+            <label className="feld">
+              <span>{t("marke.code")}</span>
+              <input
+                className="mono kurz"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                aria-describedby="marke-code-hinweis"
+              />
+              <small id="marke-code-hinweis" className="leise">
+                {t("marke.code_hinweis")}
+              </small>
+            </label>
           )}
           <div className="reihe">
             <button className="knopf voll" disabled={!ok || !!vorschauFehler}>
@@ -467,7 +493,7 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
                   } catch {
                     throw new ApiError(400, t("marke.import_kaputt"));
                   }
-                  uebernehmen(await api<Ansicht>("POST", pfad + "/import", roh));
+                  uebernehmen(await api<Ansicht>("POST", pfad + "/import", installation ? mitCode({ datei: roh }) : roh));
                   markeGeaendert();
                 }, t("marke.import_ok"));
               }}
@@ -486,7 +512,7 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
                   onClick={() => {
                     setFrageZurueck(false);
                     void ausfuehren(async () => {
-                      uebernehmen(await api<Ansicht>("DELETE", pfad));
+                      uebernehmen(await api<Ansicht>("DELETE", pfad, installation ? mitCode() : undefined));
                       markeGeaendert();
                     }, t("konto.gespeichert"));
                   }}
@@ -503,7 +529,7 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
         {anzeige}
       </section>
 
-      {tok && <Vorschau tok={tok} name={d.name || geerbt("name") || "OpenExclusa"} />}
+      {tok && <Vorschau tok={tok} name={d.name || geerbt("name") || PRODUKT} />}
 
       {tok && (
         <section className="panel">
@@ -562,7 +588,7 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
                     className="knopf klein"
                     onClick={() =>
                       void ausfuehren(async () => {
-                        uebernehmen(await api<Ansicht>("POST", `${pfad}/zurueckholen/${v.version}`));
+                        uebernehmen(await api<Ansicht>("POST", `${pfad}/zurueckholen/${v.version}`, installation ? mitCode() : undefined));
                         markeGeaendert();
                       }, t("marke.zurueckgeholt", v.version))
                     }
@@ -600,8 +626,11 @@ function Vorschau({ tok, name }: { tok: Tokens; name: string }) {
           <div key={th} className="marke-vorschau" data-vorschau={th} style={stil(tok[th])}>
             <div className="v-leiste">
               <strong>{name}</strong>
-              <span className="v-nav aktiv">{t("rahmen.uebersicht")}</span>
-              <span className="v-nav">{t("rahmen.konten")}</span>
+              {VORSCHAU.nav.map((k, i) => (
+                <span key={k} className={"v-nav" + (i === 0 ? " aktiv" : "")}>
+                  {t(k)}
+                </span>
+              ))}
             </div>
             <div className="v-arbeit">
               <div className="v-kopf">{t("marke.thema_" + th)}</div>
@@ -610,9 +639,9 @@ function Vorschau({ tok, name }: { tok: Tokens; name: string }) {
                 <span className="v-link">{t("marke.vorschau_link")}</span>
                 <span className="v-markiert">{t("marke.vorschau_markiert")}</span>
                 <span className="zst-liste">
-                  <Zst form="ok" text={t("ad.z_aktiv")} />
-                  <Zst form="krit" text={t("ad.z_gesperrt")} />
-                  <Zst form="warn" text={t("ad.z_kennwort_aendern")} />
+                  {VORSCHAU.zustaende.map(([form, k]) => (
+                    <Zst key={k} form={form} text={t(k)} />
+                  ))}
                 </span>
               </div>
             </div>

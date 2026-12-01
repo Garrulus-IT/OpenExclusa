@@ -169,7 +169,8 @@ Siegel, Hinweis und Bild auf der Anmeldeseite, Favicon, Text der Fußzeile, Name
 Schriftgrößen, Abstände und Rundungen. OpenExclusa rechnet die Farben, misst alle Kontraste und lehnt ab, was schlecht
 lesbar wäre oder Zustände (grün, gelb, rot) verwechselbar macht. Freies CSS gibt es nicht. Der Link „Über
 OpenExclusa“ mit Lizenz und Quellcode bleibt immer. Der Betreiber setzt eine Vorgabe für die
-Installation und kann einzelne Felder sperren. Jede Änderung steht im Audit-Log; die letzten zehn Fassungen lassen
+Installation und kann einzelne Felder sperren; Speichern, Einspielen, Zurückholen und Zurücksetzen dieser Vorgabe
+verlangen den aktuellen Code aus der App. Jede Änderung steht im Audit-Log; die letzten zehn Fassungen lassen
 sich zurückholen. Export und Import als `erscheinungsbild.json` mit Prüfsumme.
 
 ## Installation (Betreiber)

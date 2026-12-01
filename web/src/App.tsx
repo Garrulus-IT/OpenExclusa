@@ -6,7 +6,7 @@
 // Knopf „Menü“.
 
 import { ZeichenKlein, Wortmarke } from "./Zeichen";
-import { logoAdresse, MarkeKontext, useMarke, useMarkeLaden } from "./markeLaufzeit";
+import { logoAdresse, MARKE_EREIGNIS, MarkeKontext, useMarke, useMarkeLaden } from "./markeLaufzeit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, setCsrf, setSprache, type Ich, type MandantWahl } from "./api";
 import { Anmeldung } from "./Anmeldung";
@@ -399,8 +399,8 @@ export function App() {
   const [markeStand, setMarkeStand] = useState(0);
   useEffect(() => {
     const neu = () => setMarkeStand((x) => x + 1);
-    window.addEventListener("oe-marke", neu);
-    return () => window.removeEventListener("oe-marke", neu);
+    window.addEventListener(MARKE_EREIGNIS, neu);
+    return () => window.removeEventListener(MARKE_EREIGNIS, neu);
   }, []);
   const marke = useMarkeLaden(ich && ich !== "aus" ? (mandant?.id ?? "") : "", markeStand);
   useEffect(() => {

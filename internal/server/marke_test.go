@@ -10,7 +10,19 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/garrulus-it/openexclusa/internal/auth"
 )
+
+// frischerCode: gültiger, noch nicht benutzter Code für den Betreiber B.
+func frischerCode(t *testing.T, f *fixture, secret []byte) string {
+	t.Helper()
+	if _, err := f.owner.Exec(context.Background(), `UPDATE openexclusa.users SET totp_last_step = 0 WHERE id = $1`, f.users["B"]); err != nil {
+		t.Fatal(err)
+	}
+	return auth.TOTPCode(secret, auth.TOTPStep(time.Now())+1)
+}
 
 func TestErscheinungsbild(t *testing.T) {
 	f := shared(t)
@@ -38,7 +50,12 @@ func TestErscheinungsbild(t *testing.T) {
 			t.Fatalf("%s ändert die Installation: %d", who, code)
 		}
 	}
-	b, _ := operatorClient(t, f)
+	b, secret := operatorClient(t, f)
+	// Installation nur mit frischem Code aus der App.
+	if code, _ := b.do(http.MethodPut, "/api/v1/erscheinungsbild/installation", inst); code != http.StatusForbidden {
+		t.Fatalf("Installation ohne Code: %d", code)
+	}
+	inst["code"] = frischerCode(t, f, secret)
 	code, body2 := b.do(http.MethodPut, "/api/v1/erscheinungsbild/installation", inst)
 	if code != http.StatusOK || !strings.Contains(body2, `"version":1`) {
 		t.Fatalf("Installation speichern: %d %s", code, body2)
@@ -134,7 +151,11 @@ func TestErscheinungsbild(t *testing.T) {
 	json.Unmarshal([]byte(exp), &d)
 	d["name"] = "Neu eingespielt"
 	raw, _ := json.Marshal(d)
-	if code, body := b.doRaw(http.MethodPost, "/api/v1/erscheinungsbild/installation/import", raw); code != http.StatusOK || !strings.Contains(body, "Neu eingespielt") {
+	if code, _ := b.doRaw(http.MethodPost, "/api/v1/erscheinungsbild/installation/import", raw); code != http.StatusForbidden {
+		t.Fatalf("Einspielen ohne Code: %d", code)
+	}
+	huelle, _ := json.Marshal(map[string]any{"datei": json.RawMessage(raw), "code": frischerCode(t, f, secret)})
+	if code, body := b.doRaw(http.MethodPost, "/api/v1/erscheinungsbild/installation/import", huelle); code != http.StatusOK || !strings.Contains(body, "Neu eingespielt") {
 		t.Fatalf("Import: %d %s", code, body)
 	}
 	d["logo"].(map[string]any)["sha256"] = strings.Repeat("0", 64)
@@ -153,4 +174,20 @@ func TestErscheinungsbild(t *testing.T) {
 	if code, body := f.login("U").get("/api/v1/marke?mandant=" + labor); code != http.StatusOK || !strings.Contains(body, `"name":"Neu eingespielt"`) {
 		t.Fatalf("nach Zurücksetzen: %d %s", code, body)
 	}
+	// Zurückholen und Zurücksetzen der Installation ebenfalls nur mit Code.
+	if code, _ := b.do(http.MethodPost, "/api/v1/erscheinungsbild/installation/zurueckholen/1", nil); code != http.StatusForbidden {
+		t.Fatalf("Zurückholen ohne Code: %d", code)
+	}
+	if code, body := b.do(http.MethodPost, "/api/v1/erscheinungsbild/installation/zurueckholen/1",
+		map[string]any{"code": frischerCode(t, f, secret)}); code != http.StatusOK || !strings.Contains(body, "Beispiel GmbH") {
+		t.Fatalf("Zurückholen mit Code: %d %s", code, body)
+	}
+	if code, _ := b.do(http.MethodDelete, "/api/v1/erscheinungsbild/installation", map[string]any{"code": "000000"}); code != http.StatusForbidden {
+		t.Fatalf("Zurücksetzen mit falschem Code: %d", code)
+	}
+	if code, body := b.do(http.MethodDelete, "/api/v1/erscheinungsbild/installation", map[string]any{"code": frischerCode(t, f, secret)}); code != http.StatusOK {
+		t.Fatalf("Zurücksetzen mit Code: %d %s", code, body)
+	}
+	f.expectAudit(t, "erscheinungsbild.zurueckgesetzt", "", "")
+	f.expectAudit(t, "bestaetigung.fehlgeschlagen", "", "")
 }
