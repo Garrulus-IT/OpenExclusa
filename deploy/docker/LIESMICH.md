@@ -6,12 +6,12 @@ Viertelstunde. Der Rechner braucht keinen Internetzugang, wenn die Abbilder vorh
 ## 1. Dateien und Abbilder
 
 In einen Ordner legen: `compose.yaml`, `rollen.sh`, `env.beispiel` (aus diesem Ordner) und
-`openexclusa_0.1.0_amd64.oci.tar`. Alles zusammen liegt im Artefakt des CI-Laufs auf `main` (GitHub › Actions › CI › letzter
+`openexclusa_0.9.0_amd64.oci.tar`. Alles zusammen liegt im Artefakt des CI-Laufs auf `main` (GitHub › Actions › CI › letzter
 Lauf › Artifacts › `openexclusa-<commit>`, 30 Tage aufbewahrt): das Abbild in der obersten Ebene, die übrigen Dateien
 im Ordner `docker/`.
 
 ```sh
-docker load -i openexclusa_0.1.0_amd64.oci.tar
+docker load -i openexclusa_0.9.0_amd64.oci.tar
 docker load -i postgres_16.tar     # ohne Internet; sonst lädt Docker es selbst
 ```
 

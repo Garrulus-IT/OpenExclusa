@@ -1,4 +1,4 @@
-# Installation (Stand 0.1.0)
+# Installation (Stand 0.9.0)
 
 Diese Anleitung führt von einem leeren Server bis zur ersten Anmeldung, so wie ein Kunde installiert: Debian-Paket,
 PostgreSQL auf demselben Rechner, ein Reverse Proxy mit HTTPS davor. Rechne mit einer halben Stunde. Was die
@@ -22,7 +22,7 @@ Alle Befehle als root (`sudo -i`).
 
 ```sh
 apt install postgresql caddy        # oder nginx statt caddy
-apt install ./openexclusa_0.1.0_amd64.deb
+apt install ./openexclusa_0.9.0_amd64.deb
 ```
 
 Vorher die Herkunft prüfen: Signatur über `SHA256SUMS`, Prüfsumme, Version (betrieb.md, „Pakete prüfen“). Bei der
@@ -30,7 +30,7 @@ ersten Installation mit dem beiliegenden Programm, danach mit dem installierten:
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
-chmod +x openexclusa_linux_amd64 && ./openexclusa_linux_amd64 paket-pruefen -paket ./openexclusa_0.1.0_amd64.deb -gleiche-version
+chmod +x openexclusa_linux_amd64 && ./openexclusa_linux_amd64 paket-pruefen -paket ./openexclusa_0.9.0_amd64.deb -gleiche-version
 ```
 
 Statt des Pakets geht auch das Container-Abbild (betrieb.md, „Container“).
@@ -193,7 +193,8 @@ pg_dump -d "$OPENEXCLUSA_DB_EIGENTUEMER" -Fc -f "$ziel/openexclusa.dump"
 find /var/backups/openexclusa -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -r {} +
 ```
 
-Den Schlüssel einmal getrennt ablegen (Passwortmanager, Tresor), nicht neben die Sicherung. Das Zurückspielen
+Den Schlüssel einmal getrennt ablegen (Passwortmanager, Tresor), nicht neben die Sicherung. Dazu ab und zu einen
+Anker der Audit-Kette herunterladen (Verwaltung › Installation) und ebenfalls außerhalb ablegen. Das Zurückspielen
 steht in betrieb.md unter „Sichern und Zurückspielen“; einmal ausprobieren, bevor es ernst wird.
 
 ## 8. Aktualisieren
@@ -208,8 +209,8 @@ systemctl start openexclusa
 sudo -u svc_openexclusa openexclusa pruefen
 ```
 
-Der Server startet nicht mit einem veralteten Schema. Geprobt ohne Internet von 0.6.0 auf 0.1.0 mit
-`tools/probe/installation.sh`. Migrationen laufen nur vorwärts; vor einem Update sichern.
+Der Server startet nicht mit einem veralteten Schema. Geprobt ohne Internet von 0.1.0 auf 0.9.0 mit
+`tools/probe/installation.sh` (Ubuntu 24.04, PostgreSQL 16; Debian 13 ungeprüft). Migrationen laufen nur vorwärts; vor einem Update sichern.
 Ab und zu `openexclusa audit-pruefen` (mit den Zugangsdaten des Eigentümers): prüft die Hash-Kette des Audit-Logs.
 
 ## Entfernen

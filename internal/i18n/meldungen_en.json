@@ -483,7 +483,7 @@
   "Zwei-Faktor ist nicht eingerichtet": "Two-factor is not set up",
   "{1} (liegt das Ziel in der Netzfreigabe des Betreibers?)": "{1} (is the target in the operator's network allow-list?)",
   "{1} ({2})": "{1} ({2})",
-  "{1} bitte als DN angeben, z. B. CN=svc-inventar,OU=Dienste,DC=firma,DC=de.": "Please give {1} as a DN, e.g. CN=svc-inventar,OU=Dienste,DC=firma,DC=de.",
+  "{1} bitte als DN angeben, z. B. CN=svc-openexclusa,OU=Dienste,DC=firma,DC=de.": "Please give {1} as a DN, e.g. CN=svc-openexclusa,OU=Dienste,DC=firma,DC=de.",
   "{1} ist schon ausgegeben; erst zurücknehmen.": "{1} is already checked out; take it back first.",
   "{1} kann in diesem Zustand nicht ausgegeben werden.": "{1} cannot be handed out in this status.",
   "{1} liefert {2} Einträge; mehr als {3} werden nicht übernommen.": "{1} returns {2} entries; more than {3} are not imported.",

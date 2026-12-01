@@ -199,3 +199,5 @@ func TestSignChecksums(t *testing.T) {
 		t.Fatal("Signatur trotz Fehler geschrieben")
 	}
 }
+
+func init() { docsDir = "../../docs" }

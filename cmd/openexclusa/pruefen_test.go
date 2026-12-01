@@ -58,7 +58,7 @@ func TestPruefenOhneDatenbank(t *testing.T) {
 	dir := t.TempDir()
 	key := writeKey(t, dir, 0o644)
 	env := filepath.Join(dir, "openexclusa.env")
-	os.WriteFile(env, []byte("# Kommentar\nOPENEXCLUSA_BASIS_URL=\"http://inventar.example.com\"\nOPENEXCLUSA_ADRESSE=0.0.0.0:8080\n"), 0o640)
+	os.WriteFile(env, []byte("# Kommentar\nOPENEXCLUSA_BASIS_URL=\"http://konten.example.com\"\nOPENEXCLUSA_ADRESSE=0.0.0.0:8080\n"), 0o640)
 	leer := filepath.Join(dir, "leer.env")
 	os.WriteFile(leer, nil, 0o600)
 
@@ -92,7 +92,7 @@ func TestPruefenOhneDatenbank(t *testing.T) {
 	}
 	// Umgebung schlägt Datei, Flag schlägt Umgebung.
 	out.Reset()
-	cmdCheck(context.Background(), []string{"-umgebung", env, "-eigentuemer-umgebung", leer, "-adresse", "127.0.0.1:9", "-ohne-netz", "-schluessel", key}, envMap(map[string]string{"OPENEXCLUSA_BASIS_URL": "https://inventar.example.com/inventar", "OPENEXCLUSA_ADRESSE": "0.0.0.0:1"}), &out)
+	cmdCheck(context.Background(), []string{"-umgebung", env, "-eigentuemer-umgebung", leer, "-adresse", "127.0.0.1:9", "-ohne-netz", "-schluessel", key}, envMap(map[string]string{"OPENEXCLUSA_BASIS_URL": "https://konten.example.com/inventar", "OPENEXCLUSA_ADRESSE": "0.0.0.0:1"}), &out)
 	if l := lineWith(out.String(), "Basis-Adresse"); !strings.Contains(l, "[ok     ]") || !strings.Contains(l, "/inventar") {
 		t.Errorf("Basis-Adresse aus der Umgebung erwartet: %q", l)
 	}

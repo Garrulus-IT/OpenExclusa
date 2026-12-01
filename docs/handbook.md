@@ -1,0 +1,123 @@
+# Handbook (0.9.0)
+
+OpenExclusa is account management in Active Directory for first-level support: find accounts, unlock them, set
+passwords, create accounts, move people between units and handle leavers, only in released organisational units (OUs)
+and with a service account that can do exactly what it needs. This handbook describes the interface. Installation and
+operation are covered in `installation.md` and `betrieb.md` (German).
+
+## Roles
+
+| Role | may |
+| --- | --- |
+| Requester (managers) | file requests (joiner, leaver, change) and see their own requests; no access to the directory |
+| Reader | view accounts, OUs, operations and orders |
+| Manager (first level) | also unlock, set passwords, disable, enable, create and maintain accounts, move accounts, handle leavers, only in OUs released for "change"; handle requests, tick off orders, confirm other people's requests (four eyes) |
+| Admin | also directory connection, releases, templates, unit heads, logon name rule, four eyes and throttling, service providers, shared mailboxes, mail of the tenant, branding, OpenExclusa accounts and roles, audit log |
+| Operator | one person for the installation: mail server, network release, installation default of the branding, audit chain anchor |
+
+Roles apply to a tenant and everything below it. Assign them under Administration › Accounts or through a directory
+group (Administration › Directory, group → role). Admins and managers sign in with a second factor.
+
+## Setting up (admin)
+
+1. **Service account:** create it in AD and delegate rights with `tools/ad/rechte-delegieren.ps1` (see
+   `betrieb.md`); for moves between OUs also with the mode "Verschieben".
+2. **Administration › Directory:** add the LDAPS connection with the service account and test it.
+3. **Administration › Active Directory:** choose the connection for account management and release OUs for "read" or
+   "change". Groups can only be assigned if their OU is released for "change". Start with a single test OU.
+4. **Templates per OU:** groups, job title, department, UPN suffix, description, password change and "active at
+   once". A template applies to its OU and everything below; deeper templates inherit the groups of higher ones and
+   can leave some out. With "valid from" you can prepare a change for a key date; until then the previous version
+   applies.
+5. **Unit heads** (Organisation › OU): who heads the unit, from when? Heads see their units when filing requests and
+   are named as responsible under "accounts without request".
+6. **Logon names:** a pattern such as `{vorname}.{nachname}` or `{v}{nachname}{nr}` with a number range. Umlauts are
+   transliterated, taken names are skipped.
+7. **Four eyes and throttling:** which actions a second person must confirm, and how many changes one person may make
+   per minute and per hour. A sub-tenant can only make the parent's settings stricter.
+8. **Service providers:** who automatically receives an order by mail on joiner, leaver or move (for example "set up
+   phone extension")?
+9. **Shared mailboxes:** name, address and the AD group that controls access. OpenExclusa grants access through the
+   group; the mailbox itself is created by the provider (no Exchange access).
+10. **Rights check:** everything "fits", nothing "too much". "Unchecked" for password reset is normal (AD does not
+    reveal this right), as is an OU without accounts.
+
+## Everyday work
+
+- **Today:** what is due: requests waiting for a second person, planned operations, open requests and orders, locked
+  accounts, accounts expiring within 30 days, passwords expiring within 14 days, accounts without a request.
+- **Accounts:** search (also with the search field at the top, Ctrl+K), click an account, details and actions on the
+  right. A reason (ticket, call) goes into the audit log.
+- **Set password:** leave the field empty and OpenExclusa suggests a password of three words. It is shown exactly
+  once; copy it and pass it on securely. "Change at next logon" is preselected.
+- **Disable** asks for confirmation. Enable does not.
+- **New account:** choose the OU and enter the name. The logon name follows the rule, groups and defaults come from
+  the effective template. Where a request differs from the template, the comparison shows only the differences: `=`
+  as template, `+` additional, `!` not granted. "Groups like colleague" copies the groups of another account (only
+  from releases, never privileged ones). Without a password you get a suggestion, shown once. On request the logon
+  name is mailed to the person or the manager, never the password.
+- **Maintain:** "edit details", "set expiry date" (last valid day), add or remove groups.
+- **Move:** move the account to another OU, now or on a day. With "align groups" the groups of the old template are
+  removed and those of the new one added; anything outside the releases stays untouched and is listed in the result.
+- **Leaver:** last working day, optionally remove groups. OpenExclusa sets the expiry date and the note "Austritt
+  DD.MM.YYYY" at once; if the day is in the future, the background job removes the groups and disables the account
+  on that day. Nothing is deleted.
+- **Planned operations** (move, leaver) are listed on "Today" and in the account; they can be cancelled until the
+  day. Cancelling also cancels the orders sent to service providers for it. Planned operations only run while the
+  person who planned them is still active and admin or manager, and the connection is enabled.
+- **Four eyes:** if an action is configured that way, it waits for a second person. That person sees all details of
+  the request on "Today" (OU and groups by name, old → new for details) and confirms or rejects. It runs in the name
+  of the confirming person, with all checks. A password is never stored: the second person gets a new one, shown
+  once. Requests expire after seven days.
+- **Requests:** managers file joiners, leavers or changes and only see their own. Managers in first level see the
+  open ones under "Requests". For a joiner, "create account" opens "New account" prefilled from the request; once
+  created, the request is done. Rejecting needs a reason. Requesters get a mail when their request is done or
+  rejected.
+- **Accounts without request:** accounts created in the last 90 days without a completed joiner request, with the
+  responsible unit head to ask.
+- **Orders:** what went to service providers is listed on "Today" and in the account; tick it off when done. Manual
+  orders (for example a new shared mailbox) via Administration › Active Directory.
+- **History** in the account shows what was changed through OpenExclusa, by whom and why (not changes made directly
+  in AD).
+- **Export:** "Export as CSV" in the account list (semicolon, for Excel); the export is in the audit log.
+- **Protected accounts** (diamond) are shown but never changed: adminCount=1, Administrator, krbtgt, members of
+  privileged groups (also nested) and the service account itself.
+
+## Mail
+
+The operator enters the mail server (Administration › Installation; only TLS or STARTTLS with a valid certificate)
+and sends a test mail. Admins set sender name and reply address per tenant and can adapt the templates (German and
+English). Placeholders such as `{name}` or `{anmeldename}` are fixed per template; unknown ones are rejected. Mails go
+through an outbox: if the server cannot be reached, OpenExclusa retries later (up to eight times). The outbox is
+shown under Administration › Mail. Passwords never appear in a mail.
+
+## Branding
+
+Administration › Branding: name, logo (SVG or PNG), brand colour, sidebar, font, seal, notice on the sign-in page,
+name in mails, button colour. OpenExclusa derives the colours for light and dark and rejects what would have too
+little contrast or could be mistaken for the status colours (green, yellow, red). Fixed: the status colours, the focus
+ring and the footer "OpenExclusa · Garrulus IT". The operator sets a default for the installation and can lock single
+fields. Every change is in the audit log; the last ten versions can be restored. Export and import as
+`erscheinungsbild.json` with checksum.
+
+## Security
+
+- **Throttling:** too many changes in a short time are refused (default 20 per minute, 200 per hour, adjustable).
+  Requests, orders and logon name suggestions have fixed limits.
+- **Audit chain anchor:** the operator downloads an anchor under Administration › Installation (number and hash of
+  the last entry, with checksum and signature) and keeps it elsewhere. Later the check (in the interface or with
+  `openexclusa audit-pruefen -anker file -schluessel /etc/openexclusa/schluessel`) shows whether the audit log is
+  unchanged up to that point. Someone who can change the database as owner could recompute the chain; the anchor kept
+  elsewhere reveals that.
+
+## What the audit log contains
+
+`ad.konto.entsperrt`, `ad.konto.kennwort_gesetzt`, `ad.konto.deaktiviert`, `ad.konto.aktiviert`, `ad.konto.angelegt`,
+`ad.konto.geaendert` (old and new values), `ad.konto.ablauf_gesetzt`, `ad.konto.gruppe_hinzu|gruppe_weg`,
+`ad.konto.wechsel`, `ad.konto.austritt` (also automatic, in the name of the planning person),
+`ad.vorgang.geplant|abgebrochen`, `ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`,
+`ad.drosselung`, `ad.sicherheit.geaendert`, `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`,
+`ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`, `ad.konten.export`,
+`antrag.gestellt|erledigt|abgelehnt|zurueckgezogen`, `mail.*`, `erscheinungsbild.*`,
+`ad.konto.fehlgeschlagen.<action>` (with error), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`;
+each with person, account (DN, logon name, objectGUID) and reason. Passwords never appear.

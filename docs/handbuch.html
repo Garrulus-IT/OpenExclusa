@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>Handbuch (0.9.0) · OpenExclusa</title>
+<style>
+:root { --grund: #eef2f6; --flaeche: #ffffff; --text: #14202e; --leise: #526172; --marke: #0b6a8a; --linie: #d4dce5; --code: #e6edf3; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --grund: #0e1621; --flaeche: #16212e; --text: #e4ebf2; --leise: #94a6ba; --marke: #5cc3e4; --linie: #2a3a4c; --code: #1f2d3c; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--grund); color: var(--text); font: 16px/1.6 "D-DIN", "DIN Alternate", "Segoe UI", Arial, sans-serif; }
+header { background: #10233a; color: #ffffff; padding: 14px 24px; border-bottom: 4px solid #0b6a8a; font-size: 20px; }
+header b { font-weight: 700; } header span { font-weight: 400; }
+main { max-width: 900px; margin: 24px auto; background: var(--flaeche); padding: 24px 32px; border-top: 4px solid var(--marke); }
+h1 { margin-top: 0; font-size: 28px; } h2 { margin-top: 36px; padding-top: 8px; border-top: 1px solid var(--linie); font-size: 21px; }
+a { color: var(--marke); } a:focus-visible { outline: 3px solid var(--marke); outline-offset: 2px; }
+code { background: var(--code); padding: 1px 5px; font-family: "JetBrains Mono", Consolas, monospace; font-size: 0.9em; overflow-wrap: anywhere; }
+nav { background: var(--grund); padding: 8px 20px; margin-bottom: 16px; } nav p { margin: 0 0 4px; color: var(--leise); }
+nav ul { margin: 0; padding-left: 20px; }
+.tabelle { overflow-x: auto; } table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--linie); padding: 6px 10px; }
+th { color: var(--leise); font-weight: 700; text-transform: uppercase; font-size: 13px; letter-spacing: 0.04em; }
+li { margin-bottom: 6px; }
+footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px 0 32px; }
+@media (max-width: 640px) { main { margin: 0; padding: 16px; } }
+@media print { header, nav { display: none; } main { margin: 0; border: 0; max-width: none; } body { background: #fff; color: #000; } }
+</style>
+</head>
+<body>
+<header><b>Open</b><span>Exclusa</span></header>
+<main>
+<h1>Handbuch (0.9.0)</h1>
+<nav aria-label="Inhalt"><p>Inhalt</p><ul>
+<li><a href="#rollen">Rollen</a></li>
+<li><a href="#einrichten-admin">Einrichten (Admin)</a></li>
+<li><a href="#alltag">Alltag</a></li>
+<li><a href="#mail">Mail</a></li>
+<li><a href="#erscheinungsbild">Erscheinungsbild</a></li>
+<li><a href="#sicherheit">Sicherheit</a></li>
+<li><a href="#was-im-audit-log-steht">Was im Audit-Log steht</a></li>
+</ul></nav>
+<p>OpenExclusa ist die Benutzerverwaltung im Active Directory für den First Level: Konten suchen, entsperren, Kennwort setzen, anlegen, wechseln lassen und austreten lassen, nur in freigegebenen Organisationseinheiten (OUs) und mit einem Dienstkonto, das nur darf, was es braucht. Dieses Handbuch beschreibt die Oberfläche. Installation und Betrieb stehen in <code>installation.md</code> und <code>betrieb.md</code>.</p>
+<h2 id="rollen">Rollen</h2>
+<div class="tabelle" tabindex="0"><table>
+<tr><th>Rolle</th><th>darf</th></tr>
+<tr><td>Antragsteller (Vorgesetzte)</td><td>Anträge stellen (Eintritt, Austritt, Änderung) und den eigenen Stand sehen; kein Zugriff aufs Verzeichnis</td></tr>
+<tr><td>Leser</td><td>Konten, OUs, Vorgänge und Aufträge ansehen</td></tr>
+<tr><td>Verwalter (First Level)</td><td>dazu entsperren, Kennwort setzen, deaktivieren, aktivieren, Konten anlegen, pflegen, wechseln lassen, Austritte, nur in OUs mit Freigabe „Ändern“; Anträge bearbeiten, Aufträge abhaken, Anfragen anderer bestätigen (Vier-Augen)</td></tr>
+<tr><td>Admin</td><td>dazu Anbindung, Freigaben, Vorlagen, Leitungen, Namensregel, Vier-Augen und Drosselung, Dienstleister, Funktionspostfächer, Mail des Mandanten, Erscheinungsbild, Konten und Rollen von OpenExclusa, Audit-Log</td></tr>
+<tr><td>Betreiber</td><td>eine Person der Installation: Mail-Server, Netzfreigabe, Vorgabe des Erscheinungsbilds, Anker der Audit-Kette</td></tr>
+</table></div>
+<p>Rollen gelten für einen Mandanten und alles darunter. Vergeben unter Verwaltung › Konten oder über eine Gruppe im Verzeichnis (Verwaltung › Verzeichnis, Gruppe → Rolle). Admins und Verwalter melden sich mit zweitem Faktor an.</p>
+<h2 id="einrichten-admin">Einrichten (Admin)</h2>
+<ol>
+<li><strong>Dienstkonto</strong> im AD anlegen und Rechte delegieren: <code>tools/ad/rechte-delegieren.ps1</code> (siehe <code>betrieb.md</code>). Für den Wechsel zwischen OUs zusätzlich mit dem Modus „Verschieben“.</li>
+<li><strong>Verwaltung › Verzeichnis:</strong> LDAPS-Anbindung mit dem Dienstkonto anlegen und testen.</li>
+<li><strong>Verwaltung › Active Directory:</strong> die Anbindung für die Kontenverwaltung wählen und OUs freigeben: „Lesen“ oder „Ändern“. Gruppen lassen sich nur zuweisen, wenn ihre OU mit „Ändern“ freigegeben ist. Zum Ausprobieren zuerst nur eine Test-OU mit „Ändern“.</li>
+<li><strong>Vorlagen je OU:</strong> Gruppen, Funktion, Abteilung, UPN-Suffix, Beschreibung, Kennwortwechsel und „sofort aktiv“. Eine Vorlage gilt für die OU und alles darunter; tiefere Vorlagen erben die Gruppen der höheren und können einzelne davon ausnehmen („Geerbte Gruppen nicht übernehmen“). Mit „Gültig ab“ lässt sich eine Änderung zu einem Stichtag vorbereiten; bis dahin gilt die bisherige Fassung.</li>
+<li><strong>Leitungen</strong> (Organisation › OU): Wer leitet die Einheit, ab wann? Leitungen sehen ihre Einheiten beim Antrag und werden bei „Konten ohne Antrag“ als zuständig genannt.</li>
+<li><strong>Anmeldenamen:</strong> Muster wie <code>{vorname}.{nachname}</code> oder <code>{v}{nachname}{nr}</code> mit Nummernkreis. Umlaute werden umschrieben, belegte Namen übersprungen.</li>
+<li><strong>Vier Augen und Drosselung:</strong> welche Aktionen eine zweite Person bestätigen muss, und wie viele Änderungen eine Person je Minute und Stunde machen darf. Ein Untermandant kann die Vorgabe von oben nur verschärfen.</li>
+<li><strong>Dienstleister:</strong> Wer bekommt bei Eintritt, Austritt oder Wechsel automatisch einen Auftrag per Mail (etwa „Nebenstelle einrichten“)?</li>
+<li><strong>Funktionspostfächer:</strong> Name, Adresse und die AD-Gruppe, die den Zugriff steuert. OpenExclusa gibt Zugriff über die Gruppe; das Postfach selbst legt der Dienstleister an (ohne Exchange-Zugriff).</li>
+<li><strong>Rechteprüfung</strong> ansehen: alles „passt“, nichts „zu viel“. „Ungeprüft“ beim Kennwort ist normal (das AD verrät dieses Recht nicht), ebenso bei OUs ohne Konten.</li>
+</ol>
+<h2 id="alltag">Alltag</h2>
+<ul>
+<li><strong>Heute:</strong> was ansteht: Anfragen, die auf eine zweite Person warten, geplante Vorgänge, offene Anträge und Aufträge, gesperrte Konten, Konten mit Ablauf in 30 Tagen, Kennwörter mit Ablauf in 14 Tagen, Konten ohne Antrag.</li>
+<li><strong>Konten:</strong> suchen (auch über das Suchfeld oben, Strg+K), Konto anklicken, rechts Angaben und Aktionen. Ein Grund (Ticket, Anruf) landet im Audit-Log.</li>
+<li><strong>Kennwort setzen:</strong> Feld leer lassen, dann schlägt OpenExclusa ein Kennwort aus drei Wörtern vor. Es erscheint genau einmal; kopieren und der Person sicher mitteilen. „Bei der nächsten Anmeldung ändern lassen“ ist voreingestellt.</li>
+<li><strong>Deaktivieren</strong> fragt nach. Aktivieren geht ohne Nachfrage.</li>
+<li><strong>Neues Konto:</strong> OU wählen, Namen eintragen. Anmeldename nach der Namensregel, Gruppen und Vorgaben aus der wirksamen Vorlage. Wo der Antrag von der Vorlage abweicht, zeigt der Abgleich nur die Abweichungen: <code>=</code> wie Vorlage, <code>+</code> zusätzlich, <code>!</code> nicht vergeben. „Gruppen wie Kollege“ übernimmt die Gruppen eines anderen Kontos (nur aus Freigaben, nie privilegierte). Ohne Kennwort gibt es einen Vorschlag, einmal angezeigt. Auf Wunsch geht der Anmeldename per Mail an die Person oder die Vorgesetzten, nie das Kennwort.</li>
+<li><strong>Pflegen:</strong> im Konto „Angaben bearbeiten“, „Ablaufdatum setzen“ (letzter gültiger Tag), Gruppen hinzufügen oder entfernen.</li>
+<li><strong>Wechsel:</strong> Konto in eine andere OU verschieben, sofort oder zu einem Tag. Mit „Gruppen abgleichen“ fallen die Gruppen der alten Vorlage weg und die der neuen kommen dazu; was außerhalb der Freigaben liegt, bleibt unberührt und steht im Ergebnis.</li>
+<li><strong>Austritt:</strong> letzter Arbeitstag, auf Wunsch Gruppen entfernen. OpenExclusa setzt sofort das Ablaufdatum und den Vermerk „Austritt TT.MM.JJJJ“; liegt der Tag in der Zukunft, nimmt der Hintergrundlauf am Tag die Gruppen und deaktiviert das Konto. Gelöscht wird nichts.</li>
+<li><strong>Geplante Vorgänge</strong> (Wechsel, Austritt) stehen auf „Heute“ und im Konto; abbrechen geht bis zum Tag. Ein abgebrochener Vorgang storniert die Aufträge, die dafür an Dienstleister gingen. Geplante Vorgänge laufen nur, solange die planende Person noch aktiv und Admin oder Verwalter ist und die Anbindung eingeschaltet ist.</li>
+<li><strong>Vier Augen:</strong> Ist eine Aktion so eingestellt, wartet sie auf eine zweite Person. Diese sieht auf „Heute“ alle Angaben der Anfrage (OU und Gruppen mit Namen, bei Angaben alt → neu) und bestätigt oder lehnt ab. Ausgeführt wird im Namen der bestätigenden Person, mit allen Prüfungen. Ein Kennwort wird nicht gespeichert: Die zweite Person bekommt ein neues, einmal angezeigt. Anfragen verfallen nach sieben Tagen.</li>
+<li><strong>Anträge:</strong> Vorgesetzte melden Eintritt, Austritt oder Änderung und sehen nur ihre eigenen Anträge. Verwalter sehen unter „Anträge“ die offenen. Bei einem Eintritt führt „Konto anlegen“ zu „Neues Konto“, vorbelegt aus dem Antrag; nach dem Anlegen ist der Antrag erledigt. Ablehnen nur mit Begründung. Antragsteller bekommen bei Erledigung oder Ablehnung eine Mail.</li>
+<li><strong>Konten ohne Antrag:</strong> in den letzten 90 Tagen angelegte Konten ohne erledigten Eintritt, mit der zuständigen Leitung zum Nachfragen.</li>
+<li><strong>Aufträge:</strong> Was an Dienstleister ging, steht unter „Heute“ und im Konto; abhaken, wenn es erledigt ist. Aufträge von Hand (etwa ein neues Funktionspostfach) gehen über Verwaltung › Active Directory.</li>
+<li><strong>Verlauf</strong> im Konto zeigt, was über OpenExclusa geändert wurde, von wem und warum (Änderungen direkt im AD nicht).</li>
+<li><strong>Export:</strong> in der Kontenliste „Als CSV exportieren“ (Semikolon, für Excel); der Export steht im Audit-Log.</li>
+<li><strong>Geschützte Konten</strong> (Raute) zeigt OpenExclusa an, ändert sie aber nie: adminCount=1, Administrator, krbtgt, Mitglieder privilegierter Gruppen (auch verschachtelt) und das Dienstkonto selbst.</li>
+</ul>
+<h2 id="mail">Mail</h2>
+<p>Der Betreiber trägt den Mail-Server ein (Verwaltung › Installation; nur TLS oder STARTTLS mit gültigem Zertifikat) und schickt eine Testmail. Admins stellen je Mandant Absendername und Antwortadresse ein und können die Vorlagen (Deutsch und Englisch) anpassen. Platzhalter wie <code>{name}</code> oder <code>{anmeldename}</code> sind je Vorlage festgelegt; unbekannte lehnt OpenExclusa ab. Mails gehen über den Postausgang: Ist der Server nicht erreichbar, versucht OpenExclusa es später wieder (bis zu acht Mal). Der Postausgang ist unter Verwaltung › Mail zu sehen. Kennwörter stehen nie in einer Mail.</p>
+<h2 id="erscheinungsbild">Erscheinungsbild</h2>
+<p>Verwaltung › Erscheinungsbild: Name, Logo (SVG oder PNG), Markenfarbe, Leiste, Schrift, Siegel, Hinweis auf der Anmeldeseite, Name in Mails, Knopffarbe. OpenExclusa rechnet daraus die Farben für hell und dunkel und lehnt ab, was zu wenig Kontrast hätte oder sich mit den Zustandsfarben (grün, gelb, rot) verwechseln ließe. Fest bleiben die Zustandsfarben, der Fokusrahmen und die Fußzeile „OpenExclusa · Garrulus IT“. Der Betreiber setzt eine Vorgabe für die Installation und kann einzelne Felder sperren. Jede Änderung steht im Audit-Log; die letzten zehn Fassungen lassen sich zurückholen. Export und Import als <code>erscheinungsbild.json</code> mit Prüfsumme.</p>
+<h2 id="sicherheit">Sicherheit</h2>
+<ul>
+<li><strong>Drosselung:</strong> zu viele Änderungen in kurzer Zeit werden abgewiesen (Voreinstellung 20 je Minute, 200 je Stunde, einstellbar). Anträge, Aufträge und Vorschläge für Anmeldenamen sind fest begrenzt.</li>
+<li><strong>Anker der Audit-Kette:</strong> Der Betreiber lädt unter Verwaltung › Installation einen Anker herunter (Nummer und Hash des letzten Eintrags, mit Prüfsumme und Signatur) und legt ihn außerhalb ab. Später zeigt die Prüfung (in der Oberfläche oder mit <code>openexclusa audit-pruefen -anker datei -schluessel /etc/openexclusa/schluessel</code>), ob das Audit-Log bis dahin unverändert ist. Wer die Datenbank als Eigentümer ändern kann, könnte die Kette neu rechnen; der Anker außerhalb verrät das.</li>
+</ul>
+<h2 id="was-im-audit-log-steht">Was im Audit-Log steht</h2>
+<p><code>ad.konto.entsperrt</code>, <code>ad.konto.kennwort_gesetzt</code>, <code>ad.konto.deaktiviert</code>, <code>ad.konto.aktiviert</code>, <code>ad.konto.angelegt</code>, <code>ad.konto.geaendert</code> (alte und neue Werte), <code>ad.konto.ablauf_gesetzt</code>, <code>ad.konto.gruppe_hinzu|gruppe_weg</code>, <code>ad.konto.wechsel</code>, <code>ad.konto.austritt</code> (auch automatisch, im Namen der planenden Person), <code>ad.vorgang.geplant|abgebrochen</code>, <code>ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler</code>, <code>ad.drosselung</code>, <code>ad.sicherheit.geaendert</code>, <code>ad.namensregel.geaendert</code>, <code>ad.leitung.*</code>, <code>ad.vorlage.*</code>, <code>ad.dienstleister.*</code>, <code>ad.auftrag.*</code>, <code>ad.postfach.*</code>, <code>ad.konten.export</code>, <code>antrag.gestellt|erledigt|abgelehnt|zurueckgezogen</code>, <code>mail.*</code>, <code>erscheinungsbild.*</code>, <code>ad.konto.fehlgeschlagen.&lt;aktion&gt;</code> (mit Fehler), <code>ad.freigabe.angelegt|geaendert|entfernt</code>, <code>ad.anbindung.gesetzt</code>; jeweils mit Person, Konto (DN, Anmeldename, objectGUID) und Grund. Kennwörter stehen nie darin.</p>
+</main>
+<footer>OpenExclusa · Garrulus IT · Lizenz AGPL-3.0-only</footer>
+</body>
+</html>

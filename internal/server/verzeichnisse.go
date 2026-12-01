@@ -312,7 +312,7 @@ var (
 func cleanDN(s, what string) (string, error) {
 	s = strings.TrimSpace(s)
 	if len(s) < 3 || len(s) > 1000 || !strings.Contains(s, "=") || strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-		return "", badRequest(what + " bitte als DN angeben, z. B. CN=svc-inventar,OU=Dienste,DC=firma,DC=de.")
+		return "", badRequest(what + " bitte als DN angeben, z. B. CN=svc-openexclusa,OU=Dienste,DC=firma,DC=de.")
 	}
 	return s, nil
 }
