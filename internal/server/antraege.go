@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -211,6 +212,7 @@ func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
 		writeDBError(w, "antrag", err)
 		return
 	}
+	s.notifyRequestNew(context.WithoutCancel(r.Context()), tenant, sess.UserID, nummer, in.Art, in.Daten)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "nummer": nummer})
 }
 
@@ -221,6 +223,8 @@ func (s *Server) handleRequestDecide(w http.ResponseWriter, r *http.Request) {
 		Status  string `json:"status"`
 		Antwort string `json:"antwort"`
 		Konto   string `json:"konto_id"`
+		// ZugangPerson: Anmeldename auch an die Mail-Adresse des Kontos.
+		ZugangPerson bool `json:"zugang_an_person"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -237,9 +241,13 @@ func (s *Server) handleRequestDecide(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Konto = strings.ToLower(in.Konto)
 	}
+	var requester, art string
+	var nummer int64
+	var daten map[string]any
 	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
 		var t string
-		if err := tx.QueryRow(r.Context(), `SELECT tenant_id::text FROM openexclusa.ad_antraege WHERE id = $1`, id).Scan(&t); err != nil {
+		if err := tx.QueryRow(r.Context(), `SELECT tenant_id::text, erstellt_von::text, nummer, art, daten FROM openexclusa.ad_antraege WHERE id = $1`, id).
+			Scan(&t, &requester, &nummer, &art, &daten); err != nil {
 			return err
 		}
 		if t != tenant {
@@ -251,6 +259,11 @@ func (s *Server) handleRequestDecide(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeDBError(w, "antrag", err)
 		return
+	}
+	ctx := context.WithoutCancel(r.Context())
+	s.notifyRequestDecided(ctx, tenant, requester, in.Status, nummer, art, daten, strings.TrimSpace(in.Antwort))
+	if in.Status == "erledigt" && in.Konto != "" && art == "eintritt" {
+		s.notifyAccessFromDirectory(ctx, sess.UserID, tenant, requester, in.Konto, in.ZugangPerson)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"zustand": "ok"})
 }

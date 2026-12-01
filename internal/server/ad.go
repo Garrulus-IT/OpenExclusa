@@ -647,6 +647,8 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 		Gruppen    []string `json:"gruppen"`
 		Grund      string   `json:"grund"`
 		Vorgesetzt string   `json:"vorgesetzt"`
+		// ZugangAnPerson: Anmeldename per Mail an die Adresse des neuen Kontos.
+		ZugangAnPerson bool `json:"zugang_an_person"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -728,6 +730,9 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	details["id"] = a.GUID
 	s.adProtocol(r.Context(), sess.UserID, c.Tenant, "ad.konto.angelegt", details)
+	if in.ZugangAnPerson && a.Mail != "" {
+		s.notifyAccess(context.WithoutCancel(r.Context()), c.Tenant, "", a.Name, a.Login, a.UPN, a.Mail, true)
+	}
 	out := map[string]any{"konto": a}
 	if generated != "" {
 		out["kennwort"] = generated

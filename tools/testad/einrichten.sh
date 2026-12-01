@@ -1,0 +1,139 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Test-AD für die Integrationstests: Samba 4 als Domänencontroller der
+# Domäne bs.test mit LDAPS über eine eigene CA (das Zertifikat, das Samba
+# selbst erzeugt, hat eine negative Seriennummer, die Go ablehnt), einer
+# Test-OU mit delegierten Rechten wie aus tools/ad/rechte-delegieren.ps1 und
+# einigen Konten. Nur Testdaten, nur für eine Wegwerf-Umgebung: das Skript
+# überschreibt /etc/samba/smb.conf und die Samba-Datenbank.
+#
+# Aufruf (als root): sh tools/testad/einrichten.sh <arbeitsordner>
+# Danach stehen die Variablen für go test in <arbeitsordner>/umgebung.sh.
+set -eu
+DIR=${1:?Arbeitsordner fehlt}
+mkdir -p "$DIR/tls"
+DIR=$(cd "$DIR" && pwd)
+REALM=BS.TEST
+DOMAIN=BS
+BASE="DC=bs,DC=test"
+ADMINPW='Admin!Test-2026-ad'
+SVCPW='Dienst!Test-2026-ad'
+TESTOU="OU=Test,$BASE"
+ZWEITOU="OU=Zweite,$BASE"
+
+# Samba-Tool mit dem Python, für das die Samba-Module gebaut sind
+# (z. B. SAMBA_TOOL="python3.12 /usr/bin/samba-tool").
+SAMBA_TOOL=${SAMBA_TOOL:-samba-tool}
+
+pkill -x samba 2>/dev/null || true
+rm -f /etc/samba/smb.conf
+rm -rf /var/lib/samba/private/* /var/lib/samba/*.tdb /var/lib/samba/*.ldb /var/cache/samba/* 2>/dev/null || true
+
+$SAMBA_TOOL domain provision --realm=$REALM --domain=$DOMAIN --server-role=dc \
+  --dns-backend=NONE --adminpass="$ADMINPW" --use-rfc2307 >/dev/null
+
+# Eigene CA und Serverzertifikat mit positiver Seriennummer.
+cd "$DIR/tls"
+openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=OpenExclusa Test-CA" \
+  -set_serial 4242 -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
+openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=localhost" 2>/dev/null
+printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > ext.cnf
+openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -set_serial 4243 -days 30 -out server.pem -extfile ext.cnf 2>/dev/null
+chmod 600 server.key
+
+sed -i "/\[global\]/a\\
+\ttls enabled = yes\\
+\ttls keyfile = $DIR/tls/server.key\\
+\ttls certfile = $DIR/tls/server.pem\\
+\ttls cafile = $DIR/tls/ca.pem\\
+\tldap server require strong auth = yes\\
+\tinterfaces = 127.0.0.1\\
+\tbind interfaces only = yes" /etc/samba/smb.conf
+
+export LDAPTLS_CACERT="$DIR/tls/ca.pem"
+samba -D
+i=0
+until ldapsearch -LLL -H ldaps://127.0.0.1 -x -D "Administrator@bs.test" -w "$ADMINPW" -b "$BASE" -s base dn >/dev/null 2>&1; do
+  i=$((i+1)); [ $i -gt 60 ] && { echo "Samba antwortet nicht"; exit 1; }; sleep 1
+done
+
+st() { $SAMBA_TOOL "$@" -H /var/lib/samba/private/sam.ldb >/dev/null; }
+st ou add "$TESTOU"
+st ou add "OU=Abteilung A,$TESTOU"
+st ou add "$ZWEITOU"
+st ou add "OU=Gesperrt,$BASE"
+st ou add "OU=Mitarbeitende,$BASE"
+st ou add "OU=Gruppen,$BASE"
+st group add "Abteilung Bau" --groupou="OU=Gruppen"
+st group add "Laufwerk Projekte" --groupou="OU=Test"
+st group add "Laufwerk Archiv" --groupou="OU=Test"
+st user add svc-exclusa "$SVCPW" --use-username-as-cn
+st user add eva.fuchs 'Eva!Test-2026-ad' --given-name=Eva --surname=Fuchs --userou="OU=Test" --mail-address=eva.fuchs@bs.test
+st user add max.dachs 'Max!Test-2026-ad' --given-name=Max --surname=Dachs --userou="OU=Test"
+st user add ina.kranich 'Ina!Test-2026-ad' --given-name=Ina --surname=Kranich --userou="OU=Abteilung A,OU=Test"
+st user add adm-test 'Adm!Test-2026-ad' --given-name=Adm --surname=Test --userou="OU=Test"
+st user add anna.berg 'Anna!Test-2026-ad' --given-name=Anna --surname=Berg --userou="OU=Mitarbeitende"
+st user add otto.zweit 'Otto!Test-2026-ad' --given-name=Otto --surname=Zweit --userou="OU=Zweite"
+st group addmembers "Domain Admins" adm-test
+st group addmembers "Laufwerk Projekte" eva.fuchs
+
+# max.dachs sperren: lockoutTime direkt setzen (Samba zählt Fehlversuche
+# über LDAP-Binds nicht zuverlässig).
+cat > "$DIR/sperre.ldif" <<LDIF
+dn: CN=Max Dachs,$TESTOU
+changetype: modify
+replace: lockoutTime
+lockoutTime: 133000000000000000
+LDIF
+ldapmodify -H ldaps://127.0.0.1 -x -D "Administrator@bs.test" -w "$ADMINPW" -f "$DIR/sperre.ldif" >/dev/null
+
+SID=$(ldapsearch -LLL -o ldif-wrap=no -H ldaps://127.0.0.1 -x -D "Administrator@bs.test" -w "$ADMINPW" -b "$BASE" \
+  "(sAMAccountName=svc-exclusa)" objectSid | awk '/^objectSid::/{print $2}' | base64 -d | od -An -tu1 | tr -s ' \n' ' ')
+# objectSid binär → S-1-5-21-...
+SID=$(python3 - "$SID" <<'PY'
+import sys
+b=[int(x) for x in sys.argv[1].split()]
+rev,cnt=b[0],b[1]
+auth=int.from_bytes(bytes(b[2:8]),'big')
+subs=[int.from_bytes(bytes(b[8+4*i:12+4*i]),'little') for i in range(cnt)]
+print('S-%d-%d-%s'%(rev,auth,'-'.join(map(str,subs))))
+PY
+)
+
+USER=bf967aba-0de6-11d0-a285-00aa003049e2
+GROUP=bf967a9c-0de6-11d0-a285-00aa003049e2
+# Wie rechte-delegieren.ps1 (Modi Konten, Gruppen, Verschieben) auf beide OUs.
+for OU in "$TESTOU" "$ZWEITOU" "OU=Gruppen,$BASE"; do
+  for ACE in \
+    "(OA;CI;CCDC;$USER;;$SID)" \
+    "(OA;CIIO;CR;00299570-246d-11d0-a768-00aa006e0529;$USER;$SID)" \
+    "(OA;CIIO;RPWP;28630ebf-41d5-11d1-a9c1-0000f80367c1;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf967a68-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf967a0a-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf967915-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;f0f8ff8e-1191-11d0-a060-00aa006c33ed;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf967a41-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf967953-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf967961-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf967a55-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf96794f-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf967a49-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;28630ebb-41d5-11d1-a9c1-0000f80367c1;$USER;$SID)" \
+    "(OA;CIIO;RPWP;3e0abfd0-126a-11d0-a060-00aa006c33ed;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf967950-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf9679f7-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;f0f8ffa3-1191-11d0-a060-00aa006c33ed;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf96793f-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf967a0e-0de6-11d0-a285-00aa003049e2;$USER;$SID)" \
+    "(OA;CIIO;RPWP;bf9679c0-0de6-11d0-a285-00aa003049e2;$GROUP;$SID)"; do
+    $SAMBA_TOOL dsacl set -H /var/lib/samba/private/sam.ldb --objectdn="$OU" --sddl="$ACE" >/dev/null
+  done
+done
+
+cat > "$DIR/umgebung.sh" <<ENV
+export OPENEXCLUSA_TEST_AD='ldaps://127.0.0.1:636|CN=svc-exclusa,CN=Users,$BASE|$SVCPW|$BASE|$TESTOU'
+export OPENEXCLUSA_TEST_AD_CA="\$(cat '$DIR/tls/ca.pem')"
+export OPENEXCLUSA_TEST_AD_ZWEIT='$ZWEITOU'
+ENV
+echo "Test-AD bereit: $DIR/umgebung.sh"

@@ -16,10 +16,11 @@ import {
 } from "./api";
 import { navigiere } from "./App";
 import { AdEinstellungen } from "./Verzeichnis";
+import { MailInstallation, MailMandant } from "./Mail";
 import { datum, useT, useTexte, type T } from "./texte";
 import { adresse } from "./basis";
 
-type Reiter = "mandanten" | "konten" | "verzeichnisse" | "ad" | "benennungen" | "audit" | "installation";
+type Reiter = "mandanten" | "konten" | "verzeichnisse" | "ad" | "mail" | "benennungen" | "audit" | "installation";
 
 // --- kleine Bausteine -------------------------------------------------------
 
@@ -116,6 +117,7 @@ export function Verwaltung({
       ["mandanten", t("verw.reiter_mandanten")],
       ["verzeichnisse", t("verw.reiter_verzeichnisse")],
       ["ad", t("ad.reiter")],
+      ["mail", t("mail.reiter")],
       ["benennungen", t("verw.reiter_benennungen")],
       ["audit", t("verw.reiter_audit")],
     );
@@ -168,6 +170,7 @@ export function Verwaltung({
       {reiter === "benennungen" && mandant && <Benennungen key={mandant} mandant={mandant} hinweis={name} />}
       {reiter === "audit" && mandant && <Audit key={mandant} mandant={mandant} />}
       {reiter === "ad" && mandant && <AdEinstellungen key={mandant} mandant={mandant} />}
+      {reiter === "mail" && mandant && <MailMandant key={mandant} mandant={mandant} />}
       {reiter === "installation" && ich.betreiber && <Installation />}
     </div>
   );
@@ -589,6 +592,7 @@ function Installation() {
         {anzeige}
       </section>
       <Netzfreigabe />
+      <MailInstallation />
       <Antraege />
       <Benennungen mandant="" />
     </>
