@@ -596,9 +596,9 @@
   "leben.abbrechen": "Abbrechen",
   "leben.frage_abbrechen": "{1} für {2} abbrechen? Bereits gesetzte Ablaufdaten bleiben.",
   "leben.regel_titel": "Anmeldenamen",
-  "leben.regel_text": "Muster für neue Anmeldenamen. Ist ein Name vergeben, zählt der Server hoch ({nr}) oder hängt eine Zahl an.",
+  "leben.regel_text": "Muster für neue Anmeldenamen. Ist ein Name vergeben, zählt der Server hoch ({1}) oder hängt eine Zahl an.",
   "leben.muster": "Muster",
-  "leben.muster_hinweis": "{vorname}, {nachname}, {v} und {n} (erster Buchstabe), {nr} (Nummernkreis); Umlaute werden umschrieben, höchstens 20 Zeichen.",
+  "leben.muster_hinweis": "{1}, {2}, {3} und {4} (erster Buchstabe), {5} (Nummernkreis); Umlaute werden umschrieben, höchstens 20 Zeichen.",
   "leben.stellen": "Stellen der Nummer",
   "leben.naechste": "Nächste Nummer",
   "leben.probe": "Beispiel: Erika Mustermann → {1}"
