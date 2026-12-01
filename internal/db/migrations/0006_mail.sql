@@ -164,6 +164,8 @@ CREATE TABLE openexclusa.mail_outbox (
     recipient text NOT NULL,
     subject text NOT NULL,
     body text NOT NULL,
+    brand_name text DEFAULT '' NOT NULL,
+    button text DEFAULT '' NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     attempts integer DEFAULT 0 NOT NULL,
     next_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -174,6 +176,7 @@ CREATE TABLE openexclusa.mail_outbox (
     CONSTRAINT mail_outbox_recipient_check CHECK (char_length(recipient) BETWEEN 3 AND 254 AND recipient !~ '[[:space:][:cntrl:]<>,;]'),
     CONSTRAINT mail_outbox_subject_check CHECK (char_length(subject) <= 200 AND subject !~ '[[:cntrl:]]'),
     CONSTRAINT mail_outbox_body_check CHECK (octet_length(body) <= 16384),
+    CONSTRAINT mail_outbox_brand_check CHECK (char_length(brand_name) <= 100 AND brand_name !~ '[[:cntrl:]]' AND button ~ '^(#[0-9a-f]{6})?$'),
     CONSTRAINT mail_outbox_status_check CHECK (status IN ('wartet', 'gesendet', 'aufgegeben')),
     CONSTRAINT mail_outbox_error_check CHECK (char_length(last_error) <= 500)
 );
@@ -186,26 +189,27 @@ CREATE POLICY mail_outbox_select ON openexclusa.mail_outbox FOR SELECT TO openex
 GRANT SELECT (id, tenant_id, kind, recipient, subject, created_at, attempts, next_at, sent_at, status, last_error)
     ON openexclusa.mail_outbox TO openexclusa_app;
 
-CREATE FUNCTION openexclusa.mail_queue(p_tenant uuid, p_kind text, p_to text, p_subject text, p_body text) RETURNS uuid
+CREATE FUNCTION openexclusa.mail_queue(p_tenant uuid, p_kind text, p_to text, p_subject text, p_body text, p_brand text, p_button text) RETURNS uuid
     LANGUAGE sql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'openexclusa'
     AS $$
-    INSERT INTO openexclusa.mail_outbox (tenant_id, kind, recipient, subject, body)
-    VALUES (p_tenant, p_kind, p_to, p_subject, p_body) RETURNING id
+    INSERT INTO openexclusa.mail_outbox (tenant_id, kind, recipient, subject, body, brand_name, button)
+    VALUES (p_tenant, p_kind, p_to, p_subject, p_body, p_brand, p_button) RETURNING id
 $$;
-REVOKE ALL ON FUNCTION openexclusa.mail_queue(uuid, text, text, text, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION openexclusa.mail_queue(uuid, text, text, text, text) TO openexclusa_dienst;
+REVOKE ALL ON FUNCTION openexclusa.mail_queue(uuid, text, text, text, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION openexclusa.mail_queue(uuid, text, text, text, text, text, text) TO openexclusa_dienst;
 
 -- Fällige Mails holen und für zwei Minuten reservieren (mehrere Server
 -- senden nichts doppelt).
-CREATE FUNCTION openexclusa.mail_due(p_limit integer) RETURNS TABLE(id uuid, kind text, recipient text, subject text, body text, attempts integer)
+CREATE FUNCTION openexclusa.mail_due(p_limit integer) RETURNS TABLE(id uuid, kind text, recipient text, subject text, body text, brand_name text,
+        button text, attempts integer)
     LANGUAGE sql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'openexclusa'
     AS $$
     UPDATE openexclusa.mail_outbox o SET next_at = now() + interval '2 minutes'
      WHERE o.id IN (SELECT x.id FROM openexclusa.mail_outbox x WHERE x.status = 'wartet' AND x.next_at <= now()
                      ORDER BY x.next_at LIMIT least(greatest(p_limit, 1), 50) FOR UPDATE SKIP LOCKED)
-    RETURNING o.id, o.kind, o.recipient, o.subject, o.body, o.attempts
+    RETURNING o.id, o.kind, o.recipient, o.subject, o.body, o.brand_name, o.button, o.attempts
 $$;
 REVOKE ALL ON FUNCTION openexclusa.mail_due(integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION openexclusa.mail_due(integer) TO openexclusa_dienst;
@@ -302,3 +306,18 @@ CREATE FUNCTION openexclusa.mail_user(p_user uuid) RETURNS TABLE(email text, lan
 $$;
 REVOKE ALL ON FUNCTION openexclusa.mail_user(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION openexclusa.mail_user(uuid) TO openexclusa_dienst;
+
+-- Wirksame Vorlagen für die Einstellungsseite (eigene oder vom nächsten
+-- Vorfahren), nur für Admins und Verwalter des Mandanten.
+CREATE FUNCTION openexclusa.mail_templates_effective(p_tenant uuid) RETURNS TABLE(kind text, lang text, subject text, body text, owner uuid)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'openexclusa'
+    AS $$
+    SELECT DISTINCT ON (m.kind, m.lang) m.kind, m.lang, m.subject, m.body, m.tenant_id
+      FROM openexclusa.mail_templates m
+      JOIN openexclusa.tenant_closure c ON c.ancestor = m.tenant_id AND c.descendant = p_tenant
+     WHERE p_tenant IN (SELECT openexclusa.tenants_with_role(ARRAY['admin', 'verwalter']))
+     ORDER BY m.kind, m.lang, c.depth
+$$;
+REVOKE ALL ON FUNCTION openexclusa.mail_templates_effective(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION openexclusa.mail_templates_effective(uuid) TO openexclusa_app;

@@ -90,6 +90,12 @@ a {
 .wortmarke b {
   font-weight: 700;
 }
+.wortmarke-pfad {
+  display: block;
+  height: 1.05em;
+  width: auto;
+  fill: currentColor;
+}
 .mit-js [data-ohne-js] {
   display: none;
 }
@@ -2636,4 +2642,217 @@ input[type="file"] {
   border: 1px solid var(--marke);
   border-top: 0;
   border-radius: 0 0 var(--r) var(--r);
+}
+
+/* ---- Erscheinungsbild: Logo, Kopflinie, Fußzeile, Über -------------------- */
+.oben {
+  border-top: 3px solid var(--marke-linie, var(--marke));
+}
+.logo-platte {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 3px;
+  border-radius: var(--r);
+  background: #ffffff; /* neutrale Platte: Logos sind für hellen Grund gemacht */
+  flex: none;
+}
+.logo-platte img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.logo-platte.gross {
+  width: 56px;
+  height: 56px;
+  padding: 6px;
+}
+.anmelde-hinweis {
+  flex-basis: 100%;
+  margin: var(--a3) 0 0;
+  font-size: var(--s0);
+  line-height: 1.5;
+  color: var(--leise);
+  white-space: pre-line;
+}
+.anmeldung .marke-kopf {
+  flex-wrap: wrap;
+}
+.fuss {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--a1) var(--a4);
+  justify-content: center;
+  padding: var(--a4) var(--a5);
+  font-size: var(--s-1);
+  color: var(--leise);
+}
+.fuss a {
+  color: inherit;
+}
+.anmeldung .fuss {
+  color: var(--nacht-leise);
+  padding: 0;
+}
+.ueber dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--a2) var(--a4);
+  margin: var(--a4) 0;
+}
+.ueber dt {
+  color: var(--leise);
+}
+.ueber dd {
+  margin: 0;
+}
+label:has(> .unsichtbar) {
+  position: relative;
+}
+.unsichtbar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px !important;
+  min-width: 0 !important;
+  height: 1px;
+  padding: 0 !important;
+  border: 0 !important;
+  margin: 0;
+  opacity: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.panel input.kurz:not([type="checkbox"]):not([type="radio"]),
+input.kurz {
+  width: 11ch;
+  flex: none;
+}
+.reihe.zwischen {
+  justify-content: space-between;
+}
+.marke-seite {
+  display: grid;
+  gap: var(--a4);
+}
+.marke-seite .reihe {
+  flex-wrap: nowrap;
+  align-items: center;
+  margin-top: 0;
+}
+.marke-seite form > .reihe:last-of-type,
+.marke-seite .reihe:has(> .knopf.voll) {
+  flex-wrap: wrap;
+  margin-top: var(--a4);
+}
+.marke-seite fieldset {
+  border: 0;
+  padding: 0;
+  margin: var(--a4) 0 0;
+}
+.marke-seite legend {
+  font-weight: 700;
+  margin-bottom: var(--a1);
+}
+.panel input[type="color"]:not([type="checkbox"]),
+input[type="color"] {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 2px;
+  border: 1px solid var(--feldrand);
+  border-radius: var(--r);
+  background: var(--flaeche);
+}
+
+/* Vorschau des Erscheinungsbilds: zeigt beide Darstellungen nebeneinander,
+   unabhängig von der gerade gewählten. Deshalb hier die Flächen und Texte
+   der Familie als feste Werte (wie tokens.css), die Markenwerte kommen vom
+   Server (--v-*). */
+.marke-vorschau-paar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--a4);
+}
+.marke-vorschau {
+  --v-flaeche: #ffffff;
+  --v-grund: #eef2f6;
+  --v-tinte: #14202e;
+  --v-nacht-tinte: #e4edf6;
+  --v-linie-fein: #c9d3de;
+  display: grid;
+  grid-template-columns: 9rem 1fr;
+  min-height: 11rem;
+  border: 1px solid var(--linie);
+  border-radius: var(--r);
+  overflow: hidden;
+  font-size: var(--s-1);
+}
+.marke-vorschau[data-vorschau="dunkel"] {
+  --v-flaeche: #111c29;
+  --v-grund: #0a121c;
+  --v-tinte: #dfe8f2;
+  --v-nacht-tinte: #dfe8f2;
+  --v-linie-fein: #2a3a4d;
+}
+.v-leiste {
+  background: var(--v-nacht);
+  color: var(--v-nacht-tinte);
+  padding: var(--a3);
+  display: grid;
+  align-content: start;
+  gap: var(--a2);
+}
+.v-nav {
+  padding: var(--a1) var(--a2);
+  border-radius: var(--r);
+}
+.v-nav.aktiv {
+  background: rgb(69 195 230 / 16%);
+  font-weight: 700;
+}
+.v-arbeit {
+  background: var(--v-grund);
+  color: var(--v-tinte);
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+.v-kopf {
+  background: var(--v-flaeche);
+  border-top: 3px solid var(--v-linie);
+  border-bottom: 1px solid var(--v-linie-fein);
+  padding: var(--a2) var(--a3);
+  font-weight: 700;
+}
+.v-inhalt {
+  padding: var(--a3);
+  display: grid;
+  gap: var(--a2);
+  align-content: start;
+  justify-items: start;
+}
+.v-knopf {
+  background: var(--v-marke);
+  color: var(--v-auf);
+  padding: var(--a1) var(--a3);
+  border-radius: var(--r);
+  font-weight: 700;
+}
+.v-link {
+  color: var(--v-marke);
+  text-decoration: underline;
+}
+.v-markiert {
+  background: var(--v-hauch);
+  color: var(--v-tief);
+  padding: var(--a1) var(--a2);
+  border-radius: var(--r);
+}
+.marke-vorschau .zst {
+  color: var(--v-tinte);
+}
+.marke-seite li.reihe {
+  flex-wrap: wrap;
 }

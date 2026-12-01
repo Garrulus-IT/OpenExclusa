@@ -279,6 +279,13 @@ func TestMailAntraegeUndZugang(t *testing.T) {
 		t.Fatalf("Vorlage: %d %s", code, body)
 	}
 	f.expectAudit(t, "mail.vorlage.geaendert", "antrag.neu", "Hausantrag")
+	if code, body := f.login("U").get("/api/v1/mail/mandant/" + f.tenants["Labor"]); code != http.StatusOK || !strings.Contains(body, "Hausantrag") ||
+		!strings.Contains(body, `"eigene":false`) || !strings.Contains(body, `"darf_aendern":true`) {
+		t.Fatalf("geerbte Vorlage lesen: %d %s", code, body)
+	}
+	if code, body := f.login("V").get("/api/v1/mail/mandant/" + tenant); code != http.StatusOK || !strings.Contains(body, `"darf_aendern":false`) {
+		t.Fatalf("Verwalter liest: %d %s", code, body)
+	}
 	if code, body := f.login("G").get("/api/v1/mail/mandant/" + tenant); code != http.StatusNotFound {
 		t.Fatalf("fremder Admin liest Vorlagen: %d %s", code, body)
 	}

@@ -203,3 +203,20 @@ func FuzzBaue(f *testing.F) {
 		}
 	})
 }
+
+func TestHTMLFassung(t *testing.T) {
+	b, err := Baue("info@example.com", "IT", Nachricht{An: []string{"a@example.com"}, Betreff: "x", Text: "Hallo\nZeile",
+		HTML: "<p>" + strings.Repeat("ä", 2000) + "</p>"}, time.Unix(0, 0), "abc123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !strings.Contains(s, "multipart/alternative") || !strings.Contains(s, "text/html") || !strings.Contains(s, "--oe-abc123-teil--") {
+		t.Fatal(s)
+	}
+	for _, z := range strings.Split(s, "\r\n") {
+		if len(z) > 998 {
+			t.Fatalf("Zeile mit %d Zeichen", len(z))
+		}
+	}
+}

@@ -6,6 +6,7 @@
 // Knopf „Menü“.
 
 import { ZeichenKlein, Wortmarke } from "./Zeichen";
+import { logoAdresse, MarkeKontext, useMarke, useMarkeLaden } from "./markeLaufzeit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, setCsrf, setSprache, type Ich, type MandantWahl } from "./api";
 import { Anmeldung } from "./Anmeldung";
@@ -113,6 +114,7 @@ function kuerzel(name: string): string {
 
 function titelFuer(pfad: string, t: ReturnType<typeof useT>): string {
   if (pfad.startsWith("/verwaltung")) return t("rahmen.verwaltung");
+  if (pfad.startsWith("/ueber")) return t("ueber.titel");
   if (pfad.startsWith("/konto")) return t("rahmen.konto");
   const b = BEREICHE.find((x) => pfad.startsWith(x.pfad));
   return b ? t(b.text) : t("rahmen.uebersicht");
@@ -138,7 +140,8 @@ function Rahmen({
   const [offen, setOffen] = useState(false);
   const [thema, setThema] = useState(aktuellesThema());
   const leiste = useRef<HTMLElement>(null);
-  const name = texte.benennungen["text.produkt_name"]?.one || "OpenExclusa";
+  const marke = useMarke();
+  const name = marke.name || texte.benennungen["text.produkt_name"]?.one || "OpenExclusa";
 
   // Eingeklappte Leiste: Escape schließt, der Fokus geht in die Leiste.
   useEffect(() => {
@@ -175,7 +178,13 @@ function Rahmen({
         <nav className="leiste" id="leiste" aria-label={t("rahmen.hauptmenue")} ref={leiste}>
           <div className="kopf">
             <a className="marke-link" href={adresse("/")} onClick={(e) => (e.preventDefault(), setOffen(false), navigiere("/"))}>
-              <ZeichenKlein />
+              {marke.logo.hell ? (
+                <span className="logo-platte">
+                  <img src={logoAdresse(marke, false)} alt="" />
+                </span>
+              ) : (
+                <ZeichenKlein />
+              )}
               <Wortmarke name={name} />
             </a>
             <button type="button" className="nur-schmal knopf-nacht" onClick={() => setOffen(false)} aria-label={t("rahmen.menue_schliessen")}>
@@ -241,6 +250,7 @@ function Rahmen({
           <main className="inhalt" id="inhalt" tabIndex={-1}>
             {children}
           </main>
+          <Fusszeile />
         </div>
       </div>
     </>
@@ -378,6 +388,18 @@ export function App() {
     }
   }, []);
 
+  // Erscheinungsbild des gewählten Mandanten (vor der Anmeldung: Installation).
+  const [markeStand, setMarkeStand] = useState(0);
+  useEffect(() => {
+    const neu = () => setMarkeStand((x) => x + 1);
+    window.addEventListener("oe-marke", neu);
+    return () => window.removeEventListener("oe-marke", neu);
+  }, []);
+  const marke = useMarkeLaden(ich && ich !== "aus" ? (mandant?.id ?? "") : "", markeStand);
+  useEffect(() => {
+    if (marke.name && texte) document.title = marke.name;
+  }, [marke.name, texte]);
+
   // Texte in der Sprache der Person, mit den Benennungen des gewählten Mandanten.
   const sprache = ich && ich !== "aus" ? ich.sprache : undefined;
   const mid = mandant?.id;
@@ -419,7 +441,8 @@ export function App() {
     );
   } else {
     let seite: ReactNode;
-    if (pfad.startsWith("/verwaltung")) seite = <Verwaltung ich={ich} pfad={pfad} mandant={mandant?.id ?? ""} onMandant={waehle} />;
+    if (pfad.startsWith("/ueber")) seite = <Ueber version={ich.version} />;
+    else if (pfad.startsWith("/verwaltung")) seite = <Verwaltung ich={ich} pfad={pfad} mandant={mandant?.id ?? ""} onMandant={waehle} />;
     else if (pfad.startsWith("/konto")) seite = <Konto ich={ich} onGeaendert={ladeIch} />;
     else if (!mandant) seite = <KeinMandant />;
     else if (pfad.startsWith("/antraege") || mandant.rolle === "antrag")
@@ -435,5 +458,52 @@ export function App() {
       </Rahmen>
     );
   }
-  return <TexteKontext.Provider value={texte}>{inhalt}</TexteKontext.Provider>;
+  return (
+    <TexteKontext.Provider value={texte}>
+      <MarkeKontext.Provider value={marke}>{inhalt}</MarkeKontext.Provider>
+    </TexteKontext.Provider>
+  );
+}
+
+/** Feste Fußzeile der Familie: Produkt, Hersteller, Über-Seite. */
+export function Fusszeile() {
+  const t = useT();
+  return (
+    <footer className="fuss">
+      <span>OpenExclusa · Garrulus IT</span>
+      <a href={adresse("/ueber")} onClick={(e) => (e.preventDefault(), navigiere("/ueber"))}>
+        {t("ueber.link")}
+      </a>
+    </footer>
+  );
+}
+
+/** Über: Produkt, Version, Lizenz. Nicht anpassbar. */
+function Ueber({ version }: { version: string }) {
+  const t = useT();
+  return (
+    <div className="seite">
+      <section className="panel ueber">
+        <h2>OpenExclusa</h2>
+        <p>{t("ueber.text")}</p>
+        <dl className="eigenschaften">
+          <dt>{t("ueber.version")}</dt>
+          <dd className="mono">{version}</dd>
+          <dt>{t("ueber.hersteller")}</dt>
+          <dd>Garrulus IT</dd>
+          <dt>{t("ueber.lizenz")}</dt>
+          <dd>GNU Affero General Public License 3.0 (AGPL-3.0-only)</dd>
+        </dl>
+        <p className="klein-text">{t("ueber.agpl")}</p>
+        <ul className="liste-schlicht">
+          <li>
+            <a href={adresse("/lizenzen/AGPL-3.0.txt")}>{t("ueber.lizenztext")}</a>
+          </li>
+          <li>
+            <a href={adresse("/lizenzen/OFL-D-DIN.txt")}>{t("ueber.schriften")}</a>
+          </li>
+        </ul>
+      </section>
+    </div>
+  );
 }

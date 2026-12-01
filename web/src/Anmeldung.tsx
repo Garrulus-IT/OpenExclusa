@@ -5,6 +5,8 @@ import { useMemo, useState, type FormEvent } from "react";
 import { qrMitRand } from "./qr";
 import { api, ApiError, setCsrf } from "./api";
 import { useT, useTexte } from "./texte";
+import { logoAdresse, useMarke } from "./markeLaufzeit";
+import { Fusszeile } from "./App";
 
 // QR-Code als SVG aus der Modulmatrix (eigener Kodierer, qr.ts), ohne
 // innerHTML (die Adresse enthält die E-Mail-Adresse). Feste helle Farben,
@@ -53,12 +55,18 @@ export function CodeListe({ codes }: { codes: string[] }) {
 
 function Kopf() {
   const tx = useTexte();
+  const marke = useMarke();
   return (
     <div className="marke-kopf">
-      <Zeichen />
-      <Wortmarke
-        name={tx.benennungen["text.produkt_name"]?.one ?? "OpenExclusa"}
-      />
+      {marke.logo.hell ? (
+        <span className="logo-platte gross">
+          <img src={logoAdresse(marke, false)} alt="" />
+        </span>
+      ) : (
+        <Zeichen />
+      )}
+      <Wortmarke name={marke.name || (tx.benennungen["text.produkt_name"]?.one ?? "OpenExclusa")} />
+      {marke.hinweis_anmeldung && <p className="anmelde-hinweis">{marke.hinweis_anmeldung}</p>}
     </div>
   );
 }
@@ -195,6 +203,7 @@ export function Anmeldung({
   onAngemeldet: () => void;
   einrichten?: boolean;
 }) {
+  const marke = useMarke();
   const t = useT();
   const [sso] = useState(ssoAusAdresse);
   const [schritt, setSchritt] = useState<Schritt>(
@@ -357,7 +366,8 @@ export function Anmeldung({
             </form>
           )}
         </div>
-        <Siegel t={t} />
+        {marke.siegel && <Siegel t={t} />}
+        <Fusszeile />
       </div>
     </main>
   );
