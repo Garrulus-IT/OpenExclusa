@@ -108,6 +108,11 @@ func (d *Directory) CheckRights(releases []ReleaseInfo) (Report, error) {
 		r.Checks = append(r.Checks, Check{Key: "anlegen", Title: "Benutzer anlegen", Scope: rel.DN, State: state})
 		sample, err := d.Conn.Search(ldap.NewSearchRequest(rel.DN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 1, 20, false,
 			"(&(objectCategory=person)(objectClass=user))", []string{"allowedAttributesEffective"}, nil))
+		// Mehr als ein Konto in der OU: Das AD meldet „Größengrenze
+		// überschritten“ und liefert trotzdem das erste.
+		if err != nil && ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) && sample != nil {
+			err = nil
+		}
 		if err != nil || len(sample.Entries) == 0 {
 			for _, k := range []string{"Entsperren (lockoutTime)", "Aktivieren und Deaktivieren (userAccountControl)", "Kennwortwechsel erzwingen (pwdLastSet)",
 				"Ablaufdatum und Austritt (accountExpires)", "Angaben pflegen (description, title, department …)"} {
