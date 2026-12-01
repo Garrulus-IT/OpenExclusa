@@ -171,3 +171,40 @@ jobs:
           done
           echo "$n Fuzz-Ziele geprüft"
           test "$n" -ge 1
+
+  # Offline-Paket für Debian 13 (OpenExclusa, PostgreSQL und alle
+  # Abhängigkeiten in einer Datei) und Probe: Installation in einem
+  # Debian-13-Container mit systemd und OHNE Netz, so wie auf einem Server
+  # ohne Internet. Nur auf main oder von Hand.
+  offline:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+      - name: Bauen (amd64)
+        run: go run ./tools/build -ziele linux/amd64
+      - name: Offline-Paket bauen
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q debian-archive-keyring apt-utils
+          sh deploy/offline/paket-bauen.sh -dist dist -aus offline
+      - name: Probe ohne Netz in Debian 13 mit systemd
+        run: sudo sh tools/probe/offline.sh offline/openexclusa-offline_*_debian-13_amd64.tar
+      - name: Offline-Paket als Artefakt ablegen
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openexclusa-offline-debian-13-${{ github.sha }}
+          path: offline/
+          if-no-files-found: error
+          retention-days: 30

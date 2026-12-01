@@ -167,6 +167,12 @@ sh installieren.sh -pruefen -abdruck <kennung>      # nur prüfen, ändert nicht
 sh installieren.sh -abdruck <kennung>
 ```
 
+Das Offline-Paket für Debian 13 (amd64) baut die CI bei jedem Stand auf `main` mit (Artefakt
+`openexclusa-offline-debian-13-<commit>`) und installiert es zur Probe in einem Debian-13-Container mit systemd und
+ohne Netz (`tools/probe/offline.sh`). Solange es noch keinen Signaturschlüssel gibt, ist es unsigniert: dann
+`sh installieren.sh -unsigniert` und die Prüfsumme der `.tar` über einen zweiten Weg vergleichen (etwa die Zeile aus
+dem CI-Protokoll).
+
 `<kennung>` ist die Kennung des Signaturschlüssels (16 Hexziffern) aus einer **zweiten Quelle** (Website, Brief,
 Telefon), nie aus dem Paket selbst. `installieren.sh` prüft Signatur und alle Prüfsummen, ob System und Architektur
 passen, und installiert dann PostgreSQL und OpenExclusa mit apt aus einer Paketliste, die nur das Paket kennt; die
