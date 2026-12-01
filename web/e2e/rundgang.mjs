@@ -110,6 +110,8 @@ if (process.env.OE_AD) {
       ou_id: ou("OU=Abteilung A,"), gueltig_ab: "2027-01-01", gruppen: [g("Laufwerk Archiv")], gruppen_ohne: [g("Laufwerk Projekte")], titel: "Sachbearbeitung", wechseln: true, aktiv: true,
     });
     await api("POST", `/api/v1/ad/${mandant}/leitungen`, { ou_id: ou("OU=Abteilung A,"), person_id: ich.id, gueltig_ab: "2026-01-01" });
+    await api("POST", `/api/v1/ad/${mandant}/dienstleister`, { name: "Rechenzentrum", mail: "rz@dienst.example", bei_eintritt: "Postfach anlegen", aktiv: true });
+    await api("POST", `/api/v1/ad/${mandant}/postfaecher`, { name: "Bau", adresse: "bau@bs.test", gruppe_id: g("Abteilung Bau") });
     const konten = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=eva.fuchs`)).text).konten ?? [];
     if (konten[0]) await api("POST", `/api/v1/ad/${mandant}/konten/${konten[0].id}/wechsel`, { ou_id: ou("OU=Zweite,"), datum: "2027-04-01", gruppen_abgleichen: true });
     await api("POST", `/api/v1/antraege/${mandant}`, { art: "eintritt", daten: { vorname: "Lea", nachname: "Lang", beginn: "2027-02-01",

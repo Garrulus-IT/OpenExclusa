@@ -172,7 +172,7 @@ CREATE TABLE openexclusa.mail_outbox (
     sent_at timestamp with time zone,
     status text DEFAULT 'wartet' NOT NULL,
     last_error text DEFAULT '' NOT NULL,
-    CONSTRAINT mail_outbox_kind_check CHECK (kind IN ('test', 'antrag.neu', 'antrag.erledigt', 'antrag.abgelehnt', 'konto.zugang')),
+    CONSTRAINT mail_outbox_kind_check CHECK (kind IN ('test', 'antrag.neu', 'antrag.erledigt', 'antrag.abgelehnt', 'konto.zugang', 'auftrag')),
     CONSTRAINT mail_outbox_recipient_check CHECK (char_length(recipient) BETWEEN 3 AND 254 AND recipient !~ '[[:space:][:cntrl:]<>,;]'),
     CONSTRAINT mail_outbox_subject_check CHECK (char_length(subject) <= 200 AND subject !~ '[[:cntrl:]]'),
     CONSTRAINT mail_outbox_body_check CHECK (octet_length(body) <= 16384),

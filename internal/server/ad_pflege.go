@@ -258,6 +258,7 @@ func (s *Server) handleADExit(w http.ResponseWriter, r *http.Request) {
 		d["grund"] = in.Grund
 	}
 	s.adProtocol(r.Context(), userID, c.Tenant, "ad.konto.austritt", d)
+	s.createOrders(context.WithoutCancel(r.Context()), userID, c, "austritt", a, *day)
 	out := map[string]any{"konto": after, "gruppen_entfernt": len(res.Removed), "fehler": res.Failed}
 	if planned != "" {
 		out["geplant"] = planned
