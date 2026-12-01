@@ -37,7 +37,7 @@ Danach startet OpenExclusa mit der neuen Adresse neu (im Container, ohne Zutun).
 
 Alles Weitere in der Oberfläche unter **Verwaltung › Installation**: Adresse und Zertifikat, Betriebsart (hinter
 einem Reverse Proxy), Netzfreigabe, Mail, Zwei-Faktor-Regel, **Sicherung**; unter Verwaltung › Verzeichnis LDAPS oder
-OIDC; unter Verwaltung › Anbindungen die Schnittstellen zu OpenPforte, OpenInventar, OpenChronik und zum DMS.
+OIDC; unter Verwaltung › Active Directory › Anbindungen die Schnittstellen zu OpenPforte, OpenInventar, OpenChronik und zum DMS.
 Heikle Änderungen verlangen den aktuellen Code aus der Authenticator-App und stehen im Audit-Log.
 
 ## Einstellungen in compose.yaml
