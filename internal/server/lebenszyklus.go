@@ -497,6 +497,10 @@ func (s *Server) runOperation(ctx context.Context, id, tenant, dirID, creator, k
 	if err != nil {
 		return "", nil, err
 	}
+	if c.rights, err = loadRights(ctx, s.svc); err != nil {
+		return "", nil, err
+	}
+	c.markRights(&a)
 	if a.Protected {
 		return "", nil, ad.ErrProtected
 	}

@@ -116,6 +116,15 @@ func (d *Directory) Membership(user, group []byte, add bool) (Account, Group, er
 			return a, g, errors.New("Privilegierte Gruppen ändert OpenExclusa nicht")
 		}
 	}
+	// Auch verschachtelt privilegierte Gruppen nie vergeben (Entfernen bleibt
+	// erlaubt: Es nimmt Rechte weg).
+	if add {
+		if name, err := d.GroupPrivileged(group); err != nil {
+			return a, g, err
+		} else if name != "" {
+			return a, g, errors.New("Privilegierte Gruppen ändert OpenExclusa nicht")
+		}
+	}
 	member := false
 	for _, x := range a.Groups {
 		if strings.EqualFold(x, ge.DN) {

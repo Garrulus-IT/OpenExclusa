@@ -423,6 +423,50 @@ func (d *Directory) privilegedMembership(guid []byte) (string, error) {
 	return "", nil
 }
 
+// GroupPrivileged: Name der privilegierten Gruppe, wenn die Gruppe selbst
+// privilegiert ist (RID), durch AdminSDHolder geschützt (adminCount=1) oder
+// – auch verschachtelt – Mitglied einer privilegierten Gruppe (tokenGroups).
+// Eine Gruppe „IT-Admins“ in einer freigegebenen OU, die Mitglied der
+// Domänen-Admins ist, darf OpenExclusa nie vergeben.
+func (d *Directory) GroupPrivileged(guid []byte) (string, error) {
+	e, err := d.ByGUID(guid, []string{"objectSid", "adminCount", "tokenGroups", "cn"})
+	if err != nil {
+		return "", err
+	}
+	if rid, ok := sidRID(e.GetRawAttributeValue("objectSid")); ok {
+		if name, bad := privilegedRIDs[rid]; bad && (rid < 544 || sidIsBuiltin(e.GetRawAttributeValue("objectSid"))) {
+			return name, nil
+		}
+	}
+	sids := e.GetRawAttributeValues("tokenGroups")
+	// Nicht jedes Verzeichnis rechnet tokenGroups für Gruppen aus (Samba
+	// nicht): dann die Gruppen, die diese Gruppe – verschachtelt – enthalten,
+	// über LDAP_MATCHING_RULE_IN_CHAIN suchen.
+	res, err := d.Conn.Search(ldap.NewSearchRequest(d.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 20, false,
+		"(&(objectClass=group)(member:1.2.840.113556.1.4.1941:="+ldap.EscapeFilter(e.DN)+"))", []string{"objectSid"}, nil))
+	if err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
+		return "", err
+	}
+	if res != nil {
+		for _, x := range res.Entries {
+			sids = append(sids, x.GetRawAttributeValue("objectSid"))
+		}
+	}
+	for _, sid := range sids {
+		rid, ok := sidRID(sid)
+		if !ok {
+			continue
+		}
+		if name, bad := privilegedRIDs[rid]; bad && (rid < 544 || sidIsBuiltin(sid)) {
+			return name, nil
+		}
+	}
+	if e.GetAttributeValue("adminCount") == "1" {
+		return "adminCount", nil
+	}
+	return "", nil
+}
+
 // Change ist eine Änderung an einem Konto.
 type Change string
 
@@ -595,10 +639,8 @@ func (d *Directory) Create(n NewAccount) (Account, error) {
 		if err != nil {
 			return fail("Gruppe", err)
 		}
-		if rid, ok := sidRID(ge.GetRawAttributeValue("objectSid")); ok {
-			if _, bad := privilegedRIDs[rid]; bad {
-				return fail("Gruppe", errors.New("privilegierte Gruppe"))
-			}
+		if name, err := d.GroupPrivileged(g); err != nil || name != "" {
+			return fail("Gruppe", errors.New("privilegierte Gruppe ("+name+")"))
 		}
 		m := ldap.NewModifyRequest(guidDN(g), nil)
 		m.Add("member", []string{dn})
@@ -639,7 +681,7 @@ func (d *Directory) Groups(bases []string, limit int) ([]Group, error) {
 	var out []Group
 	for _, b := range bases {
 		res, err := d.Conn.SearchWithPaging(ldap.NewSearchRequest(b, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, limit, 60, false,
-			"(objectClass=group)", []string{"objectGUID", "cn", "objectSid"}, nil), 200)
+			"(objectClass=group)", []string{"objectGUID", "cn", "objectSid", "adminCount"}, nil), 200)
 		if err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
 			if ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject) {
 				continue
@@ -650,6 +692,17 @@ func (d *Directory) Groups(bases []string, limit int) ([]Group, error) {
 			g := Group{GUID: GUIDString(e.GetRawAttributeValue("objectGUID")), DN: e.DN, Name: e.GetAttributeValue("cn")}
 			if rid, ok := sidRID(e.GetRawAttributeValue("objectSid")); ok {
 				_, g.Privileged = privilegedRIDs[rid]
+			}
+			if e.GetAttributeValue("adminCount") == "1" {
+				g.Privileged = true
+			}
+			// Verschachtelt in einer privilegierten Gruppe: je Gruppe eine
+			// Abfrage, deshalb nur bei überschaubaren Listen; beim Vergeben
+			// wird immer geprüft.
+			if !g.Privileged && len(res.Entries) <= 300 {
+				if name, err := d.GroupPrivileged(e.GetRawAttributeValue("objectGUID")); err == nil && name != "" {
+					g.Privileged = true
+				}
 			}
 			out = append(out, g)
 		}
