@@ -98,12 +98,12 @@ im Browser; Adresse und Zertifikat fehlen dann, also nur zusammen mit einem Reve
 
 Danach im Browser weiter (alles in der Oberfläche, nichts auf der Shell):
 
-- **Verwaltung › Installation** (Betreiber): **Netzfreigabe** für das Netz der Domänencontroller (ohne sie baut
-  OpenExclusa keine Verbindung auf), Mail-Server, Zwei-Faktor-Regel, Adresse und Zertifikat, **Betriebsart**
+- **Verwaltung › Installation** (Betreiber): **Netzfreigabe** für das Netz der Domänencontroller und, falls
+  angebunden, für DMS und Ticketsystem (ohne sie baut OpenExclusa keine Verbindung auf), Mail-Server, Zwei-Faktor-Regel, Adresse und Zertifikat, **Betriebsart**
   (HTTPS durch OpenExclusa oder hinter einem Reverse Proxy, mit vertrauten Proxies), Anker der Audit-Kette,
   Erscheinungsbild der Installation.
 - **Verwaltung › Verzeichnis** und **Active Directory:** Anbindung mit dem Dienstkonto, Freigaben, Vorlagen,
-  Rechteprüfung (handbuch.md, „Einrichten“).
+  Rechteprüfung, Anbindungen an DMS und Ticketsystem (handbuch.md, „Einrichten“ und „Protokolle“).
 
 ## 3. Prüfen
 

@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -291,6 +292,11 @@ func (s *Server) handleRequestDecide(w http.ResponseWriter, r *http.Request) {
 	s.notifyRequestDecided(ctx, tenant, requester, in.Status, nummer, art, daten, strings.TrimSpace(in.Antwort))
 	if in.Status == "erledigt" && in.Konto != "" && art == "eintritt" {
 		s.notifyAccessFromDirectory(ctx, sess.UserID, tenant, requester, in.Konto, in.ZugangPerson, str(daten["vorname"]), str(daten["nachname"]))
+		// Antrag ins Eintrittsprotokoll des Kontos (solange es nicht im DMS liegt).
+		if _, err := s.svc.Exec(ctx, `SELECT openexclusa.ad_protokoll_antrag($1, $2, $3, $4, $5, $6)`, tenant, in.Konto, nummer,
+			requester, sess.UserID, strings.TrimSpace(in.Antwort)); err != nil {
+			slog.Warn("protokoll antrag", "fehler", err)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"zustand": "ok"})
 }

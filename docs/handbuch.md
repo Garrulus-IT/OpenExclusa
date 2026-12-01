@@ -48,6 +48,8 @@ Danach lässt sich alles in der Oberfläche einstellen; Einzelheiten in `install
    die Gruppe; das Postfach selbst legt der Dienstleister an (ohne Exchange-Zugriff).
 10. **Rechteprüfung** ansehen: alles „passt“, nichts „zu viel“. „Ungeprüft“ beim Kennwort ist normal (das AD verrät
     dieses Recht nicht), ebenso bei OUs ohne Konten.
+11. **Anbindungen** (Verwaltung › Active Directory, nur Admins): DMS und Ticketsystem (OpenPforte)
+    eintragen und mit „Verbindung prüfen“ testen. Siehe „Protokolle, DMS und Ticketsystem“.
 
 ## Alltag
 
@@ -96,6 +98,32 @@ Danach lässt sich alles in der Oberfläche einstellen; Einzelheiten in `install
 - **Privilegierte Gruppen** vergibt OpenExclusa nie, auch nicht, wenn eine Gruppe in einer freigegebenen OU selbst
   (verschachtelt) Mitglied etwa der Domänen-Admins ist; solche Gruppen erscheinen nicht in der Auswahl.
 
+## Protokolle, DMS und Ticketsystem
+
+Zu jedem Eintritt, Wechsel und Austritt entsteht ein **Protokoll** als PDF: wer, was, wann, in welcher OU, welche
+Gruppen dazu oder weg, welche Aufträge an Dienstleister gingen, Grund, bei vier Augen beide Personen, bei einem
+Antrag dessen Nummer. Geplante Vorgänge bekommen ihr Protokoll, wenn sie laufen. Kennwörter stehen nie darin. Jedes
+PDF trägt eine Prüfsumme (SHA-256) seines Inhalts.
+
+- **Protokolle** (linke Leiste): suchen nach Name, Anmeldename, Personalnummer, Ticket oder Nummer, filtern nach
+  Vorgang und Stand, PDF herunterladen. Im Konto stehen die Protokolle dieses Kontos. Lesen dürfen Admins,
+  Verwalter und Leser des Mandanten.
+- **Nachtragen:** Ticket und Personalnummer lassen sich ändern, bis das Protokoll im DMS liegt. Deshalb wartet die
+  Ablage zehn Minuten; „Jetzt ans DMS“ schickt sofort.
+- **DMS:** Ablage über die DMS-App-API: erst die Datei, dann das
+  Dokument mit Kategorie und Eigenschaften. Die DMS-Admins legen einen technischen Benutzer mit API-Schlüssel an,
+  nennen die Repository-ID und ordnen die Quelle (Voreinstellung `/openexclusa/protokolle`) einer Kategorie und den
+  Eigenschaften zu. In OpenExclusa steht unter „Zuordnung der Eigenschaften“, welches Feld (Personalnummer,
+  Anmeldename, Vorgang, Stichtag, Ticket …) in welche Eigenschaft geht.
+- **Ticketsystem (OpenPforte):** In OpenPforte unter Verwaltung › Schnittstellen einen API-Schlüssel mit dem Recht
+  „Tickets anlegen“ erzeugen. OpenExclusa legt für die gewählten Vorgänge sofort ein Ticket mit Zusammenfassung und
+  Link zum Protokoll an und trägt die Ticketnummer ins Protokoll (und damit ins DMS) ein.
+- **Schlüssel und Netz:** API-Schlüssel liegen verschlüsselt und werden nie angezeigt; ändert sich die Adresse,
+  verfällt der Schlüssel. Beide Ziele müssen in der Netzfreigabe des Betreibers liegen (Verwaltung › Installation).
+  Eigene CA als PEM ist möglich, Weiterleitungen folgt OpenExclusa nicht.
+- **Fehler:** Klappt die Übergabe nicht, versucht OpenExclusa es mit wachsendem Abstand wieder, bis zu zwölf Mal;
+  danach steht „aufgegeben“, und „Doch ans DMS“ oder „Ticket erneut versuchen“ startet neu. Der Stand steht in der Liste und im Protokoll.
+
 ## Mail
 
 Der Betreiber trägt den Mail-Server ein (Verwaltung › Installation; nur TLS oder STARTTLS mit gültigem Zertifikat)
@@ -141,5 +169,6 @@ App. Nach einer neuen Adresse oder Betriebsart startet der Dienst neu.
 `ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`, `ad.drosselung`, `ad.sicherheit.geaendert`,
 `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`, `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`,
 `ad.konten.export`, `antrag.gestellt|erledigt|abgelehnt|zurueckgezogen`, `mail.*`, `erscheinungsbild.*`,
-`ad.konto.fehlgeschlagen.<aktion>` (mit Fehler), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`;
+`ad.konto.fehlgeschlagen.<aktion>` (mit Fehler), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`,
+`ad.anbindung.geaendert` (DMS und Ticketsystem, ohne Schlüssel), `ad.protokoll.angelegt|dms|ticket`;
 jeweils mit Person, Konto (DN, Anmeldename, objectGUID) und Grund. Kennwörter stehen nie darin.

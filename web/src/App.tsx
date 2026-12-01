@@ -15,6 +15,7 @@ import { Konto } from "./Konto";
 import { Verwaltung } from "./Verwaltung";
 import { Eintritt, Heute, KontenSeite, Organisation } from "./Verzeichnis";
 import { Antraege } from "./Antraege";
+import { ProtokollSeite } from "./Protokolle";
 import { ladeTexte, TexteKontext, useT, useTexte, type Texte } from "./texte";
 import { aktuellesThema, wechsleThema } from "./thema";
 import { adresse, innerhalb, sicheresZiel } from "./basis";
@@ -35,6 +36,7 @@ const BEREICHE = [
   { pfad: "/eintritt", symbol: "s-eintritt", text: "rahmen.eintritt" },
   { pfad: "/organisation", symbol: "s-organisation", text: "rahmen.organisation" },
   { pfad: "/antraege", symbol: "s-antraege", text: "rahmen.antraege" },
+  { pfad: "/protokolle", symbol: "s-protokolle", text: "rahmen.protokolle" },
 ] as const;
 
 // Antragsteller sehen nur ihre Anträge.
@@ -66,6 +68,10 @@ function Symbole() {
         <symbol id="s-antraege" viewBox="0 0 24 24">
           <path d="M6 3h9l4 4v14H6z" />
           <path d="M14 3v5h5M9 12h7M9 16h5" />
+        </symbol>
+        <symbol id="s-protokolle" viewBox="0 0 24 24">
+          <path d="M7 3h10v18H7z" />
+          <path d="M10 8h4M10 12h4M10 16h2M4 6v15h10" />
         </symbol>
         <symbol id="s-verwaltung" viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="3" />
@@ -465,6 +471,7 @@ export function App() {
     else if (pfad.startsWith("/konten")) seite = <KontenSeite key={mandant.id + window.location.search} mandant={mandant.id} pfad={pfad} />;
     else if (pfad.startsWith("/eintritt")) seite = <Eintritt key={mandant.id} mandant={mandant.id} />;
     else if (pfad.startsWith("/organisation")) seite = <Organisation key={mandant.id} mandant={mandant.id} />;
+    else if (pfad.startsWith("/protokolle")) seite = <ProtokollSeite key={mandant.id + window.location.search} mandant={mandant.id} rolle={mandant.rolle ?? ""} />;
     else seite = <Leerseite pfad={pfad} />;
     inhalt = (
       <Rahmen ich={ich} pfad={pfad} mandant={mandant} onMandant={waehle} onAbmelden={abmelden}>

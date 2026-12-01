@@ -72,5 +72,6 @@ func (s *Server) fastJobs() []maintenanceJob {
 	return []maintenanceJob{
 		{"postausgang", s.SendMails},
 		{"vorgaenge", s.RunOperations},
+		{"protokolle", s.DeliverProtocols},
 	}
 }

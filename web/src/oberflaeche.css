@@ -3158,3 +3158,40 @@ input[type="color"] {
   block-size: 2rem;
   padding: 0;
 }
+
+/* Protokolle */
+.filter-reihe {
+  flex-wrap: wrap;
+  margin-top: var(--a3);
+}
+.filter-reihe input[type="search"] {
+  flex: 3 1 16rem;
+  width: auto;
+  min-width: 12rem;
+}
+.filter-reihe select {
+  flex: 1 1 10rem;
+  width: auto;
+  min-width: 10rem;
+}
+.liste-punkte {
+  margin: var(--a2) 0 var(--a3);
+  padding-left: 1.2rem;
+}
+.liste-punkte li {
+  margin: var(--a1) 0;
+}
+.fehler-text {
+  color: var(--text-krit);
+}
+.umbruch {
+  overflow-wrap: anywhere;
+}
+.raster-felder {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--a2) var(--a3);
+}
+.protokoll h4 {
+  margin: var(--a4) 0 var(--a1);
+}

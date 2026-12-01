@@ -47,6 +47,8 @@ can be set in the interface; details in `installation.md` (German).
    group; the mailbox itself is created by the provider (no Exchange access).
 10. **Rights check:** everything "fits", nothing "too much". "Unchecked" for password reset is normal (AD does not
     reveal this right), as is an OU without accounts.
+11. **Connections** (Administration › Active Directory, admins only): enter the DMS and ticket system
+    (OpenPforte) and test them with "Test connection". See "Records, DMS and ticket system".
 
 ## Everyday work
 
@@ -94,6 +96,32 @@ can be set in the interface; details in `installation.md` (German).
 - **Privileged groups** are never granted, not even when a group in a released OU is itself (nested) a member of,
   for example, Domain Admins; such groups are not offered.
 
+## Records, DMS and ticket system
+
+Every onboarding, move and offboarding produces a **record** as a PDF: who, what, when, in which OU, which groups
+were added or removed, which orders went to service providers, the reason, both people under four eyes, and the
+request number if there was one. Planned operations get their record when they run. Passwords never appear. Each
+PDF carries a checksum (SHA-256) of its content.
+
+- **Records** (left bar): search by name, logon name, personnel number, ticket or number, filter by operation and
+  state, download the PDF. The account page lists that account's records. Admins, managers and readers of the
+  tenant may read them.
+- **Adding details:** ticket and personnel number can be changed until the record is in the DMS. That is why
+  filing waits ten minutes; "Send to DMS now" sends at once.
+- **DMS:** filed through the DMS App API: first the file, then the
+  document with category and properties. The DMS admins create a technical user with an API key, name the
+  repository ID and map the source (default `/openexclusa/protokolle`) to a category and properties. In
+  OpenExclusa, "Property mapping" sets which field (personnel number, logon name, operation, date, ticket …) goes
+  into which property.
+- **Ticket system (OpenPforte):** in OpenPforte under Administration › Interfaces, create an API key with the right
+  "create tickets". OpenExclusa creates a ticket for the chosen operations at once, with a summary and a link to the
+  record, and writes the ticket number into the record (and thus into the DMS).
+- **Keys and network:** API keys are stored encrypted and never shown; changing the address drops the key. Both
+  targets must be in the operator's network allowlist (Administration › Installation). A custom CA as PEM is
+  possible; OpenExclusa does not follow redirects.
+- **Errors:** if delivery fails, OpenExclusa retries with growing intervals, up to twelve times; after that the state
+  is "given up", and "Send to DMS anyway" or "Retry ticket" starts again. The state shows in the list and in the record.
+
 ## Mail
 
 The operator enters the mail server (Administration › Installation; only TLS or STARTTLS with a valid certificate)
@@ -139,5 +167,6 @@ or operating mode the service restarts.
 `ad.drosselung`, `ad.sicherheit.geaendert`, `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`,
 `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`, `ad.konten.export`,
 `antrag.gestellt|erledigt|abgelehnt|zurueckgezogen`, `mail.*`, `erscheinungsbild.*`,
-`ad.konto.fehlgeschlagen.<action>` (with error), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`;
+`ad.konto.fehlgeschlagen.<action>` (with error), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`,
+`ad.anbindung.geaendert` (DMS and ticket system, without keys), `ad.protokoll.angelegt|dms|ticket`;
 each with person, account (DN, logon name, objectGUID) and reason. Passwords never appear.

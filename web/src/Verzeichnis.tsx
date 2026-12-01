@@ -14,6 +14,7 @@ import { OUDetail } from "./Struktur";
 import { Namensregel, Vorgaenge, WechselFormular } from "./Lebenszyklus";
 import { Bestaetigungen, OhneAntrag, SicherheitEinstellungen } from "./Sicherheit";
 import { DienstleisterVerwaltung, OffeneAuftraege, PostfachZugriff } from "./Auftraege";
+import { AnbindungenVerwaltung, KontoProtokolle } from "./Protokolle";
 import { useFrage, useMeldung } from "./Verwaltung";
 
 export interface AdKonto {
@@ -741,6 +742,7 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
           )}
           <Vorgaenge mandant={mandant} kontoId={k.id} darf={d.darf_aendern} stand={vorgangStand} />
           <PostfachZugriff mandant={mandant} konto={k} darf={d.darf_aendern} onGeaendert={() => void ausfuehren(laden)} />
+          <KontoProtokolle mandant={mandant} kontoId={k.id} stand={vorgangStand} />
           {pw && (
             <form
               className="unterpanel"
@@ -1509,6 +1511,7 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
       {status.anbindung && <Namensregel mandant={mandant} />}
       {status.anbindung && <SicherheitEinstellungen mandant={mandant} />}
       {status.anbindung && status.rolle !== "leser" && <DienstleisterVerwaltung mandant={mandant} admin={status.rolle === "admin"} />}
+      {status.anbindung && status.rolle === "admin" && <AnbindungenVerwaltung mandant={mandant} />}
 
       {bericht && (
         <section className="panel">

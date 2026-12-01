@@ -248,6 +248,7 @@ func (s *Server) Handler() http.Handler {
 	s.mailRoutes(mux, protected)
 	s.brandRoutes(mux, protected)
 	s.orderRoutes(mux, protected)
+	s.protocolRoutes(mux, protected)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Unbekannter Endpunkt.")

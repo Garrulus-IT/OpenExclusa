@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/garrulus-it/openexclusa/internal/ad"
+	"github.com/garrulus-it/openexclusa/internal/protokoll"
 )
 
 // Lebenszyklus: Wechsel (Verschieben zwischen OUs mit Gruppenabgleich nach
@@ -258,6 +259,8 @@ func (s *Server) handleADMove(w http.ResponseWriter, r *http.Request) {
 	}
 	s.adProtocol(r.Context(), userID, c.Tenant, "ad.konto.wechsel", d)
 	s.createOrders(context.WithoutCancel(r.Context()), userID, c, "wechsel", a, day)
+	s.recordProtocol(r.Context(), userID, c, "wechsel", a, day, protokoll.Inhalt{Von: dnPath(res.From), Nach: dnPath(ou.DN),
+		GruppenDazu: dnNames(res.Added), GruppenWeg: dnNames(res.Removed), Hinweise: res.Failed, Grund: in.Grund})
 	after, _ := c.dir.Account(mustGUID(a.GUID))
 	writeJSON(w, http.StatusOK, map[string]any{"konto": after, "gruppen_dazu": len(res.Added), "gruppen_weg": len(res.Removed), "fehler": res.Failed})
 }
@@ -519,6 +522,8 @@ func (s *Server) runOperation(ctx context.Context, id, tenant, dirID, creator, k
 		if len(res.Failed) > 0 {
 			out["fehler"] = res.Failed
 		}
+		s.recordProtocol(ctx, creator, c, "austritt", a, day, protokoll.Inhalt{Schritte: exitSteps(res.Steps, day),
+			GruppenWeg: dnNames(res.Removed), Hinweise: res.Failed, Grund: str(data["grund"]), Automatisch: true})
 		return "ad.konto.austritt", out, nil
 	case "wechsel":
 		target, err := ad.ParseGUID(str(data["ziel"]))
@@ -534,6 +539,8 @@ func (s *Server) runOperation(ctx context.Context, id, tenant, dirID, creator, k
 		if len(res.Failed) > 0 {
 			out["fehler"] = res.Failed
 		}
+		s.recordProtocol(ctx, creator, c, "wechsel", a, todayBerlin(), protokoll.Inhalt{Von: dnPath(res.From), Nach: dnPath(res.To),
+			GruppenDazu: dnNames(res.Added), GruppenWeg: dnNames(res.Removed), Hinweise: res.Failed, Grund: str(data["grund"]), Automatisch: true})
 		return "ad.konto.wechsel", out, nil
 	}
 	return "", nil, errors.New("unbekannter Vorgang")

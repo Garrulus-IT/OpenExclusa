@@ -64,6 +64,7 @@ type Account struct {
 	Description   string     `json:"beschreibung,omitempty"`
 	Office        string     `json:"buero,omitempty"`
 	Mobile        string     `json:"mobil,omitempty"`
+	EmployeeID    string     `json:"personalnummer,omitempty"`
 	PwdExpires    *time.Time `json:"kennwort_laeuft_ab,omitempty"`
 	Manager       string     `json:"vorgesetzt,omitempty"`
 	Disabled      bool       `json:"deaktiviert"`
@@ -91,7 +92,7 @@ type OU struct {
 var accountAttrs = []string{"objectGUID", "distinguishedName", "sAMAccountName", "userPrincipalName", "displayName", "cn",
 	"givenName", "sn", "mail", "title", "department", "telephoneNumber", "description", "manager", "userAccountControl",
 	"lockoutTime", "pwdLastSet", "lastLogonTimestamp", "accountExpires", "whenCreated", "memberOf", "adminCount", "objectSid", "objectClass",
-	"physicalDeliveryOfficeName", "mobile", "msDS-UserPasswordExpiryTimeComputed"}
+	"physicalDeliveryOfficeName", "mobile", "msDS-UserPasswordExpiryTimeComputed", "employeeID"}
 
 // GUIDString formatiert die 16 Bytes der objectGUID wie im AD
 // (erste drei Gruppen little-endian).
@@ -196,6 +197,7 @@ func toAccount(e *ldap.Entry) Account {
 		Description: e.GetAttributeValue("description"),
 		Office:      e.GetAttributeValue("physicalDeliveryOfficeName"),
 		Mobile:      e.GetAttributeValue("mobile"),
+		EmployeeID:  e.GetAttributeValue("employeeID"),
 		PwdExpires:  fileTime(e.GetAttributeValue("msDS-UserPasswordExpiryTimeComputed")),
 		Manager:     e.GetAttributeValue("manager"),
 		Groups:      e.GetAttributeValues("memberOf"),

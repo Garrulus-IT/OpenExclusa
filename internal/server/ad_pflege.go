@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/garrulus-it/openexclusa/internal/ad"
+	"github.com/garrulus-it/openexclusa/internal/protokoll"
 )
 
 // Pflege eines Kontos: Angaben, Ablaufdatum, Gruppen, Austritt, Verlauf,
@@ -271,6 +272,10 @@ func (s *Server) handleADExit(w http.ResponseWriter, r *http.Request) {
 	}
 	s.adProtocol(r.Context(), userID, c.Tenant, "ad.konto.austritt", d)
 	s.createOrders(context.WithoutCancel(r.Context()), userID, c, "austritt", a, *day)
+	if planned == "" {
+		s.recordProtocol(r.Context(), userID, c, "austritt", a, *day, protokoll.Inhalt{Schritte: exitSteps(res.Steps, *day),
+			GruppenWeg: dnNames(res.Removed), Hinweise: res.Failed, Grund: in.Grund})
+	}
 	out := map[string]any{"konto": after, "gruppen_entfernt": len(res.Removed), "fehler": res.Failed}
 	if planned != "" {
 		out["geplant"] = planned

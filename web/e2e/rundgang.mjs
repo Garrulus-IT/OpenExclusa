@@ -120,7 +120,7 @@ if (process.env.OE_AD) {
 }
 
 const kontoEva = process.env.OE_AD ? (JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=eva.fuchs`)).text).konten ?? [])[0]?.id : "";
-const seiten = (process.env.OE_SEITEN ?? "/,/konten," + (kontoEva ? "/konten/" + kontoEva + "," : "") + "/eintritt,/organisation,/antraege,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber")
+const seiten = (process.env.OE_SEITEN ?? "/,/konten," + (kontoEva ? "/konten/" + kontoEva + "," : "") + "/eintritt,/organisation,/antraege,/protokolle,/verwaltung/ad,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber")
   .split(",")
   .filter(Boolean);
 const befunde = [];
