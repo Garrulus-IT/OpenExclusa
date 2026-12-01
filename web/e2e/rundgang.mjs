@@ -101,6 +101,17 @@ if (process.env.OE_AD) {
       const ou = ous.find((o) => o.dn.startsWith(prefix));
       if (ou) await api("POST", `/api/v1/ad/${mandant}/freigaben`, { ou_id: ou.id, modus });
     }
+    // Beispiel-Struktur: Vorlage mit Stichtag, Leitung, ein Antrag.
+    const gruppen = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/gruppen`)).text).gruppen;
+    const g = (n) => gruppen.find((x) => x.name === n)?.id;
+    const ou = (p) => ous.find((o) => o.dn.startsWith(p))?.id;
+    await api("PUT", `/api/v1/ad/${mandant}/vorlagen`, { ou_id: ou("OU=Test,"), gruppen: [g("Laufwerk Projekte")], abteilung: "Bau", wechseln: true, aktiv: true });
+    await api("PUT", `/api/v1/ad/${mandant}/vorlagen`, {
+      ou_id: ou("OU=Abteilung A,"), gueltig_ab: "2027-01-01", gruppen: [g("Laufwerk Archiv")], gruppen_ohne: [g("Laufwerk Projekte")], titel: "Sachbearbeitung", wechseln: true, aktiv: true,
+    });
+    await api("POST", `/api/v1/ad/${mandant}/leitungen`, { ou_id: ou("OU=Abteilung A,"), person_id: ich.id, gueltig_ab: "2026-01-01" });
+    await api("POST", `/api/v1/antraege/${mandant}`, { art: "eintritt", daten: { vorname: "Lea", nachname: "Lang", beginn: "2027-02-01",
+      ou_id: ou("OU=Abteilung A,"), titel: "Leitung Bau", gruppen: "Laufwerk Projekte", wie_konto: "eva.fuchs" } });
   }
 }
 

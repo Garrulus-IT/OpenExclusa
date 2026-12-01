@@ -10,6 +10,7 @@ import { navigiere } from "./App";
 import type { Antrag } from "./Antraege";
 import { adresse } from "./basis";
 import { datum, useT, useTexte, type T } from "./texte";
+import { OUDetail } from "./Struktur";
 import { useFrage, useMeldung } from "./Verwaltung";
 
 export interface AdKonto {
@@ -44,7 +45,7 @@ export interface AdKonto {
   schutzgrund?: string;
 }
 
-interface Freigabe {
+export interface Freigabe {
   id: string;
   ou_id: string;
   dn: string;
@@ -60,7 +61,7 @@ interface AdStatus {
   fehler?: string;
 }
 
-interface OU {
+export interface OU {
   id: string;
   dn: string;
   name: string;
@@ -786,17 +787,61 @@ interface Vorlage {
   beschreibung: string;
   wechseln: boolean;
   aktiv: boolean;
+  gueltig_ab: string;
+  gruppen_ohne: Gruppe[];
 }
 
-/** Vorlage der OU selbst oder der nächsten darüber. */
-function vorlageFuer(dn: string, vorlagen: Vorlage[]): Vorlage | undefined {
-  const l = dn.toLowerCase();
-  let best: Vorlage | undefined;
-  for (const v of vorlagen) {
-    const b = v.dn.toLowerCase();
-    if (v.gefunden && (l === b || l.endsWith("," + b)) && (!best || b.length > best.dn.length)) best = v;
-  }
-  return best;
+/** Wirksame Vorlage einer OU an einem Tag (vom Server zusammengeführt). */
+export interface WirksameVorlage {
+  stichtag: string;
+  ebenen: string[];
+  gruppen: { id: string; name?: string; dn?: string; herkunft: string }[];
+  felder: Record<string, { wert: string; herkunft: string }>;
+  wechseln: boolean;
+  aktiv: boolean;
+  vorhanden: boolean;
+}
+
+export interface Abgleich {
+  art: string;
+  ou?: string;
+  gleich?: number;
+  zeilen: { zeichen: "=" | "+" | "!"; feld: string; antrag?: string; vorlage?: string; herkunft?: string; gruppe_id?: string; hinweis?: string }[];
+}
+
+/** Abweichungen eines Antrags von der Vorlage (= + !). */
+export function AbgleichListe({ a, t }: { a: Abgleich; t: T }) {
+  return (
+    <div className="abgleich">
+      <p className="leise">
+        {a.zeilen.length === 0 ? t("abgleich.keine") : t("abgleich.titel")}
+        {(a.gleich ?? 0) > 0 && " " + t("abgleich.gleich", a.gleich ?? 0)}
+      </p>
+      {a.zeilen.length > 0 && (
+        <ul className="liste-schlicht">
+          {a.zeilen.map((z, i) => (
+            <li key={i} className={"abgleich-zeile z-" + (z.zeichen === "+" ? "plus" : "achtung")}>
+              <span className="abgleich-zeichen" aria-hidden="true">
+                {z.zeichen}
+              </span>
+              <span>
+                <strong>{t("abgleich.feld_" + z.feld)}</strong> {z.antrag}
+                {z.vorlage && <> · {t("abgleich.vorlage", z.vorlage)}</>}
+                {z.herkunft?.startsWith("wie:") && <> · {t("abgleich.wie", z.herkunft.slice(4))}</>}
+                {z.hinweis === "nicht_gefunden" && <> · {t("abgleich.nicht_gefunden")}</>}
+                <span className="unsichtbar">{t(z.zeichen === "+" ? "abgleich.zusaetzlich" : "abgleich.abweichung")}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function heute(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 export function Eintritt({ mandant }: { mandant: string }) {
@@ -823,7 +868,6 @@ export function Eintritt({ mandant }: { mandant: string }) {
     grund: "",
     zugang_an_person: false,
   };
-  const [vorlagen, setVorlagen] = useState<Vorlage[]>([]);
   const [angewendet, setAngewendet] = useState("");
   const [f, setF] = useState(leer);
   const [loginHand, setLoginHand] = useState(false);
@@ -837,45 +881,62 @@ export function Eintritt({ mandant }: { mandant: string }) {
     if (!status?.verbunden || !status.anbindung) return;
     setF((x) => ({ ...x, upn_suffix: x.upn_suffix || domaene(status.anbindung!.basis) }));
     ausfuehren(async () => {
-      const [o, g, v] = await Promise.all([
+      const [o, g] = await Promise.all([
         api<{ ous: OU[] }>("GET", `/api/v1/ad/${mandant}/ous`),
         api<{ gruppen: Gruppe[] }>("GET", `/api/v1/ad/${mandant}/gruppen`),
-        api<{ vorlagen: Vorlage[] }>("GET", `/api/v1/ad/${mandant}/vorlagen`),
       ]);
       setOus(o.ous);
       setGruppen(g.gruppen);
-      setVorlagen(v.vorlagen);
     });
   }, [status, mandant, ausfuehren]);
   useEffect(() => {
     if (!f.ou_id && schreibOUs[0]) setF((x) => ({ ...x, ou_id: schreibOUs[0]!.id }));
   }, [schreibOUs, f.ou_id]);
   const [vorbild, setVorbild] = useState("");
-  // Vorlage der gewählten OU anwenden (nicht beim Kopieren eines Kontos).
+  // Vorbelegung aus einem Antrag der Vorgesetzten.
+  const antragId = new URLSearchParams(window.location.search).get("antrag") ?? "";
+  const [antrag, setAntrag] = useState<Antrag | null>(null);
+  // Wirksame Vorlage der gewählten OU zum Beginn (Antrag) oder heute anwenden
+  // (nicht beim Kopieren eines Kontos). Bei einem Antrag kommen die
+  // Abweichungen dazu: zusätzliche Gruppen und Übernahmen („wie Kollege“).
+  const [aktiveVorlage, setAktiveVorlage] = useState<WirksameVorlage | null>(null);
+  const [abgleich, setAbgleich] = useState<Abgleich | null>(null);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("wie")) return;
     const ou = ous.find((o) => o.id === f.ou_id);
     if (!ou) return;
-    const v = vorlageFuer(ou.dn, vorlagen);
-    const key = (v?.id ?? "") + ou.id;
+    const tag = (antrag && typeof antrag.daten.beginn === "string" && antrag.daten.beginn) || heute();
+    const key = ou.id + tag + (antrag?.id ?? "");
     if (key === angewendet) return;
     setAngewendet(key);
-    if (!v) return;
-    setF((x) => ({
-      ...x,
-      gruppen: v.gruppen.map((g) => g.id),
-      abteilung: v.abteilung || x.abteilung,
-      titel: v.titel || x.titel,
-      upn_suffix: v.upn_suffix || x.upn_suffix,
-      beschreibung: v.beschreibung || x.beschreibung,
-      wechseln: v.wechseln,
-      aktiv: v.aktiv,
-    }));
-  }, [f.ou_id, ous, vorlagen, angewendet]);
-  const aktiveVorlage = (() => {
-    const ou = ous.find((o) => o.id === f.ou_id);
-    return ou ? vorlageFuer(ou.dn, vorlagen) : undefined;
-  })();
+    let aktiv = true;
+    (async () => {
+      const v = await api<WirksameVorlage>("GET", `/api/v1/ad/${mandant}/vorlagen/wirksam?ou_id=${ou.id}&stichtag=${tag}`);
+      let extra: string[] = [];
+      if (antrag) {
+        const a = await api<Abgleich>("GET", `/api/v1/antraege/${mandant}/${antrag.id}/abgleich`).catch(() => null);
+        if (a) {
+          setAbgleich(a);
+          extra = a.zeilen.filter((z) => z.zeichen === "+" && z.gruppe_id).map((z) => z.gruppe_id!);
+        }
+      }
+      if (!aktiv) return;
+      setAktiveVorlage(v.vorhanden ? v : null);
+      setF((x) => ({
+        ...x,
+        gruppen: [...new Set([...v.gruppen.map((g) => g.id), ...extra])],
+        abteilung: x.abteilung || v.felder.abteilung?.wert || "",
+        titel: x.titel || v.felder.titel?.wert || "",
+        upn_suffix: v.felder.upn_suffix?.wert || x.upn_suffix,
+        beschreibung: v.felder.beschreibung?.wert || x.beschreibung,
+        wechseln: v.vorhanden ? v.wechseln : x.wechseln,
+        aktiv: v.vorhanden ? v.aktiv : x.aktiv,
+      }));
+    })().catch(() => undefined);
+    return () => {
+      aktiv = false;
+    };
+  }, [f.ou_id, ous, angewendet, antrag, mandant]);
   useEffect(() => {
     const wie = new URLSearchParams(window.location.search).get("wie");
     if (!wie || !ous.length || vorbild) return;
@@ -888,9 +949,7 @@ export function Eintritt({ mandant }: { mandant: string }) {
       })
       .catch(() => setVorbild("-"));
   }, [ous, gruppen, schreibOUs, mandant, vorbild]);
-  // Vorbelegung aus einem Antrag der Vorgesetzten.
-  const antragId = new URLSearchParams(window.location.search).get("antrag") ?? "";
-  const [antrag, setAntrag] = useState<Antrag | null>(null);
+  // Vorbelegung aus einem Antrag der Vorgesetzten (Zustand siehe oben).
   useEffect(() => {
     if (!antragId || !schreibOUs.length || antrag) return;
     api<{ antrag: Antrag }>("GET", `/api/v1/antraege/${mandant}/${antragId}`)
@@ -977,7 +1036,10 @@ export function Eintritt({ mandant }: { mandant: string }) {
               {typeof antrag.daten.bemerkung === "string" && " " + antrag.daten.bemerkung}
             </p>
           )}
-          {!vorbild && aktiveVorlage && <p className="hinweis-text">{t("ad.vorlage_hinweis", ouPfad(aktiveVorlage.dn))}</p>}
+          {!vorbild && aktiveVorlage && (
+            <p className="hinweis-text">{t("ad.vorlage_hinweis", aktiveVorlage.ebenen.map(ouPfad).join(" + "))}</p>
+          )}
+          {abgleich && <AbgleichListe a={abgleich} t={t} />}
           {schreibOUs.length === 0 && <p className="hinweis-text">{t("ad.keine_schreib_ou")}</p>}
           <label className="feld">
             <span>{t("ad.ou")}</span>
@@ -1097,6 +1159,8 @@ export function Organisation({ mandant }: { mandant: string }) {
   const t = useT();
   const { status, fehler } = useStatus(mandant, true);
   const [ous, setOus] = useState<OU[] | null>(null);
+  const [stichtag, setStichtag] = useState(heute());
+  const [gewaehlt, setGewaehlt] = useState<OU | null>(null);
   const { ausfuehren, anzeige } = useMeldung(t);
   useEffect(() => {
     if (!status?.verbunden || !status.anbindung) return;
@@ -1112,7 +1176,44 @@ export function Organisation({ mandant }: { mandant: string }) {
         <section className="panel">
           <h2>{t("ad.org_titel")}</h2>
           <p className="leise">{t("ad.org_text")}</p>
-          <OUBaum ous={ous} basis={status.anbindung.basis} freigaben={status.freigaben} t={t} />
+          <label className="feld schmal-feld">
+            <span>{t("struktur.stichtag")}</span>
+            <input type="date" value={stichtag} onChange={(e) => setStichtag(e.target.value || heute())} />
+          </label>
+          <div className="org-raster">
+            <OUBaum
+              ous={ous}
+              basis={status.anbindung.basis}
+              freigaben={status.freigaben}
+              t={t}
+              aktion={(o) =>
+                status.freigaben.some((f) => o.dn.toLowerCase() === f.dn.toLowerCase() || o.dn.toLowerCase().endsWith("," + f.dn.toLowerCase())) ? (
+                  <button
+                    type="button"
+                    className="klein"
+                    aria-pressed={gewaehlt?.id === o.id}
+                    onClick={() => setGewaehlt(gewaehlt?.id === o.id ? null : o)}
+                  >
+                    {t("struktur.ansehen")}
+                  </button>
+                ) : null
+              }
+            />
+            {gewaehlt && (
+              <OUDetail
+                key={gewaehlt.id + stichtag}
+                mandant={mandant}
+                ou={gewaehlt}
+                stichtag={stichtag}
+                admin={status.rolle === "admin"}
+                schreiben={status.freigaben.some(
+                  (f) =>
+                    f.modus === "schreiben" &&
+                    (gewaehlt.dn.toLowerCase() === f.dn.toLowerCase() || gewaehlt.dn.toLowerCase().endsWith("," + f.dn.toLowerCase())),
+                )}
+              />
+            )}
+          </div>
         </section>
       )}
     </div>
@@ -1391,7 +1492,18 @@ function Vorlagen({ mandant, ous, freigaben }: { mandant: string; ous: OU[]; fre
   const { fragen, element } = useFrage();
   const [vorlagen, setVorlagen] = useState<Vorlage[]>([]);
   const [gruppen, setGruppen] = useState<Gruppe[]>([]);
-  const leer = { ou_id: "", gruppen: [] as string[], abteilung: "", titel: "", upn_suffix: "", beschreibung: "", wechseln: true, aktiv: true };
+  const leer = {
+    ou_id: "",
+    gruppen: [] as string[],
+    gruppen_ohne: [] as string[],
+    abteilung: "",
+    titel: "",
+    upn_suffix: "",
+    beschreibung: "",
+    wechseln: true,
+    aktiv: true,
+    gueltig_ab: "",
+  };
   const [f, setF] = useState(leer);
   const laden = useCallback(async () => {
     const [v, g] = await Promise.all([
@@ -1407,7 +1519,18 @@ function Vorlagen({ mandant, ous, freigaben }: { mandant: string; ous: OU[]; fre
   const schreib = freigaben.filter((x) => x.modus === "schreiben" && x.gefunden).map((x) => x.dn.toLowerCase());
   const wahl = ous.filter((o) => schreib.some((b) => o.dn.toLowerCase() === b || o.dn.toLowerCase().endsWith("," + b)));
   const bearbeite = (v: Vorlage) =>
-    setF({ ou_id: v.ou_id, gruppen: v.gruppen.map((g) => g.id), abteilung: v.abteilung, titel: v.titel, upn_suffix: v.upn_suffix, beschreibung: v.beschreibung, wechseln: v.wechseln, aktiv: v.aktiv });
+    setF({
+      ou_id: v.ou_id,
+      gruppen: v.gruppen.map((g) => g.id),
+      gruppen_ohne: v.gruppen_ohne.map((g) => g.id),
+      abteilung: v.abteilung,
+      titel: v.titel,
+      upn_suffix: v.upn_suffix,
+      beschreibung: v.beschreibung,
+      wechseln: v.wechseln,
+      aktiv: v.aktiv,
+      gueltig_ab: v.gueltig_ab === "1970-01-01" ? "" : v.gueltig_ab,
+    });
   return (
     <section className="panel">
       <h2>{t("ad.vorlagen_titel")}</h2>
@@ -1418,6 +1541,7 @@ function Vorlagen({ mandant, ous, freigaben }: { mandant: string; ous: OU[]; fre
             <thead>
               <tr>
                 <th>{t("ad.ou")}</th>
+                <th>{t("ad.gueltig_ab")}</th>
                 <th>{t("ad.gruppen_kopf")}</th>
                 <th>{t("ad.vorgaben")}</th>
                 <th>{t("verw.aktionen")}</th>
@@ -1430,7 +1554,13 @@ function Vorlagen({ mandant, ous, freigaben }: { mandant: string; ous: OU[]; fre
                     {ouPfad(v.dn)}
                     {!v.gefunden && <span className="marke-art">{t("ad.ou_fehlt")}</span>}
                   </td>
-                  <td>{v.gruppen.map((g) => g.name).join(", ") || "–"}</td>
+                  <td>{v.gueltig_ab === "1970-01-01" ? t("ad.immer") : v.gueltig_ab}</td>
+                  <td>
+                    {v.gruppen.map((g) => g.name).join(", ") || "–"}
+                    {v.gruppen_ohne.length > 0 && (
+                      <small className="block leise">{t("ad.ohne_geerbt", v.gruppen_ohne.map((g) => g.name).join(", "))}</small>
+                    )}
+                  </td>
                   <td>{[v.titel, v.abteilung, v.upn_suffix && "@" + v.upn_suffix, v.aktiv ? t("ad.sofort_aktiv") : ""].filter(Boolean).join(" · ") || "–"}</td>
                   <td>
                     <div className="reihe">
@@ -1484,6 +1614,11 @@ function Vorlagen({ mandant, ous, freigaben }: { mandant: string; ous: OU[]; fre
               ))}
             </select>
           </label>
+          <label className="feld">
+            <span>{t("ad.gueltig_ab")}</span>
+            <input type="date" value={f.gueltig_ab} onChange={(e) => setF({ ...f, gueltig_ab: e.target.value })} />
+            <small className="leise">{t("ad.gueltig_ab_hinweis")}</small>
+          </label>
           <div className="raster-2">
             {(["titel", "abteilung", "upn_suffix", "beschreibung"] as const).map((k) => (
               <label className="feld" key={k}>
@@ -1502,6 +1637,24 @@ function Vorlagen({ mandant, ous, freigaben }: { mandant: string; ous: OU[]; fre
                     type="checkbox"
                     checked={f.gruppen.includes(g.id)}
                     onChange={(e) => setF({ ...f, gruppen: e.target.checked ? [...f.gruppen, g.id] : f.gruppen.filter((x) => x !== g.id) })}
+                  />
+                  <span>{g.name}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="gruppen-wahl">
+            <legend>{t("ad.gruppen_ohne", f.gruppen_ohne.length)}</legend>
+            <p className="leise">{t("ad.gruppen_ohne_text")}</p>
+            <div className="haken-gruppe">
+              {gruppen.map((g) => (
+                <label key={g.id} className="haken-feld" title={g.dn}>
+                  <input
+                    type="checkbox"
+                    checked={f.gruppen_ohne.includes(g.id)}
+                    onChange={(e) =>
+                      setF({ ...f, gruppen_ohne: e.target.checked ? [...f.gruppen_ohne, g.id] : f.gruppen_ohne.filter((x) => x !== g.id) })
+                    }
                   />
                   <span>{g.name}</span>
                 </label>

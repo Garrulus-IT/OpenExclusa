@@ -395,7 +395,7 @@ export function Erscheinungsbild({ ebene }: { ebene: string }) {
             </p>
           )}
           {(tok.angepasst.hell || tok.angepasst.dunkel) && <p className="hinweis-text">{t("marke.angepasst")}</p>}
-          <div className="tabelle-rahmen">
+          <div className="tabelle-rahmen" tabIndex={0} role="region" aria-label={t("marke.kontrast")}>
             <table className="daten">
               <thead>
                 <tr>

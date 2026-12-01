@@ -25,6 +25,7 @@ func (s *Server) antragRoutes(mux *http.ServeMux, protected func(http.HandlerFun
 	mux.Handle("POST /api/v1/antraege/{mandant}", protected(s.handleRequestCreate))
 	mux.Handle("GET /api/v1/antraege/{mandant}/ziele", protected(s.handleRequestTargets))
 	mux.Handle("GET /api/v1/antraege/{mandant}/{id}", protected(s.handleRequestGet))
+	mux.Handle("GET /api/v1/antraege/{mandant}/{id}/abgleich", protected(s.handleRequestCompare))
 	mux.Handle("POST /api/v1/antraege/{mandant}/{id}/entscheiden", protected(s.handleRequestDecide))
 	mux.Handle("POST /api/v1/antraege/{mandant}/{id}/zurueckziehen", protected(s.handleRequestWithdraw))
 }
@@ -205,6 +206,28 @@ func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
 	var id string
 	var nummer int64
 	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		role, mine, has, err := s.leadershipFilter(r.Context(), tx, tenant)
+		if err != nil {
+			return err
+		}
+		if role == "antrag" && has && in.Art == "eintritt" {
+			ou, _ := in.Daten["ou_id"].(string)
+			g, err := ad.ParseGUID(ou)
+			if err != nil {
+				return badRequest("Bitte die Einheit wählen.")
+			}
+			ok := false
+			for _, l := range mine {
+				ok = ok || (l.Aktiv && strings.EqualFold(l.OU, ad.GUIDString(g)))
+			}
+			var dn string
+			if !ok && tx.QueryRow(r.Context(), `SELECT dn FROM openexclusa.ad_freigaben WHERE tenant_id = $1 AND object_guid = $2`, tenant, g).Scan(&dn) == nil {
+				ok = leadsOU(mine, dn, time.Now())
+			}
+			if !ok {
+				return &apiError{http.StatusForbidden, "Für diese Einheit darfst du keine Anträge stellen."}
+			}
+		}
 		return tx.QueryRow(r.Context(), `INSERT INTO openexclusa.ad_antraege (tenant_id, art, daten, erstellt_von)
 			VALUES ($1, $2, $3, openexclusa.current_user_id()) RETURNING id::text, nummer`, tenant, in.Art, raw).Scan(&id, &nummer)
 	})
@@ -302,6 +325,10 @@ func (s *Server) handleRequestTargets(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []target{}
 	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		role, mine, has, err := s.leadershipFilter(r.Context(), tx, tenant)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.Query(r.Context(), `SELECT f.object_guid, f.dn FROM openexclusa.ad_freigaben f
 			WHERE f.tenant_id = $1 AND f.modus = 'schreiben' ORDER BY f.dn`, tenant)
 		if err != nil {
@@ -314,10 +341,26 @@ func (s *Server) handleRequestTargets(w http.ResponseWriter, r *http.Request) {
 			if err := rows.Scan(&g, &x.DN); err != nil {
 				return err
 			}
+			if role == "antrag" && has && !leadsOU(mine, x.DN, time.Now()) {
+				continue
+			}
 			x.ID = ad.GUIDString(g)
 			out = append(out, x)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		// Geleitete Einheiten unterhalb einer Freigabe sind eigene Ziele.
+		for _, l := range mine {
+			dup := false
+			for _, x := range out {
+				dup = dup || strings.EqualFold(x.ID, l.OU)
+			}
+			if l.Aktiv && !dup {
+				out = append(out, target{ID: l.OU, DN: l.DN})
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		writeDBError(w, "antrag ziele", err)

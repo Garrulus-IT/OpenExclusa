@@ -237,7 +237,7 @@ export function MailMandant({ mandant }: { mandant: string }) {
           {ausgang.length === 0 ? (
             <p className="leer">{t("mail.ausgang_leer")}</p>
           ) : (
-            <div className="tabelle-rahmen">
+            <div className="tabelle-rahmen" tabIndex={0} role="region" aria-label={t("mail.ausgang")}>
               <table className="daten">
                 <thead>
                   <tr>
