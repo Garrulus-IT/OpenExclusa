@@ -4,13 +4,14 @@
 // Organisation und die Einstellungen (Anbindung, Freigaben, Rechteprüfung).
 // Alle Texte kommen aus dem Katalog (internal/i18n).
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "./api";
 import { navigiere } from "./App";
 import type { Antrag } from "./Antraege";
 import { adresse } from "./basis";
 import { datum, useT, useTexte, type T } from "./texte";
 import { OUDetail } from "./Struktur";
+import { Namensregel, Vorgaenge, WechselFormular } from "./Lebenszyklus";
 import { useFrage, useMeldung } from "./Verwaltung";
 
 export interface AdKonto {
@@ -266,6 +267,7 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
           {t("ad.schreiben_gesperrt")}
         </p>
       )}
+      {status.anbindung && <Vorgaenge mandant={mandant} darf={status.rolle !== "leser"} panel />}
       {gesperrt && gesperrt.length > 0 && (
         <section className="panel">
           <h2>{t("ad.gesperrt_titel")}</h2>
@@ -444,6 +446,7 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
   const [felder, setFelder] = useState<Record<string, string>>({});
   const [ablauf, setAblauf] = useState("");
   const [austritt, setAustritt] = useState({ datum: "", gruppen: true });
+  const [vorgangStand, setVorgangStand] = useState(0);
   const [gruppen, setGruppen] = useState<Gruppe[]>([]);
   const [neueGruppe, setNeueGruppe] = useState("");
   const [verlauf, setVerlauf] = useState<{ zeit: string; aktion: string; wer: string; details: Record<string, unknown> }[] | null>(null);
@@ -616,10 +619,27 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
             <button type="button" className="klein" onClick={() => navigiere("/eintritt?wie=" + k.id)}>
               {t("ad.wie_dieses")}
             </button>
+            <button type="button" className="klein" onClick={() => setOffen(offen === "wechsel" ? "" : "wechsel")}>
+              {t("leben.wechsel")}
+            </button>
             <button type="button" className="klein gefahr" onClick={() => setOffen(offen === "austritt" ? "" : "austritt")}>
               {t("ad.austritt")}
             </button>
           </div>
+          {offen === "wechsel" && (
+            <WechselFormular
+              mandant={mandant}
+              kontoId={k.id}
+              ouJetzt={k.ou}
+              onAbbrechen={() => setOffen("")}
+              onFertig={() => {
+                setOffen("");
+                setVorgangStand((x) => x + 1);
+                void ausfuehren(laden);
+                onGeaendert();
+              }}
+            />
+          )}
           {offen === "bearbeiten" && (
             <form
               className="unterpanel"
@@ -671,9 +691,15 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
               onSubmit={(e) => {
                 e.preventDefault();
                 fragen(t("ad.frage_austritt", k.name || k.anmeldename, austritt.datum || t("ad.heute")), t("ad.austritt"), () =>
-                  pflege("austritt", "POST", { datum: austritt.datum, gruppen_entfernen: austritt.gruppen }, t("ad.ok_austritt")).then(
-                    (ok) => ok && setOffen(""),
-                  ),
+                  pflege(
+                    "austritt",
+                    "POST",
+                    { datum: austritt.datum, gruppen_entfernen: austritt.gruppen },
+                    austritt.datum && austritt.datum > heute() ? t("leben.ok_austritt_geplant", austritt.datum) : t("ad.ok_austritt"),
+                  ).then((ok) => {
+                    if (ok) setOffen("");
+                    setVorgangStand((x) => x + 1);
+                  }),
                 );
               }}
             >
@@ -694,6 +720,7 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
               </div>
             </form>
           )}
+          <Vorgaenge mandant={mandant} kontoId={k.id} darf={d.darf_aendern} stand={vorgangStand} />
           {pw && (
             <form
               className="unterpanel"
@@ -867,10 +894,13 @@ export function Eintritt({ mandant }: { mandant: string }) {
     gruppen: [] as string[],
     grund: "",
     zugang_an_person: false,
+    nummer: null as number | null,
   };
   const [angewendet, setAngewendet] = useState("");
   const [f, setF] = useState(leer);
   const [loginHand, setLoginHand] = useState(false);
+  const loginHandRef = useRef(false);
+  loginHandRef.current = loginHand;
   const [ergebnis, setErgebnis] = useState<{ konto: AdKonto; kennwort?: string } | null>(null);
   const { ausfuehren, anzeige } = useMeldung(t);
   const schreibOUs = useMemo(() => {
@@ -937,6 +967,17 @@ export function Eintritt({ mandant }: { mandant: string }) {
       aktiv = false;
     };
   }, [f.ou_id, ous, angewendet, antrag, mandant]);
+  // Anmeldename nach der Namensregel des Mandanten (frei im Verzeichnis),
+  // solange er nicht von Hand geändert wurde.
+  useEffect(() => {
+    if (loginHand || !status?.anbindung || (!f.vorname && !f.nachname)) return;
+    const h = window.setTimeout(() => {
+      api<{ anmeldename: string; nummer?: number }>("POST", `/api/v1/ad/${mandant}/anmeldename`, { vorname: f.vorname, nachname: f.nachname })
+        .then((r) => setF((x) => (loginHandRef.current ? x : { ...x, anmeldename: r.anmeldename, nummer: r.nummer ?? null })))
+        .catch(() => undefined);
+    }, 350);
+    return () => window.clearTimeout(h);
+  }, [f.vorname, f.nachname, loginHand, mandant, status?.anbindung]);
   useEffect(() => {
     const wie = new URLSearchParams(window.location.search).get("wie");
     if (!wie || !ous.length || vorbild) return;
@@ -1065,7 +1106,7 @@ export function Eintritt({ mandant }: { mandant: string }) {
               <input
                 className="mono"
                 value={f.anmeldename}
-                onChange={(e) => (setLoginHand(true), setze("anmeldename", e.target.value))}
+                onChange={(e) => (setLoginHand(true), setF((x) => ({ ...x, anmeldename: e.target.value, nummer: null })))}
                 required
                 maxLength={20}
                 pattern="[A-Za-z0-9._\-]{1,20}"
@@ -1444,6 +1485,7 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
       )}
 
       {status.anbindung && ous && <Vorlagen mandant={mandant} ous={ous} freigaben={status.freigaben} />}
+      {status.anbindung && <Namensregel mandant={mandant} />}
 
       {bericht && (
         <section className="panel">

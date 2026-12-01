@@ -66,6 +66,8 @@ type wirksameVorlage struct {
 // effectiveTemplate führt die Vorlagen zusammen, die am Stichtag für die
 // OU targetDN gelten. rows haben aktuelle DNs (frisch aus dem Verzeichnis).
 func effectiveTemplate(rows []vorlageRow, targetDN string, day time.Time) wirksameVorlage {
+	// Nur das Datum zählt (gültig_ab ist ein Datum ohne Zeitzone).
+	day = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
 	out := wirksameVorlage{Stichtag: day.Format(dayFormat), Felder: map[string]wirksamEintrag{}, Gruppen: []wirksamGruppe{},
 		Ebenen: []string{}, Wechseln: true, Aktiv: true}
 	latest := map[string]vorlageRow{}

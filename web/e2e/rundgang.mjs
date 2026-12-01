@@ -110,12 +110,15 @@ if (process.env.OE_AD) {
       ou_id: ou("OU=Abteilung A,"), gueltig_ab: "2027-01-01", gruppen: [g("Laufwerk Archiv")], gruppen_ohne: [g("Laufwerk Projekte")], titel: "Sachbearbeitung", wechseln: true, aktiv: true,
     });
     await api("POST", `/api/v1/ad/${mandant}/leitungen`, { ou_id: ou("OU=Abteilung A,"), person_id: ich.id, gueltig_ab: "2026-01-01" });
+    const konten = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=eva.fuchs`)).text).konten ?? [];
+    if (konten[0]) await api("POST", `/api/v1/ad/${mandant}/konten/${konten[0].id}/wechsel`, { ou_id: ou("OU=Zweite,"), datum: "2027-04-01", gruppen_abgleichen: true });
     await api("POST", `/api/v1/antraege/${mandant}`, { art: "eintritt", daten: { vorname: "Lea", nachname: "Lang", beginn: "2027-02-01",
       ou_id: ou("OU=Abteilung A,"), titel: "Leitung Bau", gruppen: "Laufwerk Projekte", wie_konto: "eva.fuchs" } });
   }
 }
 
-const seiten = (process.env.OE_SEITEN ?? "/,/konten,/eintritt,/organisation,/antraege,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber")
+const kontoEva = process.env.OE_AD ? (JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=eva.fuchs`)).text).konten ?? [])[0]?.id : "";
+const seiten = (process.env.OE_SEITEN ?? "/,/konten," + (kontoEva ? "/konten/" + kontoEva + "," : "") + "/eintritt,/organisation,/antraege,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber")
   .split(",")
   .filter(Boolean);
 const befunde = [];
