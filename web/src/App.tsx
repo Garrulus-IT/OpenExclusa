@@ -479,12 +479,14 @@ export function App() {
   );
 }
 
-/** Feste Fußzeile der Familie: Produkt, Hersteller, Über-Seite. */
+/** Fußzeile: eigener Text des Erscheinungsbilds oder der der Familie; der
+ *  Link auf die Über-Seite (Lizenz, Quellcode) bleibt immer. */
 export function Fusszeile() {
   const t = useT();
+  const marke = useMarke();
   return (
     <footer className="fuss">
-      <span>OpenExclusa · Garrulus IT</span>
+      <span>{marke.fusszeile || "OpenExclusa · Garrulus IT"}</span>
       <a href={adresse("/ueber")} onClick={(e) => (e.preventDefault(), navigiere("/ueber"))}>
         {t("ueber.link")}
       </a>

@@ -3122,3 +3122,39 @@ input[type="color"] {
 .einrichtung .schritte {
   margin-top: var(--a4);
 }
+
+/* Bild der Anmeldeseite (Erscheinungsbild) */
+.anmelde-bild {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  margin: 0 auto var(--a4);
+  object-fit: contain;
+  border-radius: var(--r-gross);
+}
+
+/* Erscheinungsbild: Feinschliff */
+.feinschliff {
+  border: 1px solid var(--linie);
+  border-radius: var(--r-gross);
+  padding: var(--a3) var(--a4);
+}
+.feinschliff > summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.feinschliff[open] > summary {
+  margin-bottom: var(--a3);
+}
+.fein-gruppe {
+  margin-top: var(--a4);
+}
+.fein-farbe {
+  flex-wrap: nowrap;
+  gap: var(--a2);
+}
+.fein-farbe input[type="color"] {
+  inline-size: 2.25rem;
+  block-size: 2rem;
+  padding: 0;
+}

@@ -33,10 +33,12 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <h1>Handbuch (0.9.0)</h1>
 <nav aria-label="Inhalt"><p>Inhalt</p><ul>
 <li><a href="#rollen">Rollen</a></li>
+<li><a href="#installieren">Installieren</a></li>
 <li><a href="#einrichten-admin">Einrichten (Admin)</a></li>
 <li><a href="#alltag">Alltag</a></li>
 <li><a href="#mail">Mail</a></li>
 <li><a href="#erscheinungsbild">Erscheinungsbild</a></li>
+<li><a href="#installation-betreiber">Installation (Betreiber)</a></li>
 <li><a href="#sicherheit">Sicherheit</a></li>
 <li><a href="#was-im-audit-log-steht">Was im Audit-Log steht</a></li>
 </ul></nav>
@@ -51,6 +53,8 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <tr><td>Betreiber</td><td>eine Person der Installation: Mail-Server, Netzfreigabe, Vorgabe des Erscheinungsbilds, Anker der Audit-Kette</td></tr>
 </table></div>
 <p>Rollen gelten für einen Mandanten und alles darunter. Vergeben unter Verwaltung › Konten oder über eine Gruppe im Verzeichnis (Verwaltung › Verzeichnis, Gruppe → Rolle). Admins und Verwalter melden sich mit zweitem Faktor an.</p>
+<h2 id="installieren">Installieren</h2>
+<p><code>apt install ./openexclusa_&lt;version&gt;_amd64.deb</code> richtet alles selbst ein und gibt einen Link aus. Im Browser öffnen: Hauptmandant, erster Admin (zugleich Betreiber), Adresse und Zertifikat (eigene Wurzel oder eigenes Zertifikat). Danach lässt sich alles in der Oberfläche einstellen; Einzelheiten in <code>installation.md</code>.</p>
 <h2 id="einrichten-admin">Einrichten (Admin)</h2>
 <ol>
 <li><strong>Dienstkonto</strong> im AD anlegen und Rechte delegieren: <code>tools/ad/rechte-delegieren.ps1</code> (siehe <code>betrieb.md</code>). Für den Wechsel zwischen OUs zusätzlich mit dem Modus „Verschieben“.</li>
@@ -87,7 +91,9 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <h2 id="mail">Mail</h2>
 <p>Der Betreiber trägt den Mail-Server ein (Verwaltung › Installation; nur TLS oder STARTTLS mit gültigem Zertifikat) und schickt eine Testmail. Admins stellen je Mandant Absendername und Antwortadresse ein und können die Vorlagen (Deutsch und Englisch) anpassen. Platzhalter wie <code>{name}</code> oder <code>{anmeldename}</code> sind je Vorlage festgelegt; unbekannte lehnt OpenExclusa ab. Mails gehen über den Postausgang: Ist der Server nicht erreichbar, versucht OpenExclusa es später wieder (bis zu acht Mal). Der Postausgang ist unter Verwaltung › Mail zu sehen. Kennwörter stehen nie in einer Mail.</p>
 <h2 id="erscheinungsbild">Erscheinungsbild</h2>
-<p>Verwaltung › Erscheinungsbild: Name, Logo (SVG oder PNG), Markenfarbe, Leiste, Schrift, Siegel, Hinweis auf der Anmeldeseite, Name in Mails, Knopffarbe. OpenExclusa rechnet daraus die Farben für hell und dunkel und lehnt ab, was zu wenig Kontrast hätte oder sich mit den Zustandsfarben (grün, gelb, rot) verwechseln ließe. Fest bleiben die Zustandsfarben, der Fokusrahmen und die Fußzeile „OpenExclusa · Garrulus IT“. Der Betreiber setzt eine Vorgabe für die Installation und kann einzelne Felder sperren. Jede Änderung steht im Audit-Log; die letzten zehn Fassungen lassen sich zurückholen. Export und Import als <code>erscheinungsbild.json</code> mit Prüfsumme.</p>
+<p>Verwaltung › Erscheinungsbild: Name, Logo (SVG oder PNG), Markenfarbe, Leiste, Schrift (auch eine eigene als WOFF2), Siegel, Hinweis und Bild auf der Anmeldeseite, Favicon, Text der Fußzeile, Name in Mails, Knopffarbe. Im <strong>Feinschliff</strong> lässt sich jeder Wert einzeln setzen: jede Farbe für hell und dunkel (auch die Zustandsfarben), Schriftgrößen, Abstände und Rundungen. OpenExclusa rechnet die Farben, misst alle Kontraste und lehnt ab, was schlecht lesbar wäre oder Zustände (grün, gelb, rot) verwechselbar macht. Freies CSS gibt es nicht. Der Link „Über OpenExclusa“ mit Lizenz und Quellcode bleibt immer. Der Betreiber setzt eine Vorgabe für die Installation und kann einzelne Felder sperren. Jede Änderung steht im Audit-Log; die letzten zehn Fassungen lassen sich zurückholen. Export und Import als <code>erscheinungsbild.json</code> mit Prüfsumme.</p>
+<h2 id="installation-betreiber">Installation (Betreiber)</h2>
+<p>Verwaltung › Installation: Mail-Server, Netzfreigabe, Zwei-Faktor-Regel, Adresse und HTTPS-Zertifikat (eigene Wurzel, erneuert sich selbst, oder eigenes Zertifikat hochladen), <strong>Betriebsart</strong> (HTTPS durch OpenExclusa oder hinter einem Reverse Proxy mit vertrauten Proxies), Anker der Audit-Kette. Heikle Änderungen verlangen den aktuellen Code aus der App. Nach einer neuen Adresse oder Betriebsart startet der Dienst neu.</p>
 <h2 id="sicherheit">Sicherheit</h2>
 <ul>
 <li><strong>Drosselung:</strong> zu viele Änderungen in kurzer Zeit werden abgewiesen (Voreinstellung 20 je Minute, 200 je Stunde, einstellbar). Anträge, Aufträge und Vorschläge für Anmeldenamen sind fest begrenzt.</li>

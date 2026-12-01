@@ -5,7 +5,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { qrMitRand } from "./qr";
 import { api, ApiError, setCsrf } from "./api";
 import { useT, useTexte } from "./texte";
-import { logoAdresse, useMarke } from "./markeLaufzeit";
+import { dateiAdresse, logoAdresse, useMarke } from "./markeLaufzeit";
 import { Fusszeile } from "./App";
 
 // QR-Code als SVG aus der Modulmatrix (eigener Kodierer, qr.ts), ohne
@@ -58,6 +58,7 @@ function Kopf() {
   const marke = useMarke();
   return (
     <div className="marke-kopf">
+      {marke.dateien.anmeldebild && <img className="anmelde-bild" src={dateiAdresse(marke, "anmeldebild")} alt="" />}
       {marke.logo.hell ? (
         <span className="logo-platte gross">
           <img src={logoAdresse(marke, false)} alt="" />

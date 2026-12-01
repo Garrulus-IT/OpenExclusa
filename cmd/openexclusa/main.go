@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata"
@@ -49,6 +50,8 @@ Befehle:
   starten      Server starten (OPENEXCLUSA_DB, Rolle in openexclusa_app, und
                OPENEXCLUSA_DB_DIENST, Rolle in openexclusa_dienst)
   betreiber    Betreiber festlegen, entziehen oder anzeigen (OPENEXCLUSA_DB_EIGENTUEMER)
+  betriebsart-zuruecksetzen  die im Browser eingestellte Betriebsart „hinter einem Reverse Proxy“
+               löschen: wieder HTTPS durch OpenExclusa (Notfall, OPENEXCLUSA_DB_EIGENTUEMER)
   entsperren   Sperren nach Fehlversuchen für ein Konto aufheben (-email; OPENEXCLUSA_DB_EIGENTUEMER)
   zweifaktor-zuruecksetzen  Zwei-Faktor-Anmeldung eines Kontos zurücksetzen (-email; OPENEXCLUSA_DB_EIGENTUEMER)
   audit-pruefen  Hash-Kette des Audit-Logs prüfen, mit -anker <datei> auch gegen einen
@@ -94,6 +97,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = cmdServe(ctx, args[1:])
 	case "betreiber":
 		err = cmdOperator(ctx, args[1:], stdout)
+	case "betriebsart-zuruecksetzen":
+		err = cmdResetMode(ctx, args[1:], stdout)
 	case "entsperren":
 		err = cmdUnlock(ctx, args[1:], stdout)
 	case "zweifaktor-zuruecksetzen":
@@ -527,6 +532,28 @@ func cmdServe(ctx context.Context, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	// Betriebsart aus dem Browser (Verwaltung › Installation), wenn die
+	// Startoptionen keine Adresse nennen.
+	fromEnv := bu != nil
+	if !fromEnv {
+		b, err := server.ReadBetrieb(ctx, svc)
+		if err != nil {
+			return err
+		}
+		if b.ProxyURL != "" {
+			if bu, err = url.Parse(b.ProxyURL); err != nil {
+				return err
+			}
+			if *addr == "" {
+				*addr = b.ProxyAdresse
+			}
+			for _, n := range b.VertrauteProxies {
+				if pf, err := netip.ParsePrefix(n); err == nil {
+					trusted = append(trusted, pf)
+				}
+			}
+		}
+	}
 	if bu == nil {
 		return serveOwnHTTPS(ctx, *addr, pool, svc, key)
 	}
@@ -535,7 +562,10 @@ func cmdServe(ctx context.Context, args []string) error {
 	if *addr == "" {
 		*addr = "127.0.0.1:8080"
 	}
-	srv, err := server.New(server.Config{BaseURL: bu, TrustedProxies: trusted}, pool, svc, key)
+	restartCh := make(chan struct{})
+	var restartOnce sync.Once
+	srv, err := server.New(server.Config{BaseURL: bu, TrustedProxies: trusted, ModeFromEnv: fromEnv,
+		Restart: func() { restartOnce.Do(func() { close(restartCh) }) }}, pool, svc, key)
 	if err != nil {
 		return err
 	}
@@ -569,12 +599,44 @@ func cmdServe(ctx context.Context, args []string) error {
 		errc <- hs.Serve(ln)
 	}()
 	slog.Info("OpenExclusa läuft", "adresse", ln.Addr().String(), "basis", bu.String(), "version", version.Version)
+	restarting := false
 	select {
 	case err := <-errc:
 		return err
 	case <-ctx.Done():
+	case <-restartCh:
+		restarting = true
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return hs.Shutdown(sctx)
+	if err := hs.Shutdown(sctx); err != nil {
+		return err
+	}
+	if restarting {
+		return errRestart
+	}
+	return nil
+}
+
+// cmdResetMode: Notausgang, wenn die im Browser eingestellte Betriebsart
+// „hinter einem Reverse Proxy“ den Zugang versperrt.
+func cmdResetMode(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 {
+		return errors.New("betriebsart-zuruecksetzen hat keine Optionen")
+	}
+	conn, err := connectEnv(ctx, "OPENEXCLUSA_DB_EIGENTUEMER")
+	if err != nil {
+		return err
+	}
+	defer conn.Close(ctx)
+	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE openexclusa.settings SET proxy_url = NULL, proxy_adresse = NULL, vertraute_proxies = NULL, updated_at = now()`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SELECT openexclusa.audit_write(NULL, 'installation.betriebsart', '{"zurueckgesetzt": true, "quelle": "befehl"}'::jsonb)`); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Betriebsart zurückgesetzt: HTTPS durch OpenExclusa. Bitte den Dienst neu starten (systemctl restart openexclusa).")
+		return nil
+	})
 }
