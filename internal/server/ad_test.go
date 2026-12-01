@@ -77,7 +77,7 @@ func TestADUeberAPI(t *testing.T) {
 	if code, _ := verw.do(http.MethodPost, base+"/freigaben", map[string]string{"ou_id": testOU, "modus": "schreiben"}); code != http.StatusForbidden {
 		t.Fatalf("Verwalter legt Freigabe an: %d", code)
 	}
-	for _, r := range []struct{ ou, mode string }{{testOU, "schreiben"}, {mitOU, "lesen"}, {gruppenOU, "lesen"}} {
+	for _, r := range []struct{ ou, mode string }{{testOU, "schreiben"}, {mitOU, "lesen"}, {gruppenOU, "schreiben"}} {
 		if code, body := admin.do(http.MethodPost, base+"/freigaben", map[string]string{"ou_id": r.ou, "modus": r.mode}); code != http.StatusCreated {
 			t.Fatalf("Freigabe: %d %s", code, body)
 		}

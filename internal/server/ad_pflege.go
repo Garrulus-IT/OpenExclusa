@@ -173,8 +173,8 @@ func (s *Server) handleADMembership(w http.ResponseWriter, r *http.Request) {
 		adFail(w, "ad gruppe", err)
 		return
 	}
-	if !c.inScope(ge.DN, false) {
-		writeError(w, http.StatusBadRequest, "Eine Gruppe liegt außerhalb der freigegebenen OUs.")
+	if !c.inScope(ge.DN, true) {
+		writeError(w, http.StatusBadRequest, "Eine Gruppe liegt außerhalb der zum Ändern freigegebenen OUs.")
 		return
 	}
 	guid, _ := ad.ParseGUID(a.GUID)
@@ -225,13 +225,10 @@ func (s *Server) handleADExit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := sessionFrom(r.Context()).UserID
-	// Stichtag in der Zukunft: Ablaufdatum und Vermerk sofort, Gruppen und
-	// Deaktivieren erledigt der Hintergrundlauf am Tag.
-	res, err := performExit(c, a, day, in.GruppenEntfernen, true)
-	if err != nil {
-		adFail(w, "ad austritt", err)
-		return
-	}
+	// Stichtag in der Zukunft: erst den Vorgang planen (scheitert, wenn schon
+	// einer geplant ist, ohne dass sich im Verzeichnis etwas geändert hat),
+	// dann Ablaufdatum und Vermerk sofort; Gruppen und Deaktivieren erledigt
+	// der Hintergrundlauf am Tag.
 	planned := ""
 	if day.After(todayBerlin()) {
 		planned, err = s.planOperation(r.Context(), userID, c, a, "austritt", *day, map[string]any{"gruppen_entfernen": in.GruppenEntfernen,
@@ -240,6 +237,21 @@ func (s *Server) handleADExit(w http.ResponseWriter, r *http.Request) {
 			writeDBError(w, "ad austritt", err)
 			return
 		}
+	}
+	res, err := performExit(c, a, day, in.GruppenEntfernen, true)
+	if err != nil {
+		if planned != "" {
+			if e := s.withUser(context.WithoutCancel(r.Context()), userID, func(tx pgx.Tx) error {
+				_, err := tx.Exec(r.Context(), `SELECT openexclusa.ad_vorgang_abbrechen($1)`, planned)
+				return err
+			}); e != nil {
+				slog.Warn("ad austritt", "vorgang", planned, "fehler", e)
+			}
+		}
+		s.adProtocol(r.Context(), userID, c.Tenant, "ad.konto.austritt", map[string]any{"konto": a.DN, "anmeldename": a.Login, "id": a.GUID,
+			"datum": in.Datum, "schritte": res.Steps, "fehler": []string{err.Error()}})
+		adFail(w, "ad austritt", err)
+		return
 	}
 	after, err := c.dir.Account(mustGUID(a.GUID))
 	if err != nil {

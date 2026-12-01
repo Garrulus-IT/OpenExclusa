@@ -738,8 +738,8 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		e, err := c.dir.ByGUID(gg, []string{"objectClass"})
-		if err != nil || !c.inScope(e.DN, false) {
-			writeError(w, http.StatusBadRequest, "Eine Gruppe liegt außerhalb der freigegebenen OUs.")
+		if err != nil || !c.inScope(e.DN, true) {
+			writeError(w, http.StatusBadRequest, "Eine Gruppe liegt außerhalb der zum Ändern freigegebenen OUs.")
 			return
 		}
 		n.Groups = append(n.Groups, gg)
@@ -786,7 +786,7 @@ func (s *Server) handleADGroups(w http.ResponseWriter, r *http.Request) {
 		adFail(w, "ad gruppen", errNoDirectory)
 		return
 	}
-	list, err := c.dir.Groups(c.scope(false), 1000)
+	list, err := c.dir.Groups(c.scope(true), 1000)
 	if err != nil {
 		adFail(w, "ad gruppen", err)
 		return

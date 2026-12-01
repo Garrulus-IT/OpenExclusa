@@ -15,7 +15,7 @@ CREATE TABLE openexclusa.ad_sicherheit (
 );
 ALTER TABLE openexclusa.ad_sicherheit ENABLE ROW LEVEL SECURITY;
 CREATE POLICY ad_sicherheit_select ON openexclusa.ad_sicherheit FOR SELECT TO openexclusa_app
-    USING (tenant_id IN (SELECT openexclusa.visible_tenants()));
+    USING (tenant_id IN (SELECT openexclusa.tenants_with_role(ARRAY['admin', 'verwalter', 'leser'])));
 CREATE POLICY ad_sicherheit_write ON openexclusa.ad_sicherheit FOR ALL TO openexclusa_app
     USING (tenant_id IN (SELECT openexclusa.admin_tenants())) WITH CHECK (tenant_id IN (SELECT openexclusa.admin_tenants()));
 GRANT SELECT, INSERT ON openexclusa.ad_sicherheit TO openexclusa_app;
@@ -35,21 +35,27 @@ REVOKE ALL ON FUNCTION openexclusa.ad_sicherheit_audit() FROM PUBLIC;
 CREATE TRIGGER ad_sicherheit_audit AFTER INSERT OR UPDATE ON openexclusa.ad_sicherheit
     FOR EACH ROW EXECUTE FUNCTION openexclusa.ad_sicherheit_audit();
 
--- Einstellungen, die für den Mandanten gelten: eigene oder die des
--- nächsten übergeordneten Mandanten.
-CREATE FUNCTION openexclusa.ad_sicherheit_fuer(p_tenant uuid) RETURNS TABLE(vier_augen text[], drossel_minute integer, drossel_stunde integer)
+-- Einstellungen, die für den Mandanten gelten: die eigenen und die aller
+-- übergeordneten Mandanten zusammen, und zwar die strengeren: alle
+-- Vier-Augen-Aktionen und die kleinsten Grenzen der Drosselung. Ein
+-- Untermandant kann die Vorgabe von oben also nur verschärfen. p_ab_tiefe 1
+-- liefert nur die Vorgabe von oben (für die Anzeige).
+CREATE FUNCTION openexclusa.ad_sicherheit_fuer(p_tenant uuid, p_ab_tiefe integer DEFAULT 0)
+        RETURNS TABLE(vier_augen text[], drossel_minute integer, drossel_stunde integer, vorhanden boolean)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'openexclusa'
     AS $$
-    SELECT coalesce(x.vier_augen, '{}'), coalesce(x.drossel_minute, 20), coalesce(x.drossel_stunde, 200)
-      FROM (SELECT 1) one
-      LEFT JOIN LATERAL (SELECT s.* FROM openexclusa.ad_sicherheit s
-                           JOIN openexclusa.tenant_closure c ON c.ancestor = s.tenant_id AND c.descendant = p_tenant
-                          ORDER BY c.depth LIMIT 1) x ON true
-     WHERE p_tenant IN (SELECT openexclusa.visible_tenants())
+    WITH kette AS (
+        SELECT s.* FROM openexclusa.ad_sicherheit s
+          JOIN openexclusa.tenant_closure c ON c.ancestor = s.tenant_id AND c.descendant = p_tenant AND c.depth >= p_ab_tiefe)
+    SELECT coalesce((SELECT array_agg(DISTINCT a ORDER BY a) FROM kette k, unnest(k.vier_augen) a), '{}'),
+           coalesce((SELECT min(k.drossel_minute) FROM kette k), 20),
+           coalesce((SELECT min(k.drossel_stunde) FROM kette k), 200),
+           EXISTS (SELECT 1 FROM kette)
+     WHERE p_tenant IN (SELECT openexclusa.tenants_with_role(ARRAY['admin', 'verwalter', 'leser']))
 $$;
-REVOKE ALL ON FUNCTION openexclusa.ad_sicherheit_fuer(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION openexclusa.ad_sicherheit_fuer(uuid) TO openexclusa_app;
+REVOKE ALL ON FUNCTION openexclusa.ad_sicherheit_fuer(uuid, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION openexclusa.ad_sicherheit_fuer(uuid, integer) TO openexclusa_app;
 
 -- Vier-Augen: eine Aktion wartet auf eine zweite Person. Gespeichert ist die
 -- Anfrage ohne Kennwort; ausgeführt wird sie im Namen der Person, die
@@ -62,6 +68,10 @@ CREATE TABLE openexclusa.ad_bestaetigungen (
     konto_id text DEFAULT '' NOT NULL,
     konto_name text DEFAULT '' NOT NULL,
     daten jsonb NOT NULL,
+    -- anzeige: was die zweite Person vor dem Bestätigen sieht (Feld, Wert,
+    -- bei Angaben alt → neu; OUs und Gruppen als Namen), beim Beantragen
+    -- aus daten erzeugt.
+    anzeige jsonb DEFAULT '[]' NOT NULL,
     beantragt_von uuid NOT NULL REFERENCES openexclusa.users (id),
     beantragt_am timestamp with time zone DEFAULT now() NOT NULL,
     status text DEFAULT 'offen' NOT NULL,
@@ -74,6 +84,7 @@ CREATE TABLE openexclusa.ad_bestaetigungen (
     CONSTRAINT ad_bestaetigungen_konto_check CHECK (konto_id ~ '^([0-9a-f-]{36})?$' AND char_length(konto_name) <= 300),
     CONSTRAINT ad_bestaetigungen_daten_check CHECK (jsonb_typeof(daten) = 'object' AND octet_length(daten::text) <= 8192
         AND NOT daten ? 'kennwort'),
+    CONSTRAINT ad_bestaetigungen_anzeige_check CHECK (jsonb_typeof(anzeige) = 'array' AND octet_length(anzeige::text) <= 16384),
     CONSTRAINT ad_bestaetigungen_status_check CHECK (status IN ('offen', 'laeuft', 'ausgefuehrt', 'abgelehnt', 'fehler', 'abgelaufen'))
 );
 CREATE INDEX ad_bestaetigungen_offen ON openexclusa.ad_bestaetigungen (tenant_id, status, beantragt_am);
@@ -85,7 +96,7 @@ CREATE POLICY ad_bestaetigungen_insert ON openexclusa.ad_bestaetigungen FOR INSE
     WITH CHECK (tenant_id IN (SELECT openexclusa.tenants_with_role(ARRAY['admin', 'verwalter']))
                 AND beantragt_von = openexclusa.current_user_id() AND status = 'offen' AND entschieden_von IS NULL);
 GRANT SELECT ON openexclusa.ad_bestaetigungen TO openexclusa_app;
-GRANT INSERT (tenant_id, art, pfad, konto_id, konto_name, daten, beantragt_von) ON openexclusa.ad_bestaetigungen TO openexclusa_app;
+GRANT INSERT (tenant_id, art, pfad, konto_id, konto_name, daten, anzeige, beantragt_von) ON openexclusa.ad_bestaetigungen TO openexclusa_app;
 
 CREATE FUNCTION openexclusa.ad_bestaetigungen_audit() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
@@ -152,6 +163,22 @@ END
 $$;
 REVOKE ALL ON FUNCTION openexclusa.ad_bestaetigung_ergebnis(uuid, text, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION openexclusa.ad_bestaetigung_ergebnis(uuid, text, jsonb) TO openexclusa_app;
+
+-- Hängengebliebene Ausführungen (Absturz, Abbruch): nach einer Stunde
+-- „fehler“ mit Hinweis, damit nichts unbemerkt im Zustand „läuft“ bleibt.
+CREATE FUNCTION openexclusa.ad_bestaetigungen_aufraeumen() RETURNS integer
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'openexclusa'
+    AS $$
+    WITH x AS (
+        UPDATE openexclusa.ad_bestaetigungen SET status = 'fehler',
+               ergebnis = jsonb_build_object('fehler', 'Ausführung abgebrochen; bitte im Verzeichnis prüfen, ob die Änderung angekommen ist')
+         WHERE status = 'laeuft' AND entschieden_am < now() - interval '1 hour'
+        RETURNING 1)
+    SELECT count(*)::integer FROM x
+$$;
+REVOKE ALL ON FUNCTION openexclusa.ad_bestaetigungen_aufraeumen() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION openexclusa.ad_bestaetigungen_aufraeumen() TO openexclusa_dienst;
 
 -- Ablehnen: zweite Person; die eigene Anfrage zurückziehen darf man selbst.
 CREATE FUNCTION openexclusa.ad_bestaetigung_ablehnen(p_id uuid) RETURNS void

@@ -49,7 +49,7 @@ Befehle:
   entsperren   Sperren nach Fehlversuchen für ein Konto aufheben (-email; OPENEXCLUSA_DB_EIGENTUEMER)
   zweifaktor-zuruecksetzen  Zwei-Faktor-Anmeldung eines Kontos zurücksetzen (-email; OPENEXCLUSA_DB_EIGENTUEMER)
   audit-pruefen  Hash-Kette des Audit-Logs prüfen, mit -anker <datei> auch gegen einen
-               exportierten Anker (OPENEXCLUSA_DB_EIGENTUEMER)
+               exportierten Anker, mit -schluessel auch dessen Signatur (OPENEXCLUSA_DB_EIGENTUEMER)
   erscheinungsbild  erscheinungsbild.json als Vorgabe der Installation einspielen
                (-datei <pfad>; gleiche Prüfungen wie in der Oberfläche; OPENEXCLUSA_DB_EIGENTUEMER)
   pruefen      Installation prüfen: Einstellungen, Schlüssel, Datenbank, Rolle, Schema,
@@ -372,6 +372,7 @@ func cmd2FAReset(ctx context.Context, args []string, out io.Writer) error {
 func cmdAuditVerify(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("audit-pruefen", flag.ContinueOnError)
 	anchor := fs.String("anker", "", "Anker-Datei (audit-anker-<nummer>.json) zusätzlich prüfen")
+	keyFile := fs.String("schluessel", "", "Hauptschlüssel: prüft auch die Signatur der Anker-Datei")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -384,6 +385,16 @@ func cmdAuditVerify(ctx context.Context, args []string, out io.Writer) error {
 		}
 		if seq, hash, err = server.VerifyAnchorFile(b); err != nil {
 			return err
+		}
+		if *keyFile != "" {
+			key, err := auth.LoadKeyFile(*keyFile)
+			if err != nil {
+				return err
+			}
+			if !server.AnchorSigned(key, b) {
+				return errors.New("Signatur der Anker-Datei stimmt nicht: Sie stammt nicht von dieser Installation oder wurde verändert")
+			}
+			fmt.Fprintln(out, "Signatur der Anker-Datei stimmt.")
 		}
 	}
 	conn, err := connectEnv(ctx, "OPENEXCLUSA_DB_EIGENTUEMER")

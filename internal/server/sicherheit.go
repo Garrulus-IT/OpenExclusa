@@ -14,6 +14,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -113,7 +116,8 @@ func (s *Server) gateWrite(w http.ResponseWriter, r *http.Request, c *adContext,
 		writeDBError(w, "sicherheit", err)
 		return true
 	}
-	if !s.writes.allow(userID, st.PerMinute, st.PerHour, s.now()) {
+	// Bei einer Bestätigung hat handleConfirmRun die Drosselung schon gezählt.
+	if approvalFrom(ctx) == nil && !s.writes.allow(userID, st.PerMinute, st.PerHour, s.now()) {
 		s.adProtocol(ctx, userID, c.Tenant, "ad.drosselung", map[string]any{"art": art, "id": a.GUID, "minute": st.PerMinute, "stunde": st.PerHour})
 		writeError(w, http.StatusTooManyRequests, "Zu viele Änderungen in kurzer Zeit. Bitte kurz warten; die Grenze stellt ein Admin unter Verwaltung › Active Directory ein.")
 		return true
@@ -143,11 +147,12 @@ func (s *Server) gateWrite(w http.ResponseWriter, r *http.Request, c *adContext,
 		}
 		path = "konten/" + strings.ToLower(a.GUID) + "/" + action
 	}
+	shown := describeRequest(c, a, data)
 	var id string
 	err = s.withUser(ctx, userID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `INSERT INTO openexclusa.ad_bestaetigungen (tenant_id, art, pfad, konto_id, konto_name, daten, beantragt_von)
-			VALUES ($1, $2, $3, $4, $5, $6, openexclusa.current_user_id()) RETURNING id::text`,
-			c.Tenant, art, path, strings.ToLower(a.GUID), firstNonEmpty(a.Login, str(data["anmeldename"])), data).Scan(&id)
+		return tx.QueryRow(ctx, `INSERT INTO openexclusa.ad_bestaetigungen (tenant_id, art, pfad, konto_id, konto_name, daten, anzeige, beantragt_von)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, openexclusa.current_user_id()) RETURNING id::text`,
+			c.Tenant, art, path, strings.ToLower(a.GUID), firstNonEmpty(a.Login, str(data["anmeldename"])), data, shown).Scan(&id)
 	})
 	if err != nil {
 		writeDBError(w, "vier augen", err)
@@ -155,6 +160,88 @@ func (s *Server) gateWrite(w http.ResponseWriter, r *http.Request, c *adContext,
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"bestaetigung": id, "zustand": "wartet"})
 	return true
+}
+
+// shownField ist eine Zeile dessen, was die zweite Person bestätigt.
+type shownField struct {
+	Field string `json:"feld"`
+	Old   string `json:"alt,omitempty"`
+	Value string `json:"wert"`
+}
+
+var guidValue = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// describeRequest macht aus den gespeicherten Daten einer Anfrage lesbare
+// Zeilen: jedes Feld (Kennungen von OUs und Gruppen aufgelöst zum DN, bei
+// Angaben alt → neu), damit die zweite Person sieht, was sie freigibt. Die
+// Zeilen ergeben sich vollständig aus daten; ausgeführt wird genau daten.
+func describeRequest(c *adContext, a ad.Account, data map[string]any) []shownField {
+	resolve := func(v string) string {
+		if !guidValue.MatchString(v) || c.dir == nil {
+			return v
+		}
+		raw, err := ad.ParseGUID(v)
+		if err != nil {
+			return v
+		}
+		if e, err := c.dir.ByGUID(raw, []string{"distinguishedName"}); err == nil {
+			return e.DN
+		}
+		return v + " (nicht gefunden)"
+	}
+	var format func(v any) string
+	format = func(v any) string {
+		switch x := v.(type) {
+		case nil:
+			return ""
+		case string:
+			return resolve(x)
+		case bool:
+			if x {
+				return "ja"
+			}
+			return "nein"
+		case float64:
+			return strconv.FormatFloat(x, 'f', -1, 64)
+		case []any:
+			parts := make([]string, 0, len(x))
+			for _, y := range x {
+				parts = append(parts, format(y))
+			}
+			return strings.Join(parts, "; ")
+		}
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	current := map[string]string{"titel": a.Title, "abteilung": a.Department, "telefon": a.Phone, "mobil": a.Mobile, "mail": a.Mail,
+		"buero": a.Office, "beschreibung": a.Description}
+	keys := make([]string, 0, len(data))
+	for k := range data {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := []shownField{}
+	for _, k := range keys {
+		if k == "kennwort" {
+			continue
+		}
+		if f, ok := data[k].(map[string]any); ok && k == "felder" {
+			sub := make([]string, 0, len(f))
+			for n := range f {
+				sub = append(sub, n)
+			}
+			sort.Strings(sub)
+			for _, n := range sub {
+				out = append(out, shownField{Field: n, Old: current[n], Value: format(f[n])})
+			}
+			continue
+		}
+		out = append(out, shownField{Field: k, Value: format(data[k])})
+	}
+	if a.DN != "" {
+		out = append([]shownField{{Field: "konto", Value: a.DN}}, out...)
+	}
+	return out
 }
 
 func firstNonEmpty(xs ...string) string {
@@ -172,6 +259,7 @@ type bestaetigung struct {
 	Konto      string         `json:"konto_id,omitempty"`
 	Name       string         `json:"konto"`
 	Daten      map[string]any `json:"daten"`
+	Anzeige    []shownField   `json:"anzeige"`
 	Von        string         `json:"von"`
 	VonID      string         `json:"von_id"`
 	Am         time.Time      `json:"beantragt_am"`
@@ -196,7 +284,7 @@ func (s *Server) handleConfirmList(w http.ResponseWriter, r *http.Request) {
 		if role == nil || (*role != "admin" && *role != "verwalter") {
 			return 0, nil, errNotFound
 		}
-		rows, err := tx.Query(ctx, `SELECT b.id::text, b.art, b.konto_id, b.konto_name, b.daten, coalesce(p.name, ''), b.beantragt_von::text,
+		rows, err := tx.Query(ctx, `SELECT b.id::text, b.art, b.konto_id, b.konto_name, b.daten, b.anzeige, coalesce(p.name, ''), b.beantragt_von::text,
 				b.beantragt_am, b.status, b.beantragt_von = openexclusa.current_user_id(), coalesce(q.name, ''), b.ergebnis,
 				b.beantragt_am < now() - interval '7 days'
 			FROM openexclusa.ad_bestaetigungen b
@@ -211,7 +299,7 @@ func (s *Server) handleConfirmList(w http.ResponseWriter, r *http.Request) {
 		out := []bestaetigung{}
 		for rows.Next() {
 			var b bestaetigung
-			if err := rows.Scan(&b.ID, &b.Art, &b.Konto, &b.Name, &b.Daten, &b.Von, &b.VonID, &b.Am, &b.Status, &b.Eigene, &b.Entschied,
+			if err := rows.Scan(&b.ID, &b.Art, &b.Konto, &b.Name, &b.Daten, &b.Anzeige, &b.Von, &b.VonID, &b.Am, &b.Status, &b.Eigene, &b.Entschied,
 				&b.Ergebnis, &b.Abgelaufen); err != nil {
 				return 0, nil, err
 			}
@@ -250,9 +338,20 @@ func (s *Server) handleConfirmRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Ungültige ID.")
 		return
 	}
+	// Drosselung vor dem Übernehmen: Gedrosselt bleibt die Anfrage offen.
+	st, err := s.securityFor(ctx, sess.UserID, tenant)
+	if err != nil {
+		writeDBError(w, "vier augen", err)
+		return
+	}
+	if !s.writes.allow(sess.UserID, st.PerMinute, st.PerHour, s.now()) {
+		writeError(w, http.StatusTooManyRequests, "Zu viele Änderungen in kurzer Zeit. Bitte kurz warten; die Grenze stellt ein Admin unter Verwaltung › Active Directory ein.")
+		return
+	}
 	var art, path, requester string
 	var data map[string]any
-	err := s.withUser(ctx, sess.UserID, func(tx pgx.Tx) error {
+	expired := false
+	err = s.withUser(ctx, sess.UserID, func(tx pgx.Tx) error {
 		var t string
 		if err := tx.QueryRow(ctx, `SELECT tenant_id::text FROM openexclusa.ad_bestaetigungen WHERE id = $1`, id).Scan(&t); err != nil {
 			return err
@@ -263,7 +362,10 @@ func (s *Server) handleConfirmRun(w http.ResponseWriter, r *http.Request) {
 		err := tx.QueryRow(ctx, `SELECT art, pfad, daten, beantragt_von::text FROM openexclusa.ad_bestaetigung_uebernehmen($1)`, id).
 			Scan(&art, &path, &data, &requester)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return &apiError{http.StatusGone, "Die Anfrage ist älter als sieben Tage und verfallen."}
+			// Verfallen: Den Status „abgelaufen“ festschreiben (kein Fehler,
+			// sonst rollt die Transaktion ihn zurück).
+			expired = true
+			return nil
 		}
 		var pe *pgconn.PgError
 		if errors.As(err, &pe) && pe.Code == "42501" {
@@ -274,10 +376,16 @@ func (s *Server) handleConfirmRun(w http.ResponseWriter, r *http.Request) {
 		}
 		return err
 	})
+	if err == nil && expired {
+		err = &apiError{http.StatusGone, "Die Anfrage ist älter als sieben Tage und verfallen."}
+	}
 	if err != nil {
 		writeDBError(w, "vier augen", err)
 		return
 	}
+	// Ab hier nicht mehr abbrechen, wenn der Browser die Verbindung trennt:
+	// Die Änderung im Verzeichnis und ihr Ergebnis gehören zusammen.
+	ctx = context.WithoutCancel(ctx)
 	body, _ := json.Marshal(data)
 	req := r.Clone(context.WithValue(ctx, fourEyesKeyT{}, &fourEyesApproval{ID: id, RequestedBy: requester}))
 	req.Body = io.NopCloser(bytes.NewReader(body))
@@ -361,8 +469,20 @@ func (s *Server) handleSecurityGet(w http.ResponseWriter, r *http.Request) {
 		}
 		var own bool
 		tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM openexclusa.ad_sicherheit WHERE tenant_id = $1)`, tenant).Scan(&own)
-		return http.StatusOK, map[string]any{"vier_augen": st.FourEyes, "drossel_minute": st.PerMinute, "drossel_stunde": st.PerHour,
-			"eigene": own, "aktionen": fourEyesActions, "darf_aendern": *role == "admin"}, nil
+		// Vorgabe der übergeordneten Mandanten: Sie lässt sich hier nur
+		// verschärfen, nicht lockern.
+		var up securitySettings
+		var have bool
+		if err := tx.QueryRow(ctx, `SELECT vier_augen, drossel_minute, drossel_stunde, vorhanden FROM openexclusa.ad_sicherheit_fuer($1, 1)`, tenant).
+			Scan(&up.FourEyes, &up.PerMinute, &up.PerHour, &have); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return 0, nil, err
+		}
+		out := map[string]any{"vier_augen": st.FourEyes, "drossel_minute": st.PerMinute, "drossel_stunde": st.PerHour,
+			"eigene": own, "aktionen": fourEyesActions, "darf_aendern": *role == "admin"}
+		if have {
+			out["vorgabe"] = up
+		}
+		return http.StatusOK, out, nil
 	})
 }
 
@@ -468,6 +588,18 @@ func VerifyAnchorFile(b []byte) (seq int64, hash []byte, err error) {
 	return a.Nummer, h, nil
 }
 
+// AnchorSigned prüft die Signatur einer Anker-Datei mit dem Hauptschlüssel
+// (für audit-pruefen -anker … -schluessel …).
+func AnchorSigned(master, file []byte) bool {
+	var a auditAnchor
+	if json.Unmarshal(file, &a) != nil {
+		return false
+	}
+	m := hmac.New(sha256.New, deriveKey(deriveKey(master, "openexclusa secretbox v1"), "openexclusa audit-anker v1"))
+	m.Write([]byte(a.payload()))
+	return hmac.Equal([]byte(hex.EncodeToString(m.Sum(nil))), []byte(strings.ToLower(a.Signatur)))
+}
+
 func (s *Server) handleAnchorVerify(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
 	if err != nil {
@@ -497,7 +629,9 @@ func (s *Server) handleAnchorVerify(w http.ResponseWriter, r *http.Request) {
 		if err := tx.QueryRow(ctx, `SELECT ergebnis, bruch FROM openexclusa.audit_anker_pruefen($1, $2)`, seq, hash).Scan(&result, &brk); err != nil {
 			return 0, nil, err
 		}
-		return http.StatusOK, map[string]any{"ergebnis": result, "bruch": brk, "signatur_gueltig": signed, "nummer": seq}, nil
+		// ok heißt: Kette passt und die Datei stammt von dieser Installation.
+		ok := result == "ok" && signed
+		return http.StatusOK, map[string]any{"ergebnis": result, "bruch": brk, "signatur_gueltig": signed, "nummer": seq, "ok": ok}, nil
 	})
 }
 

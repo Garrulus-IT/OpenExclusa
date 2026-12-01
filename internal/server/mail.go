@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -166,16 +167,9 @@ func (s *Server) queueMailErr(ctx context.Context, tenant, kind, to, lang string
 		all[k] = v
 	}
 	subject := renderMail(tpl.Subject, all, true)
-	if len(subject) > 200 {
-		subject = subject[:200]
-	}
-	body := renderMail(tpl.Body, all, false)
-	if len(body) > mail.MaxText {
-		body = body[:mail.MaxText]
-	}
-	if len(name) > 100 {
-		name = name[:100]
-	}
+	subject = cutUTF8(subject, 200)
+	body := cutUTF8(renderMail(tpl.Body, all, false), mail.MaxText)
+	name = cutUTF8(name, 100)
 	var tid any
 	if tenant != "" {
 		tid = tenant
@@ -233,7 +227,7 @@ func (s *Server) SendMails(ctx context.Context) error {
 	if e.Host == "" || e.Absender == "" {
 		return nil
 	}
-	rows, err := s.svc.Query(ctx, `SELECT id::text, recipient, subject, body, brand_name, button FROM openexclusa.mail_due(20)`)
+	rows, err := s.svc.Query(ctx, `SELECT id::text, recipient, subject, body, brand_name, button FROM openexclusa.mail_due(10)`)
 	if err != nil {
 		return err
 	}
@@ -252,7 +246,7 @@ func (s *Server) SendMails(ctx context.Context) error {
 		return err
 	}
 	for _, d := range list {
-		n := mail.Nachricht{An: []string{d.to}, Betreff: d.subject, Text: d.body, HTML: mailHTML(d.name, d.button, d.body)}
+		n := mail.Nachricht{An: []string{d.to}, Betreff: d.subject, Text: d.body, HTML: mailHTML(d.name, d.button, s.cfg.BaseURL.String(), d.body)}
 		err := mail.Sende(ctx, e, s.mailDial(), n, newMessageID())
 		msg := ""
 		if err != nil {
@@ -529,8 +523,10 @@ func (s *Server) handleMailTest(w http.ResponseWriter, r *http.Request) {
 }
 
 // notifyAccessFromDirectory liest das Konto frisch aus dem Verzeichnis (nicht
-// aus der Anfrage) und meldet den Anmeldenamen.
-func (s *Server) notifyAccessFromDirectory(ctx context.Context, userID, tenant, requester, accountID string, toPerson bool) {
+// aus der Anfrage) und meldet den Anmeldenamen. Nur wenn Vor- und Nachname
+// des Kontos zum Antrag passen: Sonst ginge der Anmeldename eines beliebigen
+// Kontos an den Antragsteller.
+func (s *Server) notifyAccessFromDirectory(ctx context.Context, userID, tenant, requester, accountID string, toPerson bool, given, surname string) {
 	g, err := ad.ParseGUID(accountID)
 	if err != nil {
 		return
@@ -548,13 +544,30 @@ func (s *Server) notifyAccessFromDirectory(ctx context.Context, userID, tenant, 
 	if err != nil || !c.inScope(a.DN, false) {
 		return
 	}
+	if !strings.EqualFold(strings.TrimSpace(a.GivenName), strings.TrimSpace(given)) || !strings.EqualFold(strings.TrimSpace(a.Surname), strings.TrimSpace(surname)) {
+		slog.Warn("mail zugang", "hinweis", "Konto passt nicht zum Antrag, keine Mail", "konto", a.Login)
+		return
+	}
 	s.notifyAccess(ctx, tenant, requester, a.Name, a.Login, a.UPN, a.Mail, toPerson)
 }
 
+// cutUTF8 kürzt auf höchstens n Bytes, ohne ein Zeichen zu zerschneiden.
+func cutUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
 // mailHTML: dieselbe Nachricht als schlichtes HTML. Alles wird maskiert;
-// eine Zeile, die nur die Adresse der Installation ist, wird zum Knopf in
-// der Knopffarbe (weiße Schrift, Kontrast beim Speichern geprüft).
-func mailHTML(name, button, text string) string {
+// nur ein Absatz, der genau eine Adresse dieser Installation ist (base oder
+// darunter), wird zum Knopf in der Knopffarbe (weiße Schrift, Kontrast beim
+// Speichern geprüft). Fremde Adressen, etwa aus einer Antwort oder einem
+// Auftragstext, bleiben Text: Sonst trügen sie die Marke wie ein Knopf.
+func mailHTML(name, button, base, text string) string {
 	if name == "" {
 		name = "OpenExclusa"
 	}
@@ -567,7 +580,7 @@ func mailHTML(name, button, text string) string {
 	b.WriteString(`<p style="margin:0 0 16px;font-size:13px;color:#526172">` + html.EscapeString(name) + `</p>`)
 	for _, para := range strings.Split(strings.TrimSpace(text), "\n\n") {
 		p := strings.TrimSpace(para)
-		if strings.HasPrefix(p, "http://") || strings.HasPrefix(p, "https://") {
+		if own := strings.TrimSuffix(base, "/"); own != "" && (p == own || strings.HasPrefix(p, own+"/")) {
 			if !strings.ContainsAny(p, " \n\"'<>") {
 				b.WriteString(`<p style="margin:24px 0"><a href="` + html.EscapeString(p) + `" style="display:inline-block;background:` + button +
 					`;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:3px">` + html.EscapeString(name) + `</a></p>`)

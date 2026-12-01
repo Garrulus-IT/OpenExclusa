@@ -193,7 +193,7 @@ func setupTestAD(t *testing.T, f *fixture, env string) (string, map[string]strin
 			ous[x.DN[:i+1]] = x.ID
 		}
 	}
-	for _, r := range []struct{ ou, mode string }{{"OU=Test,", "schreiben"}, {"OU=Zweite,", "schreiben"}, {"OU=Mitarbeitende,", "lesen"}, {"OU=Gruppen,", "lesen"}} {
+	for _, r := range []struct{ ou, mode string }{{"OU=Test,", "schreiben"}, {"OU=Zweite,", "schreiben"}, {"OU=Mitarbeitende,", "lesen"}, {"OU=Gruppen,", "schreiben"}} {
 		if code, body := admin.do(http.MethodPost, base+"/freigaben", map[string]string{"ou_id": ous[r.ou], "modus": r.mode}); code != http.StatusCreated {
 			t.Fatalf("Freigabe %s: %d %s", r.ou, code, body)
 		}

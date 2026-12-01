@@ -43,6 +43,10 @@ func (s *Server) maintenanceJobs() []maintenanceJob {
 			_, err := s.svc.Exec(ctx, `SELECT openexclusa.mail_cleanup()`)
 			return err
 		}},
+		{"bestätigungen aufräumen", func(ctx context.Context) error {
+			_, err := s.svc.Exec(ctx, `SELECT openexclusa.ad_bestaetigungen_aufraeumen()`)
+			return err
+		}},
 	}
 }
 

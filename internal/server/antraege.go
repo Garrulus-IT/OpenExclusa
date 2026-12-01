@@ -182,6 +182,10 @@ func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
 		Art   string         `json:"art"`
 		Daten map[string]any `json:"daten"`
 	}
+	if !s.writes.allow(sess.UserID+"|antrag", 10, 100, s.now()) {
+		writeError(w, http.StatusTooManyRequests, "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.")
+		return
+	}
 	if !readJSONMax(w, r, &in, 16<<10) {
 		return
 	}
@@ -286,7 +290,7 @@ func (s *Server) handleRequestDecide(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithoutCancel(r.Context())
 	s.notifyRequestDecided(ctx, tenant, requester, in.Status, nummer, art, daten, strings.TrimSpace(in.Antwort))
 	if in.Status == "erledigt" && in.Konto != "" && art == "eintritt" {
-		s.notifyAccessFromDirectory(ctx, sess.UserID, tenant, requester, in.Konto, in.ZugangPerson)
+		s.notifyAccessFromDirectory(ctx, sess.UserID, tenant, requester, in.Konto, in.ZugangPerson, str(daten["vorname"]), str(daten["nachname"]))
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"zustand": "ok"})
 }

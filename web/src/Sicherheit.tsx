@@ -19,6 +19,7 @@ interface Einstellung {
   eigene: boolean;
   aktionen: string[];
   darf_aendern: boolean;
+  vorgabe?: { vier_augen: string[]; drossel_minute: number; drossel_stunde: number };
 }
 
 export function SicherheitEinstellungen({ mandant }: { mandant: string }) {
@@ -51,7 +52,7 @@ export function SicherheitEinstellungen({ mandant }: { mandant: string }) {
               <label key={a} className="haken-feld">
                 <input
                   type="checkbox"
-                  disabled={aus}
+                  disabled={aus || !!e.vorgabe?.vier_augen.includes(a)}
                   checked={e.vier_augen.includes(a)}
                   onChange={(x) => setE({ ...e, vier_augen: x.target.checked ? [...e.vier_augen, a] : e.vier_augen.filter((y) => y !== a) })}
                 />
@@ -63,14 +64,15 @@ export function SicherheitEinstellungen({ mandant }: { mandant: string }) {
         <div className="raster-2">
           <label className="feld">
             <span>{t("sicher.minute")}</span>
-            <input type="number" min={1} max={1000} disabled={aus} value={e.drossel_minute} onChange={(x) => setE({ ...e, drossel_minute: Number(x.target.value) })} />
+            <input type="number" min={1} max={e.vorgabe?.drossel_minute ?? 1000} disabled={aus} value={e.drossel_minute} onChange={(x) => setE({ ...e, drossel_minute: Number(x.target.value) })} />
           </label>
           <label className="feld">
             <span>{t("sicher.stunde")}</span>
-            <input type="number" min={1} max={10000} disabled={aus} value={e.drossel_stunde} onChange={(x) => setE({ ...e, drossel_stunde: Number(x.target.value) })} />
+            <input type="number" min={1} max={e.vorgabe?.drossel_stunde ?? 10000} disabled={aus} value={e.drossel_stunde} onChange={(x) => setE({ ...e, drossel_stunde: Number(x.target.value) })} />
           </label>
         </div>
         {!e.eigene && <p className="hinweis-text">{t("sicher.geerbt")}</p>}
+        {e.vorgabe && <p className="hinweis-text">{t("sicher.vorgabe", e.vorgabe.drossel_minute, e.vorgabe.drossel_stunde)}</p>}
         {!aus && (
           <div className="reihe">
             <button className="knopf voll">{t("verw.speichern")}</button>
@@ -88,6 +90,7 @@ interface Bestaetigung {
   konto_id?: string;
   konto: string;
   daten: Record<string, unknown>;
+  anzeige: { feld: string; alt?: string; wert: string }[];
   von: string;
   beantragt_am: string;
   status: "offen" | "laeuft" | "ausgefuehrt" | "abgelehnt" | "fehler" | "abgelaufen";
@@ -127,13 +130,29 @@ export function Bestaetigungen({ mandant, rolle, stand }: { mandant: string; rol
           <li key={b.id} className="reihe zwischen">
             <span>
               <strong>{t("sicher.aktion_" + b.art)}</strong> · {b.konto || "–"}
-              {b.art === "anlegen" && typeof b.daten.ou_id === "string" && ""}
               <small className="block leise">
                 {t("sicher.beantragt", b.von || "–", datum(b.beantragt_am, sprache))}
                 {typeof b.daten.grund === "string" && b.daten.grund && " · " + b.daten.grund}
                 {b.entschieden_von && " · " + t("sicher.entschieden", b.entschieden_von)}
                 {b.ergebnis?.fehler && " · " + b.ergebnis.fehler}
               </small>
+              {b.status === "offen" && b.anzeige.length > 0 && (
+                <dl className="bestaetigung-felder">
+                  {b.anzeige.map((f, i) => (
+                    <div key={i}>
+                      <dt>{t("sicher.feld_" + f.feld) !== "sicher.feld_" + f.feld ? t("sicher.feld_" + f.feld) : f.feld}</dt>
+                      <dd>
+                        {f.alt !== undefined && f.alt !== f.wert && (
+                          <>
+                            <del>{f.alt || "–"}</del> →{" "}
+                          </>
+                        )}
+                        {f.wert || "–"}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
             </span>
             <span className="reihe">
               <Zst form={form(b.status)} text={b.eigene && b.status === "offen" ? t("sicher.wartet_zweite") : t("sicher.status_" + b.status)} />
