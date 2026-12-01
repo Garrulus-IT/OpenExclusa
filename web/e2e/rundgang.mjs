@@ -6,7 +6,7 @@
 // werden: kein Skriptfehler, kein Querscrollen, keine schweren Befunde von
 // axe-core (WCAG 2.2 AA). Bildschirmfotos landen in OE_AUS.
 //
-// Umgebung: OE_URL, OE_EMAIL, OE_PASSWORT, OE_CHROME (Pfad zu Chromium),
+// Umgebung: OE_URL, OE_EMAIL, OE_PASSWORT, OE_CHROME (Pfad zu Chromium), OE_CHROME_ARGS,
 // OE_AUS (Ordner), optional OE_AD (url|binddn|passwort|basis) und OE_AD_CA.
 
 import { chromium } from "playwright-core";
@@ -32,7 +32,10 @@ function totp(geheim, versatz = 0) {
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, "0");
 }
 
-const browser = await chromium.launch({ executablePath: process.env.OE_CHROME, args: ["--no-sandbox"] });
+// OE_CHROME_ARGS: weitere Schalter, z. B. --ignore-certificate-errors für eine
+// Probeinstallation mit eigener Wurzel (Docker).
+const zusatz = (process.env.OE_CHROME_ARGS ?? "").split(" ").filter(Boolean);
+const browser = await chromium.launch({ executablePath: process.env.OE_CHROME, args: ["--no-sandbox", ...zusatz] });
 const fehler = [];
 const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: "de-DE" });
 const page = await ctx.newPage();

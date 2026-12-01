@@ -19,6 +19,7 @@ import { AdEinstellungen } from "./Verzeichnis";
 import { MailInstallation, MailMandant } from "./Mail";
 import { Erscheinungsbild } from "./Erscheinungsbild";
 import { AuditAnker } from "./Sicherheit";
+import { Zst, type ZstForm } from "./Zustand";
 import { datum, useT, useTexte, type T } from "./texte";
 import { adresse } from "./basis";
 
@@ -600,6 +601,7 @@ function Installation() {
       </section>
       <HttpsVerwaltung />
       <BetriebVerwaltung />
+      <SicherungContainer />
       <Netzfreigabe />
       <MailInstallation />
       <AuditAnker />
@@ -701,6 +703,205 @@ function BetriebVerwaltung() {
           <button className="knopf voll">{t("verw.speichern")}</button>
         </div>
       </form>
+      {anzeige}
+    </section>
+  );
+}
+
+// --- Installation: Sicherung (nur mit Docker) ---------------------------------
+
+interface SicherungLauf {
+  id: number;
+  art: "zeitplan" | "hand" | "vor-update";
+  status: "offen" | "laeuft" | "fertig" | "fehler";
+  angefordert: string;
+  beendet?: string;
+  datei?: string;
+  groesse?: number;
+  sha256?: string;
+  schluessel?: boolean;
+  fehler?: string;
+  von_version?: string;
+  nach_version?: string;
+  entfernt?: string;
+}
+
+interface SicherungStand {
+  container: boolean;
+  plan?: { aktiv: boolean; uhrzeit: string; aufbewahrung: number; schluessel_mitsichern: boolean };
+  lebenszeichen?: string | null;
+  schleife_aktiv?: boolean;
+  ziel?: string | null;
+  frei_bytes?: number | null;
+  laeufe?: SicherungLauf[];
+}
+
+function groesse(b: number, sprache: string): string {
+  const f = new Intl.NumberFormat(sprache === "en" ? "en-GB" : "de-DE", { maximumFractionDigits: 1 });
+  if (b >= 1024 ** 3) return f.format(b / 1024 ** 3) + "\u202fGB";
+  if (b >= 1024 ** 2) return f.format(b / 1024 ** 2) + "\u202fMB";
+  return f.format(Math.max(1, Math.round(b / 1024))) + "\u202fKB";
+}
+
+const laufForm: Record<SicherungLauf["status"], ZstForm> = { offen: "aus", laeuft: "warn", fertig: "ok", fehler: "krit" };
+
+/** Sicherung im Betrieb mit Docker: Zeitplan, Aufbewahrung, „Jetzt sichern“, letzte Läufe. */
+function SicherungContainer() {
+  const t = useT();
+  const { sprache } = useTexte();
+  const { ausfuehren, anzeige } = useMeldung(t);
+  const [stand, setStand] = useState<SicherungStand | null>(null);
+  const [aktiv, setAktiv] = useState(true);
+  const [uhrzeit, setUhrzeit] = useState("02:30");
+  const [anzahl, setAnzahl] = useState("14");
+  const [mitSchluessel, setMitSchluessel] = useState(true);
+  const [code, setCode] = useState("");
+  const laden = useCallback(async () => {
+    const s = await api<SicherungStand>("GET", "/api/v1/einstellungen/sicherung");
+    setStand(s);
+    if (s.plan) {
+      setAktiv(s.plan.aktiv);
+      setUhrzeit(s.plan.uhrzeit);
+      setAnzahl(String(s.plan.aufbewahrung));
+      setMitSchluessel(s.plan.schluessel_mitsichern);
+    }
+  }, []);
+  useEffect(() => {
+    void ausfuehren(laden);
+  }, [ausfuehren, laden]);
+  const offen = stand?.laeufe?.some((l) => l.status === "offen" || l.status === "laeuft") ?? false;
+  useEffect(() => {
+    if (!offen) return;
+    const id = window.setInterval(() => void laden().catch(() => undefined), 5000);
+    return () => window.clearInterval(id);
+  }, [offen, laden]);
+  if (!stand) return <section className="panel">{anzeige}</section>;
+  if (!stand.container) return null;
+  return (
+    <section className="panel">
+      <h2>{t("sich.titel")}</h2>
+      <p className="klein-text">{t("sich.text")}</p>
+      <p>
+        {stand.schleife_aktiv ? (
+          <Zst form="ok" text={t("sich.schleife_ok")} />
+        ) : (
+          <Zst form="krit" text={t("sich.schleife_aus")} />
+        )}
+        {stand.ziel && (
+          <span className="leise">
+            {" · "}
+            {t("sich.ziel")}: {t("sich.ziel_volume")} <span className="mono">{stand.ziel}</span>
+            {stand.frei_bytes != null && <> · {t("sich.frei")}: {groesse(stand.frei_bytes, sprache)}</>}
+          </span>
+        )}
+      </p>
+      <form
+        className="formular"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ausfuehren(async () => {
+            await api("PUT", "/api/v1/einstellungen/sicherung", {
+              aktiv,
+              uhrzeit,
+              aufbewahrung: Number(anzahl),
+              schluessel_mitsichern: mitSchluessel,
+              code: code.trim(),
+            });
+            setCode("");
+            await laden();
+          }, t("konto.gespeichert"));
+        }}
+      >
+        <label className="haken-feld">
+          <input type="checkbox" checked={aktiv} onChange={(e) => setAktiv(e.target.checked)} />
+          <span>{t("sich.aktiv")}</span>
+        </label>
+        <div className="reihe">
+          <label className="feld">
+            <span>{t("sich.uhrzeit")}</span>
+            <input type="time" value={uhrzeit} onChange={(e) => setUhrzeit(e.target.value)} required />
+          </label>
+          <label className="feld">
+            <span>{t("sich.anzahl")}</span>
+            <input type="number" min={1} max={365} value={anzahl} onChange={(e) => setAnzahl(e.target.value)} required />
+          </label>
+        </div>
+        <label className="haken-feld">
+          <input type="checkbox" checked={mitSchluessel} onChange={(e) => setMitSchluessel(e.target.checked)} />
+          <span>{t("sich.schluessel")}</span>
+        </label>
+        <small className="leise">{t("sich.schluessel_hinweis")}</small>
+        <div className="reihe">
+          <label className="feld">
+            <span>{t("installation.code")}</span>
+            <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} required />
+          </label>
+          <button className="knopf voll">{t("verw.speichern")}</button>
+        </div>
+      </form>
+      <div className="reihe">
+        <button
+          type="button"
+          className="knopf"
+          disabled={offen}
+          onClick={() =>
+            void ausfuehren(async () => {
+              await api("POST", "/api/v1/einstellungen/sicherung/jetzt", {});
+              await laden();
+            }, t("sich.angefordert"))
+          }
+        >
+          {t("sich.jetzt")}
+        </button>
+      </div>
+      <h3>{t("sich.laeufe")}</h3>
+      {(stand.laeufe ?? []).length === 0 ? (
+        <p className="leise">{t("verw.leer")}</p>
+      ) : (
+        <div className="tabelle-rahmen" tabIndex={0} role="region" aria-label={t("sich.laeufe")}>
+          <table className="daten">
+            <thead>
+              <tr>
+                <th>{t("sich.spalte_zeit")}</th>
+                <th>{t("sich.spalte_art")}</th>
+                <th>{t("sich.spalte_zustand")}</th>
+                <th>{t("sich.spalte_datei")}</th>
+                <th>{t("sich.spalte_groesse")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(stand.laeufe ?? []).map((l) => (
+                <tr key={l.id}>
+                  <td>{datum(l.beendet ?? l.angefordert, sprache)}</td>
+                  <td>
+                    {t("sich.art_" + l.art.replace("-", "_"))}
+                    {l.art === "vor-update" && l.nach_version && (
+                      <span className="leise"> ({[l.von_version, l.nach_version].filter(Boolean).join(" → ")})</span>
+                    )}
+                  </td>
+                  <td>
+                    <Zst form={laufForm[l.status]} text={t("sich.status_" + l.status)} />
+                    {l.fehler && <div className="leise">{l.fehler}</div>}
+                  </td>
+                  <td className="mono">
+                    {l.datei ?? "–"}
+                    {l.entfernt && <span className="leise"> ({t("sich.entfernt")})</span>}
+                    {l.schluessel && <span className="leise"> + {t("sich.mit_schluessel")}</span>}
+                  </td>
+                  <td>{l.groesse != null ? groesse(l.groesse, sprache) : "–"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <details>
+        <summary>{t("sich.zurueck_titel")}</summary>
+        <p className="klein-text">{t("sich.zurueck_text")}</p>
+        <pre className="mono">
+          {"docker compose stop openexclusa\ndocker compose exec db sh /werkzeug/zurueckspielen.sh <datei>.dump\ndocker compose up -d"}
+        </pre>
+      </details>
       {anzeige}
     </section>
   );

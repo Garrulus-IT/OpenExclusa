@@ -592,5 +592,8 @@
   "Der Schlüssel darf keine Personen abfragen (in OpenInventar „Darf Personen abfragen“ anhaken).": "The key may not query people (tick \"May query people\" in OpenInventar).",
   "OpenInventar kennt die Abfrage nach Personen noch nicht (neuere Version nötig).": "OpenInventar does not support queries by person yet (newer version needed).",
   "Antwort von OpenInventar nicht lesbar": "Response of OpenInventar not readable",
-  "Antwort von OpenChronik nicht lesbar": "Response of OpenChronik not readable"
+  "Antwort von OpenChronik nicht lesbar": "Response of OpenChronik not readable",
+  "Die Sicherung im Browser gibt es nur im Betrieb mit Docker.": "Backups in the browser are only available when running with Docker.",
+  "Uhrzeit bitte als HH:MM, z. B. 02:30.": "Please enter the time as HH:MM, e.g. 02:30.",
+  "Aufbewahrung bitte zwischen 1 und 365 Sicherungen.": "Please keep between 1 and 365 backups."
 }

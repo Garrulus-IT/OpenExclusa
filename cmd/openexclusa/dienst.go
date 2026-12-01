@@ -103,7 +103,7 @@ func serveOwnHTTPS(ctx context.Context, addr string, pool, svc *pgxpool.Pool, ke
 	}
 	restartCh := make(chan struct{})
 	var restartOnce sync.Once
-	srv, err := server.New(server.Config{BaseURL: bu, Origins: server.OriginsFor(in.Names), HTTPS: h,
+	srv, err := server.New(server.Config{BaseURL: bu, Origins: server.OriginsFor(in.Names), HTTPS: h, Container: imContainer,
 		Restart: func() { restartOnce.Do(func() { close(restartCh) }) }}, pool, svc, key)
 	if err != nil {
 		return err
@@ -152,7 +152,11 @@ func runSetup(ctx context.Context, svc *pgxpool.Pool, key []byte, q *connQueue) 
 	hs.TLSConfig = h.TLSConfig()
 	errc := make(chan error, 1)
 	go func() { errc <- hs.ServeTLS(q.listener(), "", "") }()
-	slog.Info("Einrichtung offen: nur sie ist erreichbar (Link aus `openexclusa installieren` bzw. `einrichtungslink`)",
+	woher := "Link aus `openexclusa installieren` bzw. `einrichtungslink`"
+	if imContainer {
+		woher = "Link steht oben im Log; neuer Link: docker compose restart openexclusa"
+	}
+	slog.Info("Einrichtung offen: nur sie ist erreichbar ("+woher+")",
 		"adresse", q.ln.Addr().String(), "fingerabdruck", h.Fingerprint())
 	select {
 	case <-setup.Done():

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -370,9 +371,23 @@ func HostForURL(n string) string {
 func OriginsFor(names []string) []string {
 	out := make([]string, 0, len(names))
 	for _, n := range names {
-		out = append(out, "https://"+HostForURL(n))
+		out = append(out, HTTPSURL(n))
 	}
 	return out
+}
+
+// PortAussen: Port, unter dem der Browser OpenExclusa erreicht, wenn er
+// nicht 443 ist (Docker: Port des Docker-Hosts aus compose.yaml). 0 oder
+// 443: ohne Port in der Adresse. Setzt nur `openexclusa container`.
+var PortAussen int
+
+// HTTPSURL: Adresse für einen Namen, mit PortAussen.
+func HTTPSURL(name string) string {
+	u := "https://" + HostForURL(name)
+	if PortAussen > 0 && PortAussen != 443 {
+		u += ":" + strconv.Itoa(PortAussen)
+	}
+	return u
 }
 
 func httpsInfoOf(m *sealedMaterial) map[string]any {
@@ -543,7 +558,7 @@ func (s *Server) handleAddressPut(w http.ResponseWriter, r *http.Request) {
 		fail(err)
 		return
 	}
-	base := "https://" + HostForURL(names[0])
+	base := HTTPSURL(names[0])
 	restart := s.cfg.Restart != nil
 	if !s.handle(w, r, "installation", func(ctx context.Context, tx pgx.Tx) (int, any, error) {
 		if _, err := tx.Exec(ctx, `SELECT openexclusa.install_set_address($1, $2, $3, $4, $5, $6, $7)`,

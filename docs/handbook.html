@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Handbook (0.9.0) · OpenExclusa</title>
+<title>Handbook (0.9.1) · OpenExclusa</title>
 <style>
 :root { --grund: #eef2f6; --flaeche: #ffffff; --text: #14202e; --leise: #526172; --marke: #0b6a8a; --linie: #d4dce5; --code: #e6edf3; color-scheme: light dark; }
 @media (prefers-color-scheme: dark) { :root { --grund: #0e1621; --flaeche: #16212e; --text: #e4ebf2; --leise: #94a6ba; --marke: #5cc3e4; --linie: #2a3a4c; --code: #1f2d3c; } }
@@ -30,7 +30,7 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <body>
 <header><b>Open</b><span>Exclusa</span></header>
 <main>
-<h1>Handbook (0.9.0)</h1>
+<h1>Handbook (0.9.1)</h1>
 <nav aria-label="Contents"><p>Contents</p><ul>
 <li><a href="#roles">Roles</a></li>
 <li><a href="#installing">Installing</a></li>
@@ -57,6 +57,7 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <p>Roles apply to a tenant and everything below it. Assign them under Administration › Accounts or through a directory group (Administration › Directory, group → role). Admins and managers sign in with a second factor.</p>
 <h2 id="installing">Installing</h2>
 <p><code>apt install ./openexclusa_&lt;version&gt;_amd64.deb</code> sets everything up and prints a link. Open it in the browser: main tenant, first admin (also operator), address and certificate (own root or own certificate). After that everything can be set in the interface; details in <code>installation.md</code> (German).</p>
+<p><strong>With Docker:</strong> create a folder with <code>compose.yaml</code>, run <code>docker compose up -d</code>, open the one-time link from <code>docker compose logs openexclusa</code>; continue as above. OpenExclusa brings its own PostgreSQL and generates passwords and the key itself. Details and offline operation in <code>deploy/docker/LIESMICH.md</code>.</p>
 <h2 id="setting-up-admin">Setting up (admin)</h2>
 <ol>
 <li><strong>Service account:</strong> create it in AD and delegate rights with <code>tools/ad/rechte-delegieren.ps1</code> (see <code>betrieb.md</code>); for moves between OUs also with the mode &#34;Verschieben&#34;.</li>
@@ -118,6 +119,7 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <p>Administration › Branding: name, logo (SVG or PNG), brand colour, sidebar, font (also your own as WOFF2), seal, notice and image on the sign-in page, favicon, footer text, name in mails, button colour. In <strong>fine-tuning</strong> every value can be set individually: every colour for light and dark (including the status colours), font sizes, spacing and corner radii. OpenExclusa derives the colours, measures all contrasts and rejects anything hard to read or that makes states (green, yellow, red) easy to confuse. There is no free CSS. The link &#34;About OpenExclusa&#34; with licence and source code always stays. The operator sets a default for the installation and can lock single fields. Every change is in the audit log; the last ten versions can be restored. Export and import as <code>erscheinungsbild.json</code> with checksum.</p>
 <h2 id="installation-operator">Installation (operator)</h2>
 <p>Administration › Installation: mail server, network release, two-factor rule, address and HTTPS certificate (own root, renewed automatically, or upload your own), <strong>operating mode</strong> (HTTPS by OpenExclusa or behind a reverse proxy with trusted proxies), audit chain anchor. Sensitive changes need the current code from the app. After a new address or operating mode the service restarts.</p>
+<p><strong>Backup (Docker only):</strong> daily at the set time, keeping as many as set, optionally with the master key; &#34;Back up now&#34;; list of recent backups with state, file and size. Before every update with new migrations OpenExclusa backs up on its own. A notice appears if the database container has not responded for three minutes. Restore on the Docker host (the commands are shown on the page). Under systemd the page is not shown; back up as in <code>installation.md</code>, step 4.</p>
 <h2 id="security">Security</h2>
 <ul>
 <li><strong>Throttling:</strong> too many changes in a short time are refused (default 20 per minute, 200 per hour, adjustable). Requests, orders and logon name suggestions have fixed limits.</li>

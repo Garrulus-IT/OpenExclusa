@@ -1,4 +1,4 @@
-# Betrieb (Stand 0.9.0)
+# Betrieb (Stand 0.9.1)
 
 Eine neue Installation Schritt für Schritt (Paket, Datenbank, Proxy, Sicherung): [installation.md](installation.md).
 Hier stehen die Einzelheiten dazu. `openexclusa pruefen` prüft eine Installation mit denselben Einstellungen wie der
@@ -143,26 +143,35 @@ ein (Authorization Code mit PKCE, vertraulicher Client).
 ## Container
 
 Jede Ausgabe enthält ein Container-Abbild `openexclusa_<version>_<arch>.oci.tar` (OCI, ohne Betriebssystem, nur das
-statische Programm; läuft als Konto 65532). Es steht in `SHA256SUMS` und ist mit signiert.
+statische Programm; läuft als Konto 65532). Es steht in `SHA256SUMS` und ist mit signiert. Die feste Version steht im
+Namen; `latest` gibt es nicht.
+
+**Der Weg für den Betrieb ist `deploy/docker/compose.yaml`** mit eigener PostgreSQL, Einrichtung im Browser und
+Sicherung im Browser; Anleitung in [`deploy/docker/LIESMICH.md`](../deploy/docker/LIESMICH.md). Der Befehl im Abbild
+ist dann `openexclusa container`: Geheimnisse aus `/geheim/app`, Sicherung vor dem Update anfordern und abwarten,
+migrieren, Einmal-Link ins Log, Server auf Port 8443 (eigenes HTTPS) bzw. 8080 (hinter einem Reverse Proxy). Die
+Sicherung läuft im Datenbank-Container (`deploy/docker/db/sicherung.sh`); beide sprechen nur über die Tabellen
+`container_sicherung` und `container_sicherung_lauf` (Migration 0015).
+
+Wer eine vorhandene PostgreSQL außerhalb nutzt, startet das Abbild mit `starten` wie unter systemd:
 
 ```sh
-podman load -i openexclusa_0.9.0_amd64.oci.tar          # oder: docker load -i …
-# Schlüssel einmal erzeugen; die Datei muss dem Konto 65532 gehören, Rechte 0400
-podman run --rm localhost/openexclusa:0.9.0 schluessel > schluessel
+docker load -i openexclusa_0.9.1_amd64.oci.tar
+docker run --rm localhost/openexclusa:0.9.1 schluessel > schluessel
 chown 65532:65532 schluessel && chmod 400 schluessel
-podman run --rm -e OPENEXCLUSA_DB_EIGENTUEMER='host=db.example.com user=openexclusa_owner password=… dbname=openexclusa sslmode=verify-full' \
-  localhost/openexclusa:0.9.0 migrieren
-podman run -d --name openexclusa --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8080:8080 \
+docker run --rm -e OPENEXCLUSA_DB_EIGENTUEMER='host=db.example.com user=openexclusa_owner password=… dbname=openexclusa sslmode=verify-full' \
+  localhost/openexclusa:0.9.1 migrieren
+docker run -d --name openexclusa --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8080:8080 \
   -v "$PWD/schluessel:/etc/openexclusa/schluessel:ro" \
   -e OPENEXCLUSA_DB='host=db.example.com user=openexclusa_server password=… dbname=openexclusa sslmode=verify-full' \
   -e OPENEXCLUSA_DB_DIENST='host=db.example.com user=openexclusa_service password=… dbname=openexclusa sslmode=verify-full' \
-  -e OPENEXCLUSA_BASIS_URL=https://exclusa.example.com -e OPENEXCLUSA_VERTRAUTE_PROXIES=10.88.0.0/16 \
-  localhost/openexclusa:0.9.0
+  -e OPENEXCLUSA_BASIS_URL=https://exclusa.example.com -e OPENEXCLUSA_ADRESSE=:8080 -e OPENEXCLUSA_VERTRAUTE_PROXIES=10.88.0.0/16 \
+  localhost/openexclusa:0.9.1 starten
 ```
 
 Im Container geht `peer` nicht; die Rollen brauchen Passwörter und `hostssl … scram-sha-256` (installation.md,
-„Datenbank auf einem anderen Rechner“). Die feste Version steht im Namen; `latest` gibt es nicht. Geprobt mit
-`tools/probe/container.sh` (laden, migrieren, einrichten, mit schreibgeschützter Wurzel und ohne Rechte starten).
+„Datenbank auf einem anderen Rechner“). Geprobt mit `tools/probe/container.sh` (dieser Weg) und
+`tools/probe/docker.sh` (Compose: Einrichtung, Sichern, Zurückspielen, Update).
 
 ## Pakete prüfen und aktualisieren ohne Internet
 

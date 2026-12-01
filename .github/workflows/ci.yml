@@ -126,12 +126,22 @@ jobs:
           abbild=$(ls dist/openexclusa_*_amd64.oci.tar)
           # sudo -E reicht die Umgebung nicht mehr überall durch, daher ausdrücklich.
           sudo env OPENEXCLUSA_PROBE_PSQL="$OPENEXCLUSA_PROBE_PSQL" sh tools/probe/container.sh "$abbild"
+      # Betrieb mit Docker Compose wie beim Betreiber, mit dem echten
+      # PostgreSQL-Abbild aus compose.yaml: Einrichtung, Sichern,
+      # Zurückspielen, Update mit Sicherung vorher (tools/probe/docker.sh).
+      - name: Probe mit Docker Compose
+        run: |
+          abbild=$(ls dist/openexclusa_*_amd64.oci.tar)
+          pg=$(sed -n 's/^    image: \(postgres:[^ ]*\)$/\1/p' deploy/docker/compose.yaml | head -1)
+          docker pull "$pg"
+          docker compose version
+          sudo sh tools/probe/docker.sh "$abbild"
       # Für die Installation mit Docker: Compose-Dateien und das Skript zum
       # Delegieren der Rechte mit ins Artefakt (nicht in SHA256SUMS).
       - name: Docker-Dateien beilegen
         run: |
           mkdir -p dist/docker
-          cp deploy/docker/compose.yaml deploy/docker/rollen.sh deploy/docker/env.beispiel deploy/docker/LIESMICH.md \
+          cp deploy/docker/compose.yaml deploy/docker/LIESMICH.md deploy/docker/offline-paket.sh deploy/docker/laden.sh \
             tools/ad/rechte-delegieren.ps1 dist/docker/
       # Der Bau ist reproduzierbar: Wer denselben Commit baut, erhält dieselben
       # Prüfsummen (dist/SHA256SUMS).
@@ -201,6 +211,19 @@ jobs:
           sh deploy/offline/paket-bauen.sh -dist dist -aus offline
       - name: Probe ohne Netz in Debian 13 mit systemd
         run: sudo sh tools/probe/offline.sh offline/openexclusa-offline_*_debian-13_amd64.tar
+      # Offline-Paket für Docker: Abbilder (docker save) und Docker selbst aus
+      # dem Debian-13-Spiegel; prüfen, dass Compose „configs“ mit Inhalt kann.
+      - name: Offline-Paket für Docker bauen und prüfen
+        run: |
+          sh deploy/docker/offline-paket.sh -dist dist -aus offline -mit-docker
+          mkdir -p "$RUNNER_TEMP/dock"
+          tar -C "$RUNNER_TEMP/dock" -xf offline/openexclusa-docker-offline_*_amd64.tar
+          p=$(ls -d "$RUNNER_TEMP"/dock/openexclusa-docker-offline_*)
+          sh "$p/laden.sh" -pruefen
+          for d in docker.io docker-compose; do ls "$p"/pakete/${d}_*.deb; done
+          v=$(dpkg-deb -f "$p"/pakete/docker-compose_*.deb Version)
+          echo "docker-compose aus Debian 13: $v"
+          dpkg --compare-versions "${v#*:}" ge 2.23.1
       - name: Offline-Paket als Artefakt ablegen
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

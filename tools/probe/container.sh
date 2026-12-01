@@ -54,7 +54,7 @@ $ct run -d --name "$name" --network host --read-only --cap-drop ALL --security-o
   -v "$tmp/schluessel:/etc/openexclusa/schluessel:ro" \
   -e OPENEXCLUSA_DB="$(verb probe_server)" -e OPENEXCLUSA_DB_DIENST="$(verb probe_service)" \
   -e OPENEXCLUSA_BASIS_URL=http://localhost:18090 -e OPENEXCLUSA_ADRESSE=127.0.0.1:18090 \
-  "$ref" >/dev/null
+  "$ref" starten >/dev/null
 
 i=0
 until curl -fsS http://127.0.0.1:18090/api/v1/gesund >"$tmp/gesund" 2>/dev/null; do

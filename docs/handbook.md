@@ -1,4 +1,4 @@
-# Handbook (0.9.0)
+# Handbook (0.9.1)
 
 OpenExclusa is account management in Active Directory for first-level support: find accounts, unlock them, set
 passwords, create accounts, move people between units and handle leavers, only in released organisational units (OUs)
@@ -23,6 +23,10 @@ group (Administration › Directory, group → role). Admins and managers sign i
 `apt install ./openexclusa_<version>_amd64.deb` sets everything up and prints a link. Open it in the browser: main
 tenant, first admin (also operator), address and certificate (own root or own certificate). After that everything
 can be set in the interface; details in `installation.md` (German).
+
+**With Docker:** create a folder with `compose.yaml`, run `docker compose up -d`, open the one-time link from
+`docker compose logs openexclusa`; continue as above. OpenExclusa brings its own PostgreSQL and generates passwords
+and the key itself. Details and offline operation in `deploy/docker/LIESMICH.md`.
 
 ## Setting up (admin)
 
@@ -171,6 +175,12 @@ Administration › Installation: mail server, network release, two-factor rule, 
 root, renewed automatically, or upload your own), **operating mode** (HTTPS by OpenExclusa or behind a reverse proxy
 with trusted proxies), audit chain anchor. Sensitive changes need the current code from the app. After a new address
 or operating mode the service restarts.
+
+**Backup (Docker only):** daily at the set time, keeping as many as set, optionally with the master key; "Back up
+now"; list of recent backups with state, file and size. Before every update with new migrations OpenExclusa backs up
+on its own. A notice appears if the database container has not responded for three minutes. Restore on the Docker
+host (the commands are shown on the page). Under systemd the page is not shown;
+back up as in `installation.md`, step 4.
 
 ## Security
 

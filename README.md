@@ -8,14 +8,14 @@ PostgreSQL, ein Browser; läuft ohne Internet, auf Deutsch und Englisch, hell un
 Der Name kommt vom lateinischen *exclusa*, dem Ursprung des Worts „Schleuse“: ein kontrollierter Durchgang für Ein-
 und Austritte.
 
-Lizenz: GNU AGPL v3 (`AGPL-3.0-only`). Stand: **0.9.0**, Kandidat für 1.0.
+Lizenz: GNU AGPL v3 (`AGPL-3.0-only`). Stand: **0.9.1**, Kandidat für 1.0.
 
 Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md), als Debian-Paket
 [`docs/installation.md`](docs/installation.md). Betrieb: [`docs/betrieb.md`](docs/betrieb.md). Handbuch:
 [`docs/handbuch.md`](docs/handbuch.md) (als HTML: `docs/handbuch.html`), englisch [`docs/handbook.md`](docs/handbook.md)
 (`docs/handbook.html`). Klick-Demo im Browser: [`demo/LIESMICH.md`](demo/LIESMICH.md).
 
-## Was 0.9.0 kann
+## Was 0.9.1 kann
 
 - **Konten** in freigegebenen OUs suchen und ansehen; **entsperren, Kennwort setzen** (eigenes oder Vorschlag aus drei
   Wörtern, einmal angezeigt), **deaktivieren, aktivieren**; Angaben, Ablaufdatum und Gruppen pflegen; Verlauf je
@@ -55,11 +55,15 @@ Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md
   ([`tools/ad/rechte-delegieren.ps1`](tools/ad/rechte-delegieren.ps1)).
 - **Rollen** je Mandant: Admin, Verwalter (First Level), Leser, Antragsteller; Anmeldung mit Passwort und zweitem
   Faktor, über das Verzeichnis (LDAPS) oder Firmen-Login (OIDC). **Audit-Log** mit Hash-Kette.
+- **Docker für sich allein (0.9.1):** eine `compose.yaml` mit eigener PostgreSQL; Passwörter und Hauptschlüssel
+  erzeugt der Datenbank-Container selbst (Dateien mit Rechten 0400), Einrichtung per Einmal-Link aus dem Log,
+  **Sicherung im Browser** (Zeitplan, Aufbewahrung, mit oder ohne Schlüssel, „Jetzt sichern“), automatische Sicherung
+  vor jedem Update, Zurückspielen mit einem Befehl, Offline-Paket mit Abbildern und Docker-Paketen für Debian 13.
 - **Auslieferung:** Container-Abbild (OCI), Docker Compose, Debian-Paket (mit Handbuch als HTML), signierte
   Prüfsummen, reproduzierbarer Bau, Stückliste (CycloneDX), Klick-Demo (echter Server als WebAssembly mit einem
   Beispiel-AD im Speicher).
 
-## Nicht in 0.9.0
+## Nicht in 0.9.1
 
 Postfächer in Exchange selbst anlegen (OpenExclusa vergibt nur Zugriff über Gruppen und beauftragt den Dienstleister).
 Die Rechteprüfung kann das erweiterte Recht „Kennwort zurücksetzen“ nicht ablesen; es zeigt sich beim ersten

@@ -1,4 +1,4 @@
-# Handbuch (0.9.0)
+# Handbuch (0.9.1)
 
 OpenExclusa ist die Benutzerverwaltung im Active Directory für den First Level: Konten suchen, entsperren, Kennwort
 setzen, anlegen, wechseln lassen und austreten lassen, nur in freigegebenen Organisationseinheiten (OUs) und mit einem
@@ -23,6 +23,10 @@ Verzeichnis (Verwaltung › Verzeichnis, Gruppe → Rolle). Admins und Verwalter
 `apt install ./openexclusa_<version>_amd64.deb` richtet alles selbst ein und gibt einen Link aus. Im Browser öffnen:
 Hauptmandant, erster Admin (zugleich Betreiber), Adresse und Zertifikat (eigene Wurzel oder eigenes Zertifikat).
 Danach lässt sich alles in der Oberfläche einstellen; Einzelheiten in `installation.md`.
+
+**Mit Docker:** Ordner mit `compose.yaml` anlegen, `docker compose up -d`, den Einmal-Link aus
+`docker compose logs openexclusa` öffnen; weiter wie oben. OpenExclusa bringt seine eigene PostgreSQL mit, Passwörter
+und Schlüssel erzeugt es selbst. Einzelheiten und Betrieb ohne Internet in `deploy/docker/LIESMICH.md`.
 
 ## Einrichten (Admin)
 
@@ -174,6 +178,12 @@ Verwaltung › Installation: Mail-Server, Netzfreigabe, Zwei-Faktor-Regel, Adres
 erneuert sich selbst, oder eigenes Zertifikat hochladen), **Betriebsart** (HTTPS durch OpenExclusa oder hinter einem
 Reverse Proxy mit vertrauten Proxies), Anker der Audit-Kette. Heikle Änderungen verlangen den aktuellen Code aus der
 App. Nach einer neuen Adresse oder Betriebsart startet der Dienst neu.
+
+**Sicherung (nur mit Docker):** täglich zur eingestellten Uhrzeit, so viele wie eingestellt, auf Wunsch mit
+Hauptschlüssel; „Jetzt sichern“; Liste der letzten Sicherungen mit Zustand, Datei und Größe. Vor jedem Update mit
+neuen Migrationen sichert OpenExclusa von selbst. Ohne Rückmeldung des Datenbank-Containers seit drei Minuten steht
+dort ein Hinweis. Zurückspielen geht auf dem Docker-Host (Befehle stehen auf der Seite). Unter systemd gibt es die Seite
+nicht; dort sichert man wie in `installation.md`, Schritt 4.
 
 ## Sicherheit
 

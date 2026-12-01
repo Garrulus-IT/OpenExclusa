@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -47,6 +48,8 @@ Befehle:
                Passwort am Terminal verdeckt (zweimal), sonst eine Zeile von der Standardeingabe
   schluessel   neuen Hauptschlüssel ausgeben (in eine Datei mit Rechten 0600 schreiben),
                mit -datei <pfad> direkt in die Datei (0400; eine vorhandene bleibt)
+  container    Betrieb mit Docker: Geheimnisse aus /geheim, Sicherung vor dem Update,
+               Migrationen, Link zur Einrichtung im Log, Server (deploy/docker/compose.yaml)
   starten      Server starten (OPENEXCLUSA_DB, Rolle in openexclusa_app, und
                OPENEXCLUSA_DB_DIENST, Rolle in openexclusa_dienst)
   betreiber    Betreiber festlegen, entziehen oder anzeigen (OPENEXCLUSA_DB_EIGENTUEMER)
@@ -95,6 +98,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = cmdKey(args[1:], stdout)
 	case "starten":
 		err = cmdServe(ctx, args[1:])
+	case "container":
+		err = cmdContainer(ctx, args[1:], stdout)
 	case "betreiber":
 		err = cmdOperator(ctx, args[1:], stdout)
 	case "betriebsart-zuruecksetzen":
@@ -140,6 +145,14 @@ func connectEnv(ctx context.Context, env string) (*pgx.Conn, error) {
 		// die Verbindung steht in /etc/openexclusa/eigentuemer.env (nur root).
 		if e, err := readEnv(ownerEnvFile); err == nil {
 			dsn = e[env]
+		}
+	}
+	if dsn == "" && env == "OPENEXCLUSA_DB_EIGENTUEMER" {
+		// Im Container (docker compose exec openexclusa openexclusa …): das
+		// Passwort des Eigentümers liegt im Ordner mit den Geheimnissen.
+		c := containerFromEnv()
+		if b, err := os.ReadFile(filepath.Join(c.geheim, "eigentuemer")); err == nil {
+			dsn = dsnFuer(c.host, "openexclusa_owner", strings.TrimSpace(string(b)))
 		}
 	}
 	if dsn == "" {
@@ -554,7 +567,11 @@ func cmdServe(ctx context.Context, args []string) error {
 			if bu, err = url.Parse(b.ProxyURL); err != nil {
 				return err
 			}
-			if *addr == "" {
+			if imContainer {
+				// Im Container lauscht OpenExclusa immer auf Port 8080;
+				// wohin er nach außen geht, legt compose.yaml fest.
+				*addr = containerProxy
+			} else if *addr == "" {
 				*addr = b.ProxyAdresse
 			}
 			for _, n := range b.VertrauteProxies {
@@ -565,6 +582,9 @@ func cmdServe(ctx context.Context, args []string) error {
 		}
 	}
 	if bu == nil {
+		if imContainer {
+			*addr = containerHTTPS
+		}
 		return serveOwnHTTPS(ctx, *addr, pool, svc, key)
 	}
 
@@ -574,7 +594,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	}
 	restartCh := make(chan struct{})
 	var restartOnce sync.Once
-	srv, err := server.New(server.Config{BaseURL: bu, TrustedProxies: trusted, ModeFromEnv: fromEnv,
+	srv, err := server.New(server.Config{BaseURL: bu, TrustedProxies: trusted, ModeFromEnv: fromEnv, Container: imContainer,
 		Restart: func() { restartOnce.Do(func() { close(restartCh) }) }}, pool, svc, key)
 	if err != nil {
 		return err

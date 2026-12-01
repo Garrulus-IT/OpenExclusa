@@ -52,6 +52,9 @@ type Config struct {
 	ModeFromEnv bool
 	// Restart: Server neu starten (nach einer neuen Adresse); nil = keiner.
 	Restart func()
+	// Container: Betrieb mit Docker (openexclusa container). Dann gibt es die
+	// Sicherung im Browser; gesichert wird im Container der Datenbank.
+	Container bool
 
 	PasswordParams        *auth.Params
 	MaxConcurrentHashes   int
@@ -232,6 +235,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/v1/einstellungen/adresse", protected(s.handleAddressPut))
 	mux.Handle("GET /api/v1/einstellungen/betrieb", protected(s.handleBetriebGet))
 	mux.Handle("PUT /api/v1/einstellungen/betrieb", protected(s.handleBetriebPut))
+	mux.Handle("GET /api/v1/einstellungen/sicherung", protected(s.handleSicherungGet))
+	mux.Handle("PUT /api/v1/einstellungen/sicherung", protected(s.handleSicherungPut))
+	mux.Handle("POST /api/v1/einstellungen/sicherung/jetzt", protected(s.handleSicherungJetzt))
 	mux.Handle("GET /api/v1/anmeldeantraege", protected(s.handleClaimList))
 	mux.Handle("POST /api/v1/anmeldeantraege", protected(s.handleClaimDecide))
 

@@ -407,7 +407,7 @@ func (s *Setup) handleFinish(w http.ResponseWriter, r *http.Request) {
 		internalError(w, "einrichtung", err)
 		return
 	}
-	baseURL := "https://" + HostForURL(names[0])
+	baseURL := HTTPSURL(names[0])
 	_, err = s.svc.Exec(r.Context(), `SELECT openexclusa.setup_finish($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 		setupHash(raw), tenant, email, name, pwHash, baseURL, names, https.kind, https.cert, https.key, https.caCert, https.caKey)
 	if err != nil {

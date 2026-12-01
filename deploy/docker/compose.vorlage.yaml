@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# OpenExclusa mit Docker: das Programm und seine eigene PostgreSQL.
+#
+#   1. Ordner anlegen, diese Datei als compose.yaml hineinlegen.
+#   2. docker compose up -d
+#   3. docker compose logs openexclusa   → Einmal-Link zur Einrichtung im Browser
+#
+# Alles Weitere im Browser: Adresse und HTTPS (eigene Wurzel, eigenes
+# Zertifikat oder hinter einem Reverse Proxy), Mail, Verzeichnis,
+# Zwei-Faktor, Schnittstellen, Netzfreigabe und Sicherung.
+#
+# Passwörter und Hauptschlüssel erzeugt der Datenbank-Container beim ersten
+# Start selbst (Volume „geheim“, Dateien mit Rechten 0400). Sie stehen weder
+# hier noch in einer .env-Datei. Die Datenbank ist nach außen nicht
+# veröffentlicht.
+#
+# Ändern lässt sich hier (oder in einer .env-Datei daneben):
+#   OPENEXCLUSA_PORT        Port für HTTPS auf dem Docker-Host (Vorgabe 8443)
+#   OPENEXCLUSA_PROXY_PORT  Port für den Reverse Proxy (Vorgabe 127.0.0.1:8080,
+#                           nur vom Docker-Host selbst erreichbar)
+#   OPENEXCLUSA_NAMEN       Name(n) des Docker-Hosts für den Einmal-Link, z. B.
+#                           konten.firma.local,10.0.0.5 (optional)
+#   TZ                      Zeitzone für den Zeitplan der Sicherung
+# Mehrere Programme auf einem Host: je Programm ein eigener Ordner und eigene
+# Ports. Gemeinsame Netze oder Volumes braucht es nicht.
+#
+# Update: Versionsnummer unten bei „image“ ändern, `docker compose up -d`.
+# Vor neuen Migrationen sichert OpenExclusa automatisch.
+#
+# Diese Datei ist erzeugt (go run ./tools/build -compose); die Skripte unten
+# stehen einzeln in deploy/docker/db/.
+
+name: openexclusa
+
+services:
+  db:
+    image: postgres:17.7
+    init: true
+    entrypoint: ["sh", "/werkzeug/start.sh"]
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Berlin}
+    configs:
+      - source: start
+        target: /werkzeug/start.sh
+      - source: sicherung
+        target: /werkzeug/sicherung.sh
+      - source: zurueckspielen
+        target: /werkzeug/zurueckspielen.sh
+      - source: rollen
+        target: /docker-entrypoint-initdb.d/10-rollen.sh
+    volumes:
+      - datenbank:/var/lib/postgresql/data
+      - geheim:/geheim
+      - sicherung:/sicherung
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -q -U postgres -d openexclusa"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  openexclusa:
+    image: localhost/openexclusa:__VERSION__
+    command: ["container"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      OPENEXCLUSA_GEHEIM: /geheim/app
+      OPENEXCLUSA_PORT: ${OPENEXCLUSA_PORT:-8443}
+      OPENEXCLUSA_NAMEN: ${OPENEXCLUSA_NAMEN:-}
+      TZ: ${TZ:-Europe/Berlin}
+    ports:
+      - "${OPENEXCLUSA_PORT:-8443}:8443"
+      - "${OPENEXCLUSA_PROXY_PORT:-127.0.0.1:8080}:8080"
+    volumes:
+      - geheim:/geheim:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+volumes:
+  datenbank:
+  geheim:
+  sicherung:
+
+configs:
+  start:
+    content: |
+__DATEI:db/start.sh__
+  sicherung:
+    content: |
+__DATEI:db/sicherung.sh__
+  zurueckspielen:
+    content: |
+__DATEI:db/zurueckspielen.sh__
+  rollen:
+    content: |
+__DATEI:db/rollen.sh__

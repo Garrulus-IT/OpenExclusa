@@ -76,6 +76,7 @@ func run(args []string) error {
 	out := fs.String("out", "dist", "Ausgabeordner")
 	noWeb := fs.Bool("ohne-web", false, "Web-Oberfläche nicht bauen (vorhandenen Stand einbetten)")
 	sigKey := fs.String("signatur-schluessel", "", "privater Ed25519-Schlüssel (PEM, PKCS#8) für SHA256SUMS.sig; leer: nicht signieren")
+	onlyCompose := fs.Bool("compose", false, "nur deploy/docker/compose.yaml aus Vorlage und Skripten neu schreiben")
 	onlySign := fs.String("nur-signieren", "", "nichts bauen, nur <ordner>/SHA256SUMS signieren (Offline-Paket, deploy/offline); braucht -signatur-schluessel")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -95,6 +96,9 @@ func run(args []string) error {
 	}
 	if !safeValue.MatchString(*ver) {
 		return fmt.Errorf("ungültige Version %q", *ver)
+	}
+	if *onlyCompose {
+		return writeCompose(*ver)
 	}
 	tg, err := parseTargets(*ziele)
 	if err != nil {

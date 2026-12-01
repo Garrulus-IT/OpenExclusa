@@ -1,94 +1,323 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# OpenExclusa mit PostgreSQL in Docker, zum Ausprobieren und für kleine
-# Installationen. Anleitung: LIESMICH.md im selben Ordner.
+# OpenExclusa mit Docker: das Programm und seine eigene PostgreSQL.
 #
-# Ohne Internet: die beiden Abbilder vorher laden
-#   docker load -i openexclusa_0.1.0_amd64.oci.tar
-#   docker load -i postgres_16.tar        (auf einem Rechner mit Internet: docker pull postgres:16 && docker save postgres:16 -o postgres_16.tar)
+#   1. Ordner anlegen, diese Datei als compose.yaml hineinlegen.
+#   2. docker compose up -d
+#   3. docker compose logs openexclusa   → Einmal-Link zur Einrichtung im Browser
+#
+# Alles Weitere im Browser: Adresse und HTTPS (eigene Wurzel, eigenes
+# Zertifikat oder hinter einem Reverse Proxy), Mail, Verzeichnis,
+# Zwei-Faktor, Schnittstellen, Netzfreigabe und Sicherung.
+#
+# Passwörter und Hauptschlüssel erzeugt der Datenbank-Container beim ersten
+# Start selbst (Volume „geheim“, Dateien mit Rechten 0400). Sie stehen weder
+# hier noch in einer .env-Datei. Die Datenbank ist nach außen nicht
+# veröffentlicht.
+#
+# Ändern lässt sich hier (oder in einer .env-Datei daneben):
+#   OPENEXCLUSA_PORT        Port für HTTPS auf dem Docker-Host (Vorgabe 8443)
+#   OPENEXCLUSA_PROXY_PORT  Port für den Reverse Proxy (Vorgabe 127.0.0.1:8080,
+#                           nur vom Docker-Host selbst erreichbar)
+#   OPENEXCLUSA_NAMEN       Name(n) des Docker-Hosts für den Einmal-Link, z. B.
+#                           konten.firma.local,10.0.0.5 (optional)
+#   TZ                      Zeitzone für den Zeitplan der Sicherung
+# Mehrere Programme auf einem Host: je Programm ein eigener Ordner und eigene
+# Ports. Gemeinsame Netze oder Volumes braucht es nicht.
+#
+# Update: Versionsnummer unten bei „image“ ändern, `docker compose up -d`.
+# Vor neuen Migrationen sichert OpenExclusa automatisch.
+#
+# Diese Datei ist erzeugt (go run ./tools/build -compose); die Skripte unten
+# stehen einzeln in deploy/docker/db/.
 
 name: openexclusa
 
 services:
   db:
-    image: postgres:16
+    image: postgres:17.7
+    init: true
+    entrypoint: ["sh", "/werkzeug/start.sh"]
     restart: unless-stopped
     environment:
-      POSTGRES_PASSWORD: ${DB_SUPERUSER_PASSWORT:?in .env setzen}
-      OE_EIGENTUEMER_PASSWORT: ${DB_EIGENTUEMER_PASSWORT:?in .env setzen}
-      OE_SERVER_PASSWORT: ${DB_SERVER_PASSWORT:?in .env setzen}
-      OE_DIENST_PASSWORT: ${DB_DIENST_PASSWORT:?in .env setzen}
+      TZ: ${TZ:-Europe/Berlin}
+    configs:
+      - source: start
+        target: /werkzeug/start.sh
+      - source: sicherung
+        target: /werkzeug/sicherung.sh
+      - source: zurueckspielen
+        target: /werkzeug/zurueckspielen.sh
+      - source: rollen
+        target: /docker-entrypoint-initdb.d/10-rollen.sh
     volumes:
-      - daten:/var/lib/postgresql/data
-      - ./rollen.sh:/docker-entrypoint-initdb.d/10-rollen.sh:ro
+      - datenbank:/var/lib/postgresql/data
+      - geheim:/geheim
+      - sicherung:/sicherung
+    security_opt: [no-new-privileges:true]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d openexclusa"]
+      test: ["CMD-SHELL", "pg_isready -q -U postgres -d openexclusa"]
       interval: 5s
       timeout: 5s
-      retries: 20
-
-  # Hauptschlüssel einmal erzeugen (bleibt danach unverändert). Er liegt im
-  # Volume „schluessel“: sichern, getrennt von der Datenbank!
-  schluessel:
-    image: localhost/openexclusa:${OPENEXCLUSA_VERSION:-0.1.0}
-    command: ["schluessel", "-datei", "/var/lib/openexclusa/schluessel"]
-    volumes:
-      - schluessel:/var/lib/openexclusa
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-
-  # Einmalig bei jedem Start: Schema anlegen oder aktualisieren, dann Ende.
-  migrieren:
-    image: localhost/openexclusa:${OPENEXCLUSA_VERSION:-0.1.0}
-    command: ["migrieren"]
-    environment:
-      OPENEXCLUSA_DB_EIGENTUEMER: "host=db user=openexclusa_owner password=${DB_EIGENTUEMER_PASSWORT} dbname=openexclusa sslmode=disable"
-    depends_on:
-      db:
-        condition: service_healthy
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+      retries: 60
 
   openexclusa:
-    image: localhost/openexclusa:${OPENEXCLUSA_VERSION:-0.1.0}
+    image: localhost/openexclusa:0.9.1
+    command: ["container"]
     restart: unless-stopped
-    command: ["starten"]
+    depends_on:
+      db:
+        condition: service_healthy
     environment:
-      OPENEXCLUSA_DB: "host=db user=openexclusa_server password=${DB_SERVER_PASSWORT} dbname=openexclusa sslmode=disable"
-      OPENEXCLUSA_DB_DIENST: "host=db user=openexclusa_service password=${DB_DIENST_PASSWORT} dbname=openexclusa sslmode=disable"
-      OPENEXCLUSA_BASIS_URL: ${OPENEXCLUSA_BASIS_URL:?in .env setzen}
-      OPENEXCLUSA_ADRESSE: "0.0.0.0:8443"
-      OPENEXCLUSA_SCHLUESSEL: /var/lib/openexclusa/schluessel
-      # "selbst" = selbst signiertes Zertifikat (Browser warnt). Für den
-      # Betrieb eigenes Zertifikat einbinden oder einen Reverse Proxy davor.
-      OPENEXCLUSA_ZERTIFIKAT: ${OPENEXCLUSA_ZERTIFIKAT:-selbst}
-      OPENEXCLUSA_ZERTIFIKAT_SCHLUESSEL: ${OPENEXCLUSA_ZERTIFIKAT_SCHLUESSEL:-}
+      OPENEXCLUSA_GEHEIM: /geheim/app
+      OPENEXCLUSA_PORT: ${OPENEXCLUSA_PORT:-8443}
+      OPENEXCLUSA_NAMEN: ${OPENEXCLUSA_NAMEN:-}
+      TZ: ${TZ:-Europe/Berlin}
     ports:
       - "${OPENEXCLUSA_PORT:-8443}:8443"
+      - "${OPENEXCLUSA_PROXY_PORT:-127.0.0.1:8080}:8080"
     volumes:
-      - schluessel:/var/lib/openexclusa:ro
-    depends_on:
-      schluessel:
-        condition: service_completed_successfully
-      migrieren:
-        condition: service_completed_successfully
+      - geheim:/geheim:ro
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
 
-  # Werkzeug für einmalige Befehle (einrichten, entsperren, audit-pruefen …):
-  #   docker compose run --rm -T werkzeug einrichten -mandant "…" -email … -name "…" < kennwort.txt
-  werkzeug:
-    image: localhost/openexclusa:${OPENEXCLUSA_VERSION:-0.1.0}
-    profiles: [werkzeug]
-    environment:
-      OPENEXCLUSA_DB_EIGENTUEMER: "host=db user=openexclusa_owner password=${DB_EIGENTUEMER_PASSWORT} dbname=openexclusa sslmode=disable"
-    depends_on:
-      db:
-        condition: service_healthy
-
 volumes:
-  daten:
-  schluessel:
+  datenbank:
+  geheim:
+  sicherung:
+
+configs:
+  start:
+    content: |
+      #!/bin/sh
+      # SPDX-License-Identifier: AGPL-3.0-only
+      #
+      # Start des Datenbank-Containers von OpenExclusa (läuft als root, unter tini).
+      #
+      #  1. Beim ersten Start Passwörter (40 Zeichen) und den Hauptschlüssel
+      #     (32 Byte, Base64) zufällig erzeugen. Sie liegen nur im Volume „geheim“:
+      #     /geheim/db  für PostgreSQL (Rechte 0400, Konto postgres),
+      #     /geheim/app für OpenExclusa (Rechte 0400, Konto 65532).
+      #     Nichts davon steht in compose.yaml oder in einer .env-Datei.
+      #  2. PostgreSQL über den Einstieg des Abbilds starten (Superuser-Passwort aus
+      #     der Datei, Rollen beim ersten Start aus /docker-entrypoint-initdb.d).
+      #  3. Daneben die Sicherungsschleife als Konto postgres (sicherung.sh).
+      set -eu
+      G=/geheim
+      umask 077
+      mkdir -p "$$G/db" "$$G/app" /sicherung
+      neu() {
+      	[ -s "$$1" ] || { tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40 >"$$1.neu" && mv "$$1.neu" "$$1"; }
+      }
+      for n in superuser eigentuemer server dienst; do neu "$$G/db/$$n"; done
+      if [ ! -s "$$G/app/schluessel" ]; then
+      	head -c 32 /dev/urandom | base64 >"$$G/app/schluessel.neu" && mv "$$G/app/schluessel.neu" "$$G/app/schluessel"
+      	echo "Hauptschlüssel neu erzeugt. Er liegt im Volume 'geheim'; die Sicherung nimmt ihn mit (abschaltbar im Browser)."
+      fi
+      for n in eigentuemer server dienst; do cat "$$G/db/$$n" >"$$G/app/$$n"; done
+      cat "$$G/app/schluessel" >"$$G/db/schluessel"
+      PGU=$$(id -u postgres)
+      PGG=$$(id -g postgres)
+      chown -R "$$PGU:$$PGG" "$$G/db" /sicherung
+      chown -R 65532:65532 "$$G/app"
+      chmod 0400 "$$G"/db/* "$$G"/app/*
+      chmod 0500 "$$G/db" "$$G/app"
+      chmod 0711 "$$G"
+      chmod 0700 /sicherung
+      export POSTGRES_PASSWORD_FILE="$$G/db/superuser"
+
+      docker-entrypoint.sh postgres "$$@" &
+      PG=$$!
+      trap 'kill -INT "$$PG" 2>/dev/null' TERM INT
+      gosu postgres sh /werkzeug/sicherung.sh &
+      SL=$$!
+      while :; do
+      	st=0
+      	wait "$$PG" || st=$$?
+      	kill -0 "$$PG" 2>/dev/null || break
+      done
+      kill "$$SL" 2>/dev/null || true
+      exit "$$st"
+  sicherung:
+    content: |
+      #!/bin/sh
+      # SPDX-License-Identifier: AGPL-3.0-only
+      #
+      # Sicherungsschleife im Datenbank-Container von OpenExclusa (Konto postgres).
+      #
+      # Den Plan stellt man im Browser ein (Verwaltung › Installation › Sicherung);
+      # er steht in openexclusa.container_sicherung. Aufträge („Jetzt sichern“, vor
+      # einem Update) stehen in openexclusa.container_sicherung_lauf. Alle zehn
+      # Sekunden: Lebenszeichen schreiben, fälligen Lauf nach Zeitplan anlegen,
+      # einen offenen Auftrag abarbeiten, alte Sicherungen entfernen.
+      #
+      # Eine Sicherung sind drei Dateien in /sicherung (Volume „sicherung“):
+      #   openexclusa-<Zeit>-<Art>-<Nr>.dump        pg_dump im Format custom
+      #   openexclusa-<Zeit>-<Art>-<Nr>.sha256      Prüfsumme
+      #   openexclusa-<Zeit>-<Art>-<Nr>.schluessel  Hauptschlüssel (wenn eingestellt)
+      set -u
+      DB=openexclusa
+      S=openexclusa
+      Z=/sicherung
+      export PGTZ="$${TZ:-Europe/Berlin}"
+
+      q() { psql -X -q -At -v ON_ERROR_STOP=1 -d "$$DB" "$$@"; }
+
+      sichern() {
+      	id=$$1
+      	art=$$(q -c "SELECT art FROM $$S.container_sicherung_lauf WHERE id = $$id")
+      	mit=$$(q -c "SELECT schluessel_mitsichern FROM $$S.container_sicherung")
+      	name="openexclusa-$$(date -u +%Y%m%d-%H%M%S)-$$art-$$id"
+      	if pg_dump -Fc -d "$$DB" -f "$$Z/.$$name.tmp" 2>"$$Z/.fehler"; then
+      		mv "$$Z/.$$name.tmp" "$$Z/$$name.dump"
+      		if [ "$$mit" = t ]; then
+      			cp /geheim/db/schluessel "$$Z/$$name.schluessel" && chmod 0400 "$$Z/$$name.schluessel"
+      		fi
+      		(cd "$$Z" && sha256sum "$$name.dump" >"$$name.sha256")
+      		sum=$$(cut -d' ' -f1 "$$Z/$$name.sha256")
+      		size=$$(stat -c %s "$$Z/$$name.dump")
+      		q -c "UPDATE $$S.container_sicherung_lauf SET status = 'fertig', beendet = now(), datei = '$$name.dump',
+      			groesse = $$size, sha256 = '$$sum', schluessel = '$$mit' WHERE id = $$id"
+      		echo "Sicherung fertig: $$name.dump ($$size Byte)"
+      	else
+      		rm -f "$$Z/.$$name.tmp"
+      		err=$$(head -c 1500 "$$Z/.fehler")
+      		printf '%s\n' "UPDATE $$S.container_sicherung_lauf SET status = 'fehler', beendet = now(), fehler = :'err' WHERE id = $$id" |
+      			q -v err="$${err:-pg_dump ohne Meldung fehlgeschlagen}"
+      		echo "Sicherung fehlgeschlagen: $$err" >&2
+      	fi
+      	rm -f "$$Z/.fehler"
+      }
+
+      aufraeumen() {
+      	# Nach Zeitplan und von Hand: so viele wie eingestellt; vor Updates: die letzten drei.
+      	q -c "SELECT datei FROM (
+      		SELECT datei, row_number() OVER (PARTITION BY art = 'vor-update' ORDER BY id DESC) AS nr, art
+      		  FROM $$S.container_sicherung_lauf WHERE status = 'fertig' AND entfernt IS NULL) l
+      		WHERE nr > CASE WHEN art = 'vor-update' THEN 3 ELSE (SELECT aufbewahrung FROM $$S.container_sicherung) END" |
+      		while read -r f; do
+      			[ -n "$$f" ] || continue
+      			b=$${f%.dump}
+      			rm -f "$$Z/$$b.dump" "$$Z/$$b.sha256" "$$Z/$$b.schluessel"
+      			q -c "UPDATE $$S.container_sicherung_lauf SET entfernt = now() WHERE datei = '$$f'"
+      			echo "Alte Sicherung entfernt: $$f"
+      		done
+      }
+
+      until pg_isready -q -d "$$DB" 2>/dev/null; do sleep 5; done
+      echo "Sicherungsschleife läuft (Ziel $$Z)"
+      # Aufträge, die beim letzten Halt mitten im Lauf waren, gelten als fehlgeschlagen.
+      abgebrochen=1
+      while :; do
+      	if [ "$$(q -c "SELECT to_regclass('$$S.container_sicherung_lauf') IS NOT NULL" 2>/dev/null)" = t ]; then
+      		if [ $$abgebrochen = 1 ]; then
+      			q -c "UPDATE $$S.container_sicherung_lauf SET status = 'fehler', beendet = now(),
+      				fehler = 'abgebrochen (Datenbank-Container wurde angehalten)' WHERE status = 'laeuft'"
+      			abgebrochen=0
+      		fi
+      		frei=$$(df -Pk "$$Z" | awk 'NR==2 {print $$4 * 1024}')
+      		q -c "UPDATE $$S.container_sicherung SET lebenszeichen = now(), ziel = '$$Z', frei_bytes = $${frei:-0}"
+      		q -c "WITH f AS (UPDATE $$S.container_sicherung SET zuletzt_geplant = current_date
+      			WHERE aktiv AND localtime >= uhrzeit AND (zuletzt_geplant IS NULL OR zuletzt_geplant < current_date) RETURNING 1)
+      			INSERT INTO $$S.container_sicherung_lauf (art) SELECT 'zeitplan' FROM f"
+      		id=$$(q -c "UPDATE $$S.container_sicherung_lauf SET status = 'laeuft', begonnen = now()
+      			WHERE id = (SELECT id FROM $$S.container_sicherung_lauf WHERE status = 'offen' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+      			RETURNING id")
+      		if [ -n "$$id" ]; then
+      			sichern "$$id"
+      			continue
+      		fi
+      		aufraeumen
+      	fi
+      	sleep 10
+      done
+  zurueckspielen:
+    content: |
+      #!/bin/sh
+      # SPDX-License-Identifier: AGPL-3.0-only
+      #
+      # Sicherung zurückspielen (im Datenbank-Container, als root):
+      #
+      #   docker compose stop openexclusa
+      #   docker compose exec db sh /werkzeug/zurueckspielen.sh                  # Liste
+      #   docker compose exec db sh /werkzeug/zurueckspielen.sh <datei>.dump
+      #   docker compose up -d
+      #
+      # Prüft die Prüfsumme, benennt die bisherige Datenbank um
+      # (openexclusa_vor_<Zeit>, bleibt bis zum Löschen von Hand), legt sie neu an
+      # und spielt die Sicherung ein. Liegt der Hauptschlüssel bei der Sicherung
+      # und weicht er ab, ersetzt er den bisherigen (der alte bleibt als
+      # schluessel.vor-<Zeit> im Volume „geheim“).
+      set -eu
+      Z=/sicherung
+      G=/geheim
+      if [ $$# -eq 0 ]; then
+      	echo "Sicherungen in $$Z (Name enthält Datum und Uhrzeit, UTC):"
+      	n=0
+      	for d in "$$Z"/*.dump; do
+      		[ -f "$$d" ] || continue
+      		echo "  $$(basename "$$d")"
+      		n=$$((n + 1))
+      	done
+      	[ $$n -gt 0 ] || echo "  keine"
+      	exit 0
+      fi
+      f=$$(basename "$$1")
+      case "$$f" in *.dump) ;; *) echo "Bitte eine .dump-Datei angeben." >&2; exit 2 ;; esac
+      b=$${f%.dump}
+      [ -f "$$Z/$$f" ] || { echo "$$Z/$$f fehlt." >&2; exit 1; }
+      if [ -f "$$Z/$$b.sha256" ]; then
+      	(cd "$$Z" && sha256sum -c --quiet "$$b.sha256") || { echo "Prüfsumme stimmt nicht, nichts geändert." >&2; exit 1; }
+      else
+      	echo "Hinweis: keine Prüfsummendatei, Inhalt ungeprüft." >&2
+      fi
+      p() { gosu postgres psql -X -q -At -v ON_ERROR_STOP=1 -d postgres "$$@"; }
+      n=$$(p -c "SELECT count(*) FROM pg_stat_activity WHERE datname = 'openexclusa' AND usename LIKE 'openexclusa%'")
+      if [ "$$n" != 0 ]; then
+      	echo "OpenExclusa ist noch verbunden ($$n Verbindungen). Erst: docker compose stop openexclusa" >&2
+      	exit 1
+      fi
+      zeit=$$(date -u +%Y%m%d_%H%M%S)
+      p -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'openexclusa' AND pid <> pg_backend_pid()" >/dev/null
+      p -c "ALTER DATABASE openexclusa RENAME TO openexclusa_vor_$$zeit"
+      p -c "CREATE DATABASE openexclusa OWNER openexclusa_owner ENCODING 'UTF8' TEMPLATE template0"
+      p -c "REVOKE ALL ON DATABASE openexclusa FROM PUBLIC"
+      p -c "GRANT CONNECT ON DATABASE openexclusa TO openexclusa_server, openexclusa_service"
+      if ! gosu postgres pg_restore --exit-on-error -d openexclusa "$$Z/$$f"; then
+      	echo "Einspielen fehlgeschlagen. Die bisherige Datenbank liegt unverändert als openexclusa_vor_$$zeit; zurück mit:" >&2
+      	echo "  ALTER DATABASE openexclusa RENAME TO openexclusa_fehler_$$zeit; ALTER DATABASE openexclusa_vor_$$zeit RENAME TO openexclusa;" >&2
+      	exit 1
+      fi
+      if [ -f "$$Z/$$b.schluessel" ] && ! cmp -s "$$Z/$$b.schluessel" "$$G/app/schluessel"; then
+      	cp "$$G/app/schluessel" "$$G/app/schluessel.vor-$$zeit"
+      	cat "$$Z/$$b.schluessel" >"$$G/app/schluessel"
+      	cat "$$Z/$$b.schluessel" >"$$G/db/schluessel"
+      	echo "Hauptschlüssel aus der Sicherung übernommen (der bisherige liegt als schluessel.vor-$$zeit)."
+      elif [ ! -f "$$Z/$$b.schluessel" ]; then
+      	echo "Hinweis: Zu dieser Sicherung liegt kein Hauptschlüssel. Er muss zur Sicherung passen, sonst sind zweite Faktoren und Kennwörter der Anbindungen nicht lesbar." >&2
+      fi
+      echo "Zurückgespielt: $$f. Die bisherige Datenbank liegt als openexclusa_vor_$$zeit (löschen, wenn alles passt:"
+      echo "  docker compose exec db gosu postgres dropdb openexclusa_vor_$$zeit). Jetzt: docker compose up -d"
+  rollen:
+    content: |
+      #!/bin/sh
+      # SPDX-License-Identifier: AGPL-3.0-only
+      #
+      # Rollen und Datenbank von OpenExclusa, beim ersten Start des
+      # Datenbank-Containers (nur solange das Datenverzeichnis leer ist). Rollen
+      # wie unter systemd: Eigentümer (Schema, Migrationen), Server (Sitzungen, mit
+      # Row-Level Security) und Dienst (Anmeldung, Hintergrund). scram-sha-256.
+      set -eu
+      psql -v ON_ERROR_STOP=1 --username postgres -d postgres \
+      	-v eig="$$(cat /geheim/db/eigentuemer)" -v srv="$$(cat /geheim/db/server)" -v dst="$$(cat /geheim/db/dienst)" <<'SQL'
+      SET password_encryption = 'scram-sha-256';
+      CREATE ROLE openexclusa_app NOLOGIN;
+      CREATE ROLE openexclusa_dienst NOLOGIN;
+      CREATE ROLE openexclusa_owner LOGIN PASSWORD :'eig';
+      CREATE ROLE openexclusa_server LOGIN PASSWORD :'srv' IN ROLE openexclusa_app;
+      CREATE ROLE openexclusa_service LOGIN PASSWORD :'dst' IN ROLE openexclusa_dienst;
+      CREATE DATABASE openexclusa OWNER openexclusa_owner ENCODING 'UTF8' TEMPLATE template0;
+      REVOKE ALL ON DATABASE openexclusa FROM PUBLIC;
+      GRANT CONNECT ON DATABASE openexclusa TO openexclusa_server, openexclusa_service;
+      SQL

@@ -130,7 +130,7 @@ func buildOCI(out, binName, arch, ver string, mtime time.Time) (string, error) {
 		"config": map[string]any{
 			"User":         fmt.Sprintf("%d:%d", ociUID, ociUID),
 			"Entrypoint":   []string{"/usr/bin/openexclusa"},
-			"Cmd":          []string{"starten"},
+			"Cmd":          []string{"container"},
 			"WorkingDir":   "/var/lib/openexclusa",
 			"Env":          []string{"OPENEXCLUSA_ADRESSE=0.0.0.0:8080", "OPENEXCLUSA_SCHLUESSEL=/etc/openexclusa/schluessel"},
 			"ExposedPorts": map[string]any{"8080/tcp": map[string]any{}},
