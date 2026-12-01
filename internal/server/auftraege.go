@@ -189,11 +189,8 @@ func (s *Server) queueOrderMail(ctx context.Context, tenant, to string, nummer i
 	vars := map[string]string{"produkt": name, "nummer": itoa(nummer), "anlass": orderAnlass[anlass], "name": firstNonEmpty(a.Name, a.Login),
 		"anmeldename": a.Login, "auftrag": text, "datum": day.Format("02.01.2006"), "einheit": ouOf(a), "mandant": tname}
 	tpl := orderMail["de"]
-	subject := renderMail(tpl.Subject, vars, true)
-	if len(subject) > 200 {
-		subject = subject[:200]
-	}
-	body := renderMail(tpl.Body, vars, false)
+	subject := cutUTF8(renderMail(tpl.Subject, vars, true), 200)
+	body := cutUTF8(renderMail(tpl.Body, vars, false), mail.MaxText)
 	if _, err := s.svc.Exec(ctx, `SELECT openexclusa.mail_queue($1, 'auftrag', $2, $3, $4, $5, $6)`, tenant, to, subject, body, name, button); err != nil {
 		slog.Warn("auftrag mail", "fehler", err)
 		return
@@ -262,6 +259,10 @@ func (s *Server) handleOrderCreate(w http.ResponseWriter, r *http.Request) {
 		Dienstleister string `json:"dienstleister_id"`
 		Konto         string `json:"konto_id"`
 		Text          string `json:"text"`
+	}
+	if !s.writes.allow(sess.UserID+"|auftrag", 10, 100, s.now()) {
+		writeError(w, http.StatusTooManyRequests, "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.")
+		return
 	}
 	if !readJSON(w, r, &in) {
 		return

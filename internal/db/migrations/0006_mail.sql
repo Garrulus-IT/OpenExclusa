@@ -199,14 +199,15 @@ $$;
 REVOKE ALL ON FUNCTION openexclusa.mail_queue(uuid, text, text, text, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION openexclusa.mail_queue(uuid, text, text, text, text, text, text) TO openexclusa_dienst;
 
--- Fällige Mails holen und für zwei Minuten reservieren (mehrere Server
--- senden nichts doppelt).
+-- Fällige Mails holen und reservieren (mehrere Server senden nichts
+-- doppelt). Die Reservierung (15 Minuten) ist länger als ein Durchgang des
+-- Servers dauern kann: höchstens 10 Mails mit je höchstens 30 Sekunden.
 CREATE FUNCTION openexclusa.mail_due(p_limit integer) RETURNS TABLE(id uuid, kind text, recipient text, subject text, body text, brand_name text,
         button text, attempts integer)
     LANGUAGE sql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'openexclusa'
     AS $$
-    UPDATE openexclusa.mail_outbox o SET next_at = now() + interval '2 minutes'
+    UPDATE openexclusa.mail_outbox o SET next_at = now() + interval '15 minutes'
      WHERE o.id IN (SELECT x.id FROM openexclusa.mail_outbox x WHERE x.status = 'wartet' AND x.next_at <= now()
                      ORDER BY x.next_at LIMIT least(greatest(p_limit, 1), 50) FOR UPDATE SKIP LOCKED)
     RETURNING o.id, o.kind, o.recipient, o.subject, o.body, o.brand_name, o.button, o.attempts

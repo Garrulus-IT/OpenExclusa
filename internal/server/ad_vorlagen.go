@@ -161,8 +161,8 @@ func (s *Server) handleADTemplatePut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		e, err := c.dir.ByGUID(gg, []string{"objectClass"})
-		if err != nil || !c.inScope(e.DN, false) {
-			writeError(w, http.StatusBadRequest, "Eine Gruppe liegt außerhalb der freigegebenen OUs.")
+		if err != nil || !c.inScope(e.DN, true) {
+			writeError(w, http.StatusBadRequest, "Eine Gruppe liegt außerhalb der zum Ändern freigegebenen OUs.")
 			return
 		}
 		groups = append(groups, gg)

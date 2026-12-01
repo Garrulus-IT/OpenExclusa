@@ -51,9 +51,7 @@ func performExit(c *adContext, a ad.Account, day *time.Time, removeGroups, defer
 		} else {
 			desc = note
 		}
-		if len(desc) > 256 {
-			desc = desc[:256]
-		}
+		desc = cutUTF8(desc, 256)
 		if _, _, err := c.dir.Update(guid, map[string]string{"beschreibung": desc}); err == nil {
 			res.Steps = append(res.Steps, "beschreibung")
 		}
@@ -63,7 +61,7 @@ func performExit(c *adContext, a ad.Account, day *time.Time, removeGroups, defer
 	}
 	if removeGroups {
 		for _, gdn := range a.Groups {
-			if !c.inScope(gdn, false) {
+			if !c.inScope(gdn, true) {
 				continue
 			}
 			g, err := c.dir.ByGUIDDN(gdn)
@@ -142,8 +140,16 @@ func (s *Server) performMove(ctx context.Context, userID string, c *adContext, a
 		if newGroups[g] || !member[g] {
 			continue
 		}
-		if _, gr, err := c.dir.Membership(guid, []byte(g), false); err != nil || !c.inScope(gr.DN, false) {
+		// Erst den Bereich prüfen, dann ändern: Gruppen außerhalb der
+		// Freigaben zum Ändern bleiben unberührt (und stehen als nicht
+		// abgeglichen im Ergebnis).
+		e, err := c.dir.ByGUID([]byte(g), []string{"objectClass"})
+		if err != nil || !c.inScope(e.DN, true) {
 			res.Failed = append(res.Failed, ad.GUIDString([]byte(g)))
+			continue
+		}
+		if _, gr, err := c.dir.Membership(guid, []byte(g), false); err != nil {
+			res.Failed = append(res.Failed, e.DN)
 		} else {
 			res.Removed = append(res.Removed, gr.DN)
 		}
@@ -153,7 +159,7 @@ func (s *Server) performMove(ctx context.Context, userID string, c *adContext, a
 			continue
 		}
 		e, err := c.dir.ByGUID([]byte(g), []string{"objectClass"})
-		if err != nil || !c.inScope(e.DN, false) {
+		if err != nil || !c.inScope(e.DN, true) {
 			res.Failed = append(res.Failed, ad.GUIDString([]byte(g)))
 			continue
 		}
@@ -330,6 +336,7 @@ func (s *Server) handleOperationCancel(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Ungültige ID.")
 		return
 	}
+	var storno []stornoOrder
 	s.handle(w, r, "vorgang", func(ctx context.Context, tx pgx.Tx) (int, any, error) {
 		var t string
 		if err := tx.QueryRow(ctx, `SELECT tenant_id::text FROM openexclusa.ad_vorgaenge WHERE id = $1`, id).Scan(&t); err != nil {
@@ -341,8 +348,70 @@ func (s *Server) handleOperationCancel(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec(ctx, `SELECT openexclusa.ad_vorgang_abbrechen($1)`, id); err != nil {
 			return 0, nil, err
 		}
+		cancelled, err := cancelOrders(ctx, tx, tenant, id)
+		if err != nil {
+			return 0, nil, err
+		}
+		storno = cancelled
 		return http.StatusNoContent, nil, nil
 	})
+	for _, o := range storno {
+		s.queueOrderMail(context.WithoutCancel(r.Context()), tenant, o.mail, o.nummer, "manuell", o.text, ad.Account{Login: o.konto}, todayBerlin())
+	}
+}
+
+type stornoOrder struct {
+	mail, text, konto string
+	nummer            int64
+}
+
+// cancelOrders: Aufträge, die beim Planen des Vorgangs an Dienstleister
+// gingen und noch offen sind, werden mit Vermerk abgehakt; jeder Dienstleister
+// bekommt einen Storno-Auftrag (Mail nach dem Speichern).
+func cancelOrders(ctx context.Context, tx pgx.Tx, tenant, opID string) ([]stornoOrder, error) {
+	var kind, name string
+	var guid []byte
+	var created time.Time
+	if err := tx.QueryRow(ctx, `SELECT art, konto_guid, konto_name, erstellt_am FROM openexclusa.ad_vorgaenge WHERE id = $1`, opID).
+		Scan(&kind, &guid, &name, &created); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT a.id::text, a.nummer, a.dienstleister_id::text, a.dienstleister, d.mail
+		FROM openexclusa.ad_auftraege a JOIN openexclusa.ad_dienstleister d ON d.id = a.dienstleister_id
+		WHERE a.tenant_id = $1 AND a.anlass = $2 AND a.konto_id = $3 AND a.status = 'offen' AND a.erstellt_am >= $4::timestamptz - interval '1 minute'`,
+		tenant, kind, strings.ToLower(ad.GUIDString(guid)), created)
+	if err != nil {
+		return nil, err
+	}
+	type open struct {
+		id, provider, providerName, mail string
+		nummer                           int64
+	}
+	var list []open
+	for rows.Next() {
+		var o open
+		if err := rows.Scan(&o.id, &o.nummer, &o.provider, &o.providerName, &o.mail); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		list = append(list, o)
+	}
+	rows.Close()
+	var out []stornoOrder
+	for _, o := range list {
+		if _, err := tx.Exec(ctx, `SELECT openexclusa.ad_auftrag_erledigen($1, $2)`, o.id, "storniert: geplanter Vorgang abgebrochen"); err != nil {
+			return nil, err
+		}
+		text := "Storno: Auftrag Nr. " + strconv.FormatInt(o.nummer, 10) + " (" + orderAnlass[kind] + ", " + name + ") entfällt, der Vorgang wurde abgebrochen."
+		var nr int64
+		if err := tx.QueryRow(ctx, `INSERT INTO openexclusa.ad_auftraege (tenant_id, dienstleister_id, dienstleister, anlass, konto_id, konto_name,
+				text, erstellt_von) VALUES ($1, $2, $3, 'manuell', $4, $5, $6, openexclusa.current_user_id()) RETURNING nummer`,
+			tenant, o.provider, o.providerName, strings.ToLower(ad.GUIDString(guid)), name, text).Scan(&nr); err != nil {
+			return nil, err
+		}
+		out = append(out, stornoOrder{mail: o.mail, text: text, konto: name, nummer: nr})
+	}
+	return out, nil
 }
 
 // RunOperations führt fällige Vorgänge aus (Hintergrundlauf).
@@ -390,9 +459,13 @@ func (s *Server) runOperation(ctx context.Context, id, tenant, dirID, creator, k
 	var ca string
 	var rel [][]byte
 	var modes []string
-	if err := s.svc.QueryRow(ctx, `SELECT url, ca_pem, bind_dn, bind_pass_enc, base_dn, freigaben, modi FROM openexclusa.ad_vorgang_anbindung($1)`, id).
-		Scan(&d.URL, &ca, &d.BindDN, &d.PassEnc, &d.BaseDN, &rel, &modes); err != nil {
-		return "", nil, errors.New("Anbindung ans Verzeichnis nicht mehr vorhanden")
+	var allowed bool
+	if err := s.svc.QueryRow(ctx, `SELECT url, ca_pem, bind_dn, bind_pass_enc, base_dn, freigaben, modi, berechtigt FROM openexclusa.ad_vorgang_anbindung($1)`, id).
+		Scan(&d.URL, &ca, &d.BindDN, &d.PassEnc, &d.BaseDN, &rel, &modes, &allowed); err != nil {
+		return "", nil, errors.New("Anbindung ans Verzeichnis nicht mehr vorhanden oder abgeschaltet")
+	}
+	if !allowed {
+		return "", nil, errors.New("Die Person, die den Vorgang geplant hat, ist deaktiviert oder nicht mehr Admin oder Verwalter; bitte neu planen")
 	}
 	d.ID, d.Tenant = dirID, tenant
 	if ca != "" {
@@ -589,6 +662,11 @@ func (s *Server) handleNameRulePut(w http.ResponseWriter, r *http.Request) {
 // handleLoginSuggest: freier Anmeldename nach der Regel des Mandanten. Ist
 // er schon vergeben, wird hochgezählt (mit {nr}) oder eine Zahl angehängt.
 func (s *Server) handleLoginSuggest(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	if !s.writes.allow(sess.UserID+"|vorschlag", 30, 600, s.now()) {
+		writeError(w, http.StatusTooManyRequests, "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.")
+		return
+	}
 	var in struct {
 		Vorname  string `json:"vorname"`
 		Nachname string `json:"nachname"`
@@ -600,7 +678,6 @@ func (s *Server) handleLoginSuggest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
 		return
 	}
-	sess := sessionFrom(r.Context())
 	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
 	if err != nil {
 		adFail(w, "anmeldename", err)

@@ -114,6 +114,16 @@ func TestSicherheitAD(t *testing.T) {
 		t.Fatalf("Labor: %d %s", code, b)
 	}
 
+	// Ein Untermandant kann die Vorgabe von oben nicht lockern: Vier-Augen
+	// gilt vereinigt, die Drosselung mit den kleineren Grenzen.
+	labor := f.tenants["Labor"]
+	f.exec(ctx, `INSERT INTO openexclusa.ad_sicherheit (tenant_id, vier_augen, drossel_minute, drossel_stunde) VALUES ($1, '{wechsel}', 1000, 10000)`, labor)
+	t.Cleanup(func() { f.exec(ctx, `DELETE FROM openexclusa.ad_sicherheit WHERE tenant_id = $1`, labor) })
+	if code, b := admin.get("/api/v1/ad/" + labor + "/sicherheit"); code != http.StatusOK || !strings.Contains(b, `"deaktivieren"`) ||
+		!strings.Contains(b, `"wechsel"`) || !strings.Contains(b, `"drossel_minute":20,`) || !strings.Contains(b, `"vorgabe":{`) {
+		t.Fatalf("Labor lockert die Vorgabe: %d %s", code, b)
+	}
+
 	_, body := verw.get(base + "/konten?q=eva.fuchs")
 	var l struct{ Konten []struct{ ID string } }
 	json.Unmarshal([]byte(body), &l)
@@ -175,7 +185,9 @@ func TestSicherheitAD(t *testing.T) {
 	if code != http.StatusAccepted {
 		t.Fatalf("Anlegen mit vier Augen: %d %s", code, body)
 	}
-	if code, b := admin.get(base + "/bestaetigungen"); code != http.StatusOK || !strings.Contains(b, "vier.augen") {
+	// Die zweite Person sieht, was sie freigibt: Felder, die OU als DN.
+	if code, b := admin.get(base + "/bestaetigungen"); code != http.StatusOK || !strings.Contains(b, "vier.augen") ||
+		!strings.Contains(b, `"feld":"ou_id"`) || !strings.Contains(b, `"wert":"OU=Test,`) {
 		t.Fatalf("Liste: %d %s", code, b)
 	}
 	if code, _ := admin.do(http.MethodPost, base+"/bestaetigungen/"+wait.Bestaetigung+"/ablehnen", nil); code != http.StatusNoContent {
@@ -183,6 +195,28 @@ func TestSicherheitAD(t *testing.T) {
 	}
 	if _, b := verw.get(base + "/konten?q=vier.augen"); strings.Contains(b, "vier.augen") {
 		t.Fatal("abgelehntes Konto angelegt")
+	}
+
+	// Verfallen nach sieben Tagen: 410, und der Status bleibt „abgelaufen“.
+	code, body = verw.do(http.MethodPost, base+"/konten", map[string]any{"ou_id": ous["OU=Test,"], "vorname": "Alt", "nachname": "Anfrage",
+		"anmeldename": "alt.anfrage", "upn_suffix": "bs.test"})
+	json.Unmarshal([]byte(body), &wait)
+	f.exec(ctx, `UPDATE openexclusa.ad_bestaetigungen SET beantragt_am = now() - interval '8 days' WHERE id = $1`, wait.Bestaetigung)
+	if code, _ := admin.do(http.MethodPost, base+"/bestaetigungen/"+wait.Bestaetigung+"/ausfuehren", nil); code != http.StatusGone {
+		t.Fatalf("verfallene Anfrage: %d", code)
+	}
+	var st string
+	f.owner.QueryRow(ctx, `SELECT status FROM openexclusa.ad_bestaetigungen WHERE id = $1`, wait.Bestaetigung).Scan(&st)
+	if st != "abgelaufen" {
+		t.Fatalf("Status nach Verfall: %q", st)
+	}
+	f.expectAudit(t, "ad.vier_augen.abgelaufen", wait.Bestaetigung, "")
+	// Hängengeblieben („läuft“ seit über einer Stunde): Aufräumen setzt „fehler“.
+	f.exec(ctx, `UPDATE openexclusa.ad_bestaetigungen SET status = 'laeuft', entschieden_am = now() - interval '2 hours' WHERE id = $1`, wait.Bestaetigung)
+	f.exec(ctx, `SELECT openexclusa.ad_bestaetigungen_aufraeumen()`)
+	f.owner.QueryRow(ctx, `SELECT status FROM openexclusa.ad_bestaetigungen WHERE id = $1`, wait.Bestaetigung).Scan(&st)
+	if st != "fehler" {
+		t.Fatalf("Status nach Aufräumen: %q", st)
 	}
 
 	// Drosselung: höchstens 3 je Minute.

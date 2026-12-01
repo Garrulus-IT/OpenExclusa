@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Gegen das Test-AD: Dienstleister-Aufträge bei Eintritt und von Hand,
@@ -92,5 +93,31 @@ func TestAuftraegeAD(t *testing.T) {
 	}
 	if code, b := leser.get(base + "/postfaecher"); code != http.StatusOK || !strings.Contains(b, "bau@bs.test") || !strings.Contains(b, "Abteilung Bau") {
 		t.Fatalf("Postfächer: %d %s", code, b)
+	}
+
+	// Geplanter Austritt geht sofort als Auftrag hinaus; wird der Vorgang
+	// abgebrochen, ist der Auftrag storniert und der Dienstleister erfährt es.
+	f.srv.writes = newWriteGate()
+	t.Cleanup(func() { f.exec(ctx, `DELETE FROM openexclusa.ad_vorgaenge WHERE tenant_id = $1`, tenant) })
+	later := time.Now().In(berlin()).AddDate(0, 0, 10).Format(dayFormat)
+	code, body = verw.do(http.MethodPost, base+"/konten/"+neu.Konto.ID+"/austritt", map[string]any{"datum": later})
+	var plan struct{ Geplant string }
+	json.Unmarshal([]byte(body), &plan)
+	if code != http.StatusOK || plan.Geplant == "" {
+		t.Fatalf("Austritt planen: %d %s", code, body)
+	}
+	if code, b := verw.do(http.MethodDelete, base+"/vorgaenge/"+plan.Geplant, nil); code != http.StatusNoContent {
+		t.Fatalf("abbrechen: %d %s", code, b)
+	}
+	var offen, storniert int
+	f.owner.QueryRow(ctx, `SELECT count(*) FILTER (WHERE anlass = 'austritt' AND status = 'offen'),
+		count(*) FILTER (WHERE anlass = 'austritt' AND notiz LIKE 'storniert%') FROM openexclusa.ad_auftraege WHERE tenant_id = $1`, tenant).Scan(&offen, &storniert)
+	if offen != 0 || storniert != 1 {
+		t.Fatalf("Aufträge nach Abbruch: offen %d, storniert %d", offen, storniert)
+	}
+	var storno string
+	f.owner.QueryRow(ctx, `SELECT body FROM openexclusa.mail_outbox WHERE kind = 'auftrag' AND body LIKE '%Storno%' LIMIT 1`).Scan(&storno)
+	if !strings.Contains(storno, "entfällt") || !strings.Contains(storno, "auf.trag") {
+		t.Fatalf("Storno-Mail: %q", storno)
 	}
 }

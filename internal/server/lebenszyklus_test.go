@@ -119,8 +119,14 @@ func TestLebenszyklusAD(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, `"geplant":"`) || !strings.Contains(body, `"deaktiviert":false`) || !strings.Contains(body, "Laufwerk Archiv") {
 		t.Fatalf("Austritt geplant: %d %s", code, body)
 	}
-	if code, _ := verw.do(http.MethodPost, base+"/konten/"+id+"/austritt", map[string]any{"datum": later}); code != http.StatusConflict {
+	_, before := verw.get(base + "/konten/" + id)
+	other := time.Now().In(berlin()).AddDate(0, 0, 20).Format(dayFormat)
+	if code, _ := verw.do(http.MethodPost, base+"/konten/"+id+"/austritt", map[string]any{"datum": other}); code != http.StatusConflict {
 		t.Fatalf("zweiter geplanter Austritt: %d", code)
+	}
+	// Abgelehnt, bevor sich im Verzeichnis etwas ändert.
+	if _, after := verw.get(base + "/konten/" + id); laeuftAb(after) != laeuftAb(before) || laeuftAb(after) == "" {
+		t.Fatalf("Ablaufdatum trotz Konflikt geändert: %s → %s", laeuftAb(before), laeuftAb(after))
 	}
 	if code, body := leser.get(base + "/vorgaenge?konto=" + id); code != http.StatusOK || !strings.Contains(body, `"status":"geplant"`) || !strings.Contains(body, later) {
 		t.Fatalf("Vorgänge: %d %s", code, body)
@@ -169,4 +175,58 @@ func TestLebenszyklusAD(t *testing.T) {
 		t.Fatalf("abbrechen: %d %s", code, b)
 	}
 	f.expectAudit(t, "ad.vorgang.abgebrochen", plan.Geplant, "wechsel")
+
+	// Die planende Person verliert die Rolle: Der Vorgang läuft nicht, er
+	// endet als Fehler mit Begründung.
+	f.srv.writes = newWriteGate()
+	code, body = verw.do(http.MethodPost, base+"/konten/"+id+"/wechsel", map[string]any{"ou_id": ous["OU=Test,"], "datum": later})
+	json.Unmarshal([]byte(body), &plan)
+	if code != http.StatusAccepted {
+		t.Fatalf("Wechsel planen: %d %s", code, body)
+	}
+	f.exec(ctx, `UPDATE openexclusa.role_assignments SET role = 'leser' WHERE user_id = $1 AND tenant_id = $2`, f.users["V"], tenant)
+	t.Cleanup(func() {
+		f.exec(ctx, `UPDATE openexclusa.role_assignments SET role = 'verwalter' WHERE user_id = $1 AND tenant_id = $2`, f.users["V"], tenant)
+	})
+	f.exec(ctx, `UPDATE openexclusa.ad_vorgaenge SET faellig_am = current_date - 1 WHERE id = $1`, plan.Geplant)
+	if err := f.srv.RunOperations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var st, res string
+	f.owner.QueryRow(ctx, `SELECT status, ergebnis::text FROM openexclusa.ad_vorgaenge WHERE id = $1`, plan.Geplant).Scan(&st, &res)
+	if st != "fehler" || !strings.Contains(res, "nicht mehr Admin oder Verwalter") {
+		t.Fatalf("Vorgang trotz entzogener Rolle: %s %s", st, res)
+	}
+	if _, b := admin.get(base + "/konten/" + id); strings.Contains(b, "OU=Test,") {
+		t.Fatalf("trotzdem verschoben: %s", b)
+	}
+	f.exec(ctx, `UPDATE openexclusa.role_assignments SET role = 'verwalter' WHERE user_id = $1 AND tenant_id = $2`, f.users["V"], tenant)
+
+	// Abgeschaltete Anbindung: Vorgänge laufen nicht.
+	code, body = verw.do(http.MethodPost, base+"/konten/"+id+"/wechsel", map[string]any{"ou_id": ous["OU=Test,"], "datum": later})
+	json.Unmarshal([]byte(body), &plan)
+	if code != http.StatusAccepted {
+		t.Fatalf("Wechsel planen: %d %s", code, body)
+	}
+	f.exec(ctx, `UPDATE openexclusa.directories SET enabled = false WHERE tenant_id = $1`, tenant)
+	t.Cleanup(func() { f.exec(ctx, `UPDATE openexclusa.directories SET enabled = true WHERE tenant_id = $1`, tenant) })
+	f.exec(ctx, `UPDATE openexclusa.ad_vorgaenge SET faellig_am = current_date - 1 WHERE id = $1`, plan.Geplant)
+	if err := f.srv.RunOperations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.owner.QueryRow(ctx, `SELECT status FROM openexclusa.ad_vorgaenge WHERE id = $1`, plan.Geplant).Scan(&st)
+	f.exec(ctx, `UPDATE openexclusa.directories SET enabled = true WHERE tenant_id = $1`, tenant)
+	if st != "fehler" {
+		t.Fatalf("Vorgang trotz abgeschalteter Anbindung: %s", st)
+	}
+}
+
+func laeuftAb(body string) string {
+	var k struct {
+		Konto struct {
+			LaeuftAb string `json:"laeuft_ab"`
+		}
+	}
+	json.Unmarshal([]byte(body), &k)
+	return k.Konto.LaeuftAb
 }

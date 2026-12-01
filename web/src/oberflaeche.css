@@ -2933,3 +2933,25 @@ input[type="color"] {
 .ou-detail h3 {
   margin-top: 0;
 }
+
+/* Vier-Augen: was die zweite Person bestätigt */
+.bestaetigung-felder {
+  display: grid;
+  grid-template-columns: minmax(8rem, max-content) minmax(0, 1fr);
+  gap: 0.15rem 0.75rem;
+  margin: 0.5rem 0 0;
+  font-size: 0.875rem;
+}
+.bestaetigung-felder > div {
+  display: contents;
+}
+.bestaetigung-felder dt {
+  color: var(--leise);
+}
+.bestaetigung-felder dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.bestaetigung-felder del {
+  color: var(--leise);
+}

@@ -112,16 +112,22 @@ REVOKE ALL ON FUNCTION openexclusa.ad_vorgaenge_holen(integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION openexclusa.ad_vorgaenge_holen(integer) TO openexclusa_dienst;
 
 -- Anbindung und Freigaben für einen Vorgang (Dienst-Rolle).
+-- berechtigt: Die planende Person ist noch aktiv und hat im Mandanten (oder
+-- darüber) noch die Rolle Admin oder Verwalter; sonst läuft der Vorgang nicht.
 CREATE FUNCTION openexclusa.ad_vorgang_anbindung(p_vorgang uuid) RETURNS TABLE(url text, ca_pem text, bind_dn text, bind_pass_enc bytea,
-        base_dn text, freigaben bytea[], modi text[])
+        base_dn text, freigaben bytea[], modi text[], berechtigt boolean)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'openexclusa'
     AS $$
     SELECT d.url, coalesce(d.ca_pem, ''), d.bind_dn, d.bind_pass_enc, d.base_dn,
            coalesce((SELECT array_agg(f.object_guid ORDER BY f.dn) FROM openexclusa.ad_freigaben f WHERE f.tenant_id = v.tenant_id AND f.directory_id = d.id), '{}'),
-           coalesce((SELECT array_agg(f.modus ORDER BY f.dn) FROM openexclusa.ad_freigaben f WHERE f.tenant_id = v.tenant_id AND f.directory_id = d.id), '{}')
+           coalesce((SELECT array_agg(f.modus ORDER BY f.dn) FROM openexclusa.ad_freigaben f WHERE f.tenant_id = v.tenant_id AND f.directory_id = d.id), '{}'),
+           EXISTS (SELECT 1 FROM openexclusa.role_assignments r
+                     JOIN openexclusa.users u ON u.id = r.user_id AND NOT u.disabled
+                     JOIN openexclusa.tenant_closure c ON c.ancestor = r.tenant_id AND c.descendant = v.tenant_id
+                    WHERE r.user_id = v.erstellt_von AND r.role IN ('admin', 'verwalter'))
       FROM openexclusa.ad_vorgaenge v
-      JOIN openexclusa.directories d ON d.id = v.directory_id AND d.tenant_id = v.tenant_id AND d.ad_verwaltung AND d.kind = 'ldap'
+      JOIN openexclusa.directories d ON d.id = v.directory_id AND d.tenant_id = v.tenant_id AND d.ad_verwaltung AND d.enabled AND d.kind = 'ldap'
      WHERE v.id = p_vorgang
 $$;
 REVOKE ALL ON FUNCTION openexclusa.ad_vorgang_anbindung(uuid) FROM PUBLIC;
@@ -184,7 +190,7 @@ BEGIN
         RETURN OLD;
     END IF;
     IF TG_OP = 'INSERT' OR NEW.muster IS DISTINCT FROM OLD.muster OR NEW.stellen IS DISTINCT FROM OLD.stellen
-       OR NEW.naechste_nummer < OLD.naechste_nummer THEN
+       OR NEW.naechste_nummer < OLD.naechste_nummer OR NEW.naechste_nummer > OLD.naechste_nummer + 1 THEN
         PERFORM openexclusa.audit_write(NEW.tenant_id, 'ad.namensregel.geaendert',
             jsonb_build_object('muster', NEW.muster, 'stellen', NEW.stellen, 'naechste_nummer', NEW.naechste_nummer));
     END IF;
@@ -197,7 +203,9 @@ CREATE TRIGGER ad_namensregel_audit_change AFTER INSERT OR UPDATE ON openexclusa
 CREATE TRIGGER ad_namensregel_audit_delete BEFORE DELETE ON openexclusa.ad_namensregel
     FOR EACH ROW EXECUTE FUNCTION openexclusa.ad_namensregel_audit();
 
--- Nummer verbraucht (nach dem Anlegen): der Nummernkreis geht nie zurück.
+-- Nummer verbraucht (nach dem Anlegen): der Nummernkreis geht nie zurück
+-- und springt höchstens um 100 (der Vorschlag überspringt vergebene
+-- Anmeldenamen); jeder Sprung um mehr als eins steht im Audit-Log.
 CREATE FUNCTION openexclusa.ad_nummer_verbraucht(p_tenant uuid, p_nummer bigint) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'pg_catalog', 'openexclusa'
@@ -205,6 +213,9 @@ CREATE FUNCTION openexclusa.ad_nummer_verbraucht(p_tenant uuid, p_nummer bigint)
 BEGIN
     IF coalesce(openexclusa.ad_rolle(p_tenant), '') NOT IN ('admin', 'verwalter') THEN
         RAISE EXCEPTION 'keine Berechtigung' USING ERRCODE = '42501';
+    END IF;
+    IF EXISTS (SELECT 1 FROM openexclusa.ad_namensregel WHERE tenant_id = p_tenant AND p_nummer > naechste_nummer + 100) THEN
+        RAISE EXCEPTION 'Nummer zu weit vorn' USING ERRCODE = '22023';
     END IF;
     UPDATE openexclusa.ad_namensregel SET naechste_nummer = greatest(naechste_nummer, p_nummer + 1), updated_at = now()
      WHERE tenant_id = p_tenant;

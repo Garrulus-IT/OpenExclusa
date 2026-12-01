@@ -97,7 +97,7 @@ if (process.env.OE_AD) {
     r = await api("PUT", `/api/v1/ad/${mandant}/anbindung`, { verzeichnis_id: id });
     if (r.status !== 200) throw new Error("Anbindung: " + r.text);
     const ous = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/ous`)).text).ous;
-    for (const [prefix, modus] of [["OU=Test,", "schreiben"], ["OU=Zweite,", "schreiben"], ["OU=Mitarbeitende,", "lesen"], ["OU=Gruppen,", "lesen"]]) {
+    for (const [prefix, modus] of [["OU=Test,", "schreiben"], ["OU=Zweite,", "schreiben"], ["OU=Mitarbeitende,", "lesen"], ["OU=Gruppen,", "schreiben"]]) {
       const ou = ous.find((o) => o.dn.startsWith(prefix));
       if (ou) await api("POST", `/api/v1/ad/${mandant}/freigaben`, { ou_id: ou.id, modus });
     }
