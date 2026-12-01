@@ -1,4 +1,4 @@
-# Betrieb (Stand 0.1.0)
+# Betrieb (Stand 0.9.0)
 
 Eine neue Installation Schritt für Schritt (Paket, Datenbank, Proxy, Sicherung): [installation.md](installation.md).
 Hier stehen die Einzelheiten dazu. `openexclusa pruefen` prüft eine Installation mit denselben Einstellungen wie der
@@ -99,10 +99,11 @@ systemctl start openexclusa
 sudo -u svc_openexclusa openexclusa pruefen
 ```
 
-Die Passwörter der Dienstkonten und die zweiten Faktoren liegen verschlüsselt in der Datenbank und lassen sich nur mit
-dem Hauptschlüssel wieder öffnen.
+Die Passwörter der Dienstkonten, des Mail-Servers und die zweiten Faktoren liegen verschlüsselt in der Datenbank und
+lassen sich nur mit dem Hauptschlüssel wieder öffnen. Signaturen der Anker der Audit-Kette prüft nur, wer den Schlüssel
+hat: `openexclusa audit-pruefen -anker audit-anker-<nummer>.json -schluessel /etc/openexclusa/schluessel`.
 
-Geprobt mit `tools/probe/installation.sh` (Sichern unter 0.6.0, Update auf 0.1.0, Zurückspielen genau mit den Befehlen
+Geprobt mit `tools/probe/installation.sh` (Sichern unter 0.1.0, Update auf 0.9.0, Zurückspielen genau mit den Befehlen
 oben, migrieren, Audit-Kette prüfen). Die Probe läuft ohne Internet auf einer Wegwerf-Maschine mit PostgreSQL; sie
 verändert das System und gehört nie auf einen echten Server.
 
@@ -145,18 +146,18 @@ Jede Ausgabe enthält ein Container-Abbild `openexclusa_<version>_<arch>.oci.tar
 statische Programm; läuft als Konto 65532). Es steht in `SHA256SUMS` und ist mit signiert.
 
 ```sh
-podman load -i openexclusa_0.1.0_amd64.oci.tar          # oder: docker load -i …
+podman load -i openexclusa_0.9.0_amd64.oci.tar          # oder: docker load -i …
 # Schlüssel einmal erzeugen; die Datei muss dem Konto 65532 gehören, Rechte 0400
-podman run --rm localhost/openexclusa:0.1.0 schluessel > schluessel
+podman run --rm localhost/openexclusa:0.9.0 schluessel > schluessel
 chown 65532:65532 schluessel && chmod 400 schluessel
 podman run --rm -e OPENEXCLUSA_DB_EIGENTUEMER='host=db.example.com user=openexclusa_owner password=… dbname=openexclusa sslmode=verify-full' \
-  localhost/openexclusa:0.1.0 migrieren
+  localhost/openexclusa:0.9.0 migrieren
 podman run -d --name openexclusa --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8080:8080 \
   -v "$PWD/schluessel:/etc/openexclusa/schluessel:ro" \
   -e OPENEXCLUSA_DB='host=db.example.com user=openexclusa_server password=… dbname=openexclusa sslmode=verify-full' \
   -e OPENEXCLUSA_DB_DIENST='host=db.example.com user=openexclusa_service password=… dbname=openexclusa sslmode=verify-full' \
   -e OPENEXCLUSA_BASIS_URL=https://exclusa.example.com -e OPENEXCLUSA_VERTRAUTE_PROXIES=10.88.0.0/16 \
-  localhost/openexclusa:0.1.0
+  localhost/openexclusa:0.9.0
 ```
 
 Im Container geht `peer` nicht; die Rollen brauchen Passwörter und `hostssl … scram-sha-256` (installation.md,
@@ -168,7 +169,7 @@ Im Container geht `peer` nicht; die Rollen brauchen Passwörter und `hostssl …
 Jede Ausgabe hat `SHA256SUMS` und `SHA256SUMS.sig` (Ed25519). Vor dem Installieren auf dem Server:
 
 ```sh
-openexclusa paket-pruefen -paket ./openexclusa_0.1.0_amd64.deb
+openexclusa paket-pruefen -paket ./openexclusa_0.9.0_amd64.deb
 ```
 
 Der Befehl prüft die Signatur mit den eingebauten öffentlichen Schlüsseln von Garrulus IT, die Prüfsumme des Pakets

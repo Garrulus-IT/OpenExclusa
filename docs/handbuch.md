@@ -1,56 +1,126 @@
-# Handbuch (0.1.0)
+# Handbuch (0.9.0)
+
+OpenExclusa ist die Benutzerverwaltung im Active Directory für den First Level: Konten suchen, entsperren, Kennwort
+setzen, anlegen, wechseln lassen und austreten lassen, nur in freigegebenen Organisationseinheiten (OUs) und mit einem
+Dienstkonto, das nur darf, was es braucht. Dieses Handbuch beschreibt die Oberfläche. Installation und Betrieb stehen
+in `installation.md` und `betrieb.md`.
 
 ## Rollen
 
 | Rolle | darf |
 | --- | --- |
-| Antragsteller (Vorgesetzte) | nur Anträge stellen und den eigenen Stand sehen, kein Zugriff aufs Verzeichnis |
-| Leser | Konten und OUs ansehen |
-| Verwalter (First Level) | dazu entsperren, Kennwort setzen, deaktivieren, aktivieren, Konten anlegen, nur in OUs mit Freigabe „Ändern“; Anträge bearbeiten |
-| Admin | dazu Anbindung, Freigaben, Rechteprüfung, Konten und Rollen von OpenExclusa, Audit-Log |
+| Antragsteller (Vorgesetzte) | Anträge stellen (Eintritt, Austritt, Änderung) und den eigenen Stand sehen; kein Zugriff aufs Verzeichnis |
+| Leser | Konten, OUs, Vorgänge und Aufträge ansehen |
+| Verwalter (First Level) | dazu entsperren, Kennwort setzen, deaktivieren, aktivieren, Konten anlegen, pflegen, wechseln lassen, Austritte, nur in OUs mit Freigabe „Ändern“; Anträge bearbeiten, Aufträge abhaken, Anfragen anderer bestätigen (Vier-Augen) |
+| Admin | dazu Anbindung, Freigaben, Vorlagen, Leitungen, Namensregel, Vier-Augen und Drosselung, Dienstleister, Funktionspostfächer, Mail des Mandanten, Erscheinungsbild, Konten und Rollen von OpenExclusa, Audit-Log |
+| Betreiber | eine Person der Installation: Mail-Server, Netzfreigabe, Vorgabe des Erscheinungsbilds, Anker der Audit-Kette |
 
 Rollen gelten für einen Mandanten und alles darunter. Vergeben unter Verwaltung › Konten oder über eine Gruppe im
-Verzeichnis (Verwaltung › Verzeichnis, Gruppe → Rolle).
+Verzeichnis (Verwaltung › Verzeichnis, Gruppe → Rolle). Admins und Verwalter melden sich mit zweitem Faktor an.
 
 ## Einrichten (Admin)
 
-1. **Dienstkonto** im AD anlegen und Rechte delegieren: `tools/ad/rechte-delegieren.ps1` (siehe betrieb.md).
+1. **Dienstkonto** im AD anlegen und Rechte delegieren: `tools/ad/rechte-delegieren.ps1` (siehe `betrieb.md`). Für
+   den Wechsel zwischen OUs zusätzlich mit dem Modus „Verschieben“.
 2. **Verwaltung › Verzeichnis:** LDAPS-Anbindung mit dem Dienstkonto anlegen und testen.
-3. **Verwaltung › Active Directory:** die Anbindung für die Kontenverwaltung wählen, OUs freigeben. Zum Ausprobieren
-   zuerst nur eine Test-OU mit „Ändern“, die übrigen OUs mit „Lesen“ oder gar nicht.
-4. **Vorlagen je OU** (gleiche Seite): Gruppen und Vorgaben, die beim Anlegen in dieser OU und darunter vorbelegt
-   werden.
-5. **Rechteprüfung** ansehen: Alles „passt“, nichts „zu viel“. „Ungeprüft“ beim Kennwort ist normal.
+3. **Verwaltung › Active Directory:** die Anbindung für die Kontenverwaltung wählen und OUs freigeben: „Lesen“ oder
+   „Ändern“. Gruppen lassen sich nur zuweisen, wenn ihre OU mit „Ändern“ freigegeben ist. Zum Ausprobieren zuerst nur
+   eine Test-OU mit „Ändern“.
+4. **Vorlagen je OU:** Gruppen, Funktion, Abteilung, UPN-Suffix, Beschreibung, Kennwortwechsel und „sofort aktiv“.
+   Eine Vorlage gilt für die OU und alles darunter; tiefere Vorlagen erben die Gruppen der höheren und können
+   einzelne davon ausnehmen („Geerbte Gruppen nicht übernehmen“). Mit „Gültig ab“ lässt sich eine Änderung zu einem
+   Stichtag vorbereiten; bis dahin gilt die bisherige Fassung.
+5. **Leitungen** (Organisation › OU): Wer leitet die Einheit, ab wann? Leitungen sehen ihre Einheiten beim Antrag
+   und werden bei „Konten ohne Antrag“ als zuständig genannt.
+6. **Anmeldenamen:** Muster wie `{vorname}.{nachname}` oder `{v}{nachname}{nr}` mit Nummernkreis. Umlaute werden
+   umschrieben, belegte Namen übersprungen.
+7. **Vier Augen und Drosselung:** welche Aktionen eine zweite Person bestätigen muss, und wie viele Änderungen eine
+   Person je Minute und Stunde machen darf. Ein Untermandant kann die Vorgabe von oben nur verschärfen.
+8. **Dienstleister:** Wer bekommt bei Eintritt, Austritt oder Wechsel automatisch einen Auftrag per Mail (etwa
+   „Nebenstelle einrichten“)?
+9. **Funktionspostfächer:** Name, Adresse und die AD-Gruppe, die den Zugriff steuert. OpenExclusa gibt Zugriff über
+   die Gruppe; das Postfach selbst legt der Dienstleister an (ohne Exchange-Zugriff).
+10. **Rechteprüfung** ansehen: alles „passt“, nichts „zu viel“. „Ungeprüft“ beim Kennwort ist normal (das AD verrät
+    dieses Recht nicht), ebenso bei OUs ohne Konten.
 
 ## Alltag
 
-- **Heute:** gesperrte Konten mit einem Klick öffnen und entsperren.
+- **Heute:** was ansteht: Anfragen, die auf eine zweite Person warten, geplante Vorgänge, offene Anträge und
+  Aufträge, gesperrte Konten, Konten mit Ablauf in 30 Tagen, Kennwörter mit Ablauf in 14 Tagen, Konten ohne Antrag.
 - **Konten:** suchen (auch über das Suchfeld oben, Strg+K), Konto anklicken, rechts Angaben und Aktionen. Ein Grund
   (Ticket, Anruf) landet im Audit-Log.
 - **Kennwort setzen:** Feld leer lassen, dann schlägt OpenExclusa ein Kennwort aus drei Wörtern vor. Es erscheint
-  genau einmal; kopieren und der Person sicher mitteilen. „Bei der nächsten Anmeldung ändern lassen“ ist voreingestellt.
+  genau einmal; kopieren und der Person sicher mitteilen. „Bei der nächsten Anmeldung ändern lassen“ ist
+  voreingestellt.
 - **Deaktivieren** fragt nach. Aktivieren geht ohne Nachfrage.
-- **Neues Konto:** OU wählen, Namen eintragen (Anmeldename wird vorgeschlagen), Gruppen ankreuzen, anlegen. Ohne
-  Kennwort gibt es einen Vorschlag, einmal angezeigt. Schlägt ein Schritt nach dem Anlegen fehl (Kennwortrichtlinie,
-  Gruppe), bleibt das Konto deaktiviert stehen und die Meldung sagt, woran es lag.
+- **Neues Konto:** OU wählen, Namen eintragen. Anmeldename nach der Namensregel, Gruppen und Vorgaben aus der
+  wirksamen Vorlage. Wo der Antrag von der Vorlage abweicht, zeigt der Abgleich nur die Abweichungen: `=` wie
+  Vorlage, `+` zusätzlich, `!` nicht vergeben. „Gruppen wie Kollege“ übernimmt die Gruppen eines anderen Kontos (nur
+  aus Freigaben, nie privilegierte). Ohne Kennwort gibt es einen Vorschlag, einmal angezeigt. Auf Wunsch geht der
+  Anmeldename per Mail an die Person oder die Vorgesetzten, nie das Kennwort.
 - **Pflegen:** im Konto „Angaben bearbeiten“, „Ablaufdatum setzen“ (letzter gültiger Tag), Gruppen hinzufügen oder
-  mit × entfernen (nur Gruppen aus freigegebenen OUs, nie privilegierte).
-- **Austritt:** letzter Arbeitstag (leer: heute), auf Wunsch Gruppen entfernen. OpenExclusa setzt das Ablaufdatum,
-  schreibt „Austritt TT.MM.JJJJ“ vor die Beschreibung und deaktiviert das Konto, wenn der Tag nicht in der Zukunft
-  liegt. Gelöscht wird nichts.
-- **Neues Konto wie dieses:** übernimmt OU, Funktion, Abteilung und Gruppen; Namen und Kennwort sind neu.
+  entfernen.
+- **Wechsel:** Konto in eine andere OU verschieben, sofort oder zu einem Tag. Mit „Gruppen abgleichen“ fallen die
+  Gruppen der alten Vorlage weg und die der neuen kommen dazu; was außerhalb der Freigaben liegt, bleibt unberührt
+  und steht im Ergebnis.
+- **Austritt:** letzter Arbeitstag, auf Wunsch Gruppen entfernen. OpenExclusa setzt sofort das Ablaufdatum und den
+  Vermerk „Austritt TT.MM.JJJJ“; liegt der Tag in der Zukunft, nimmt der Hintergrundlauf am Tag die Gruppen und
+  deaktiviert das Konto. Gelöscht wird nichts.
+- **Geplante Vorgänge** (Wechsel, Austritt) stehen auf „Heute“ und im Konto; abbrechen geht bis zum Tag. Ein
+  abgebrochener Vorgang storniert die Aufträge, die dafür an Dienstleister gingen. Geplante Vorgänge laufen nur,
+  solange die planende Person noch aktiv und Admin oder Verwalter ist und die Anbindung eingeschaltet ist.
+- **Vier Augen:** Ist eine Aktion so eingestellt, wartet sie auf eine zweite Person. Diese sieht auf „Heute“ alle
+  Angaben der Anfrage (OU und Gruppen mit Namen, bei Angaben alt → neu) und bestätigt oder lehnt ab. Ausgeführt
+  wird im Namen der bestätigenden Person, mit allen Prüfungen. Ein Kennwort wird nicht gespeichert: Die zweite
+  Person bekommt ein neues, einmal angezeigt. Anfragen verfallen nach sieben Tagen.
+- **Anträge:** Vorgesetzte melden Eintritt, Austritt oder Änderung und sehen nur ihre eigenen Anträge. Verwalter
+  sehen unter „Anträge“ die offenen. Bei einem Eintritt führt „Konto anlegen“ zu „Neues Konto“, vorbelegt aus dem
+  Antrag; nach dem Anlegen ist der Antrag erledigt. Ablehnen nur mit Begründung. Antragsteller bekommen bei
+  Erledigung oder Ablehnung eine Mail.
+- **Konten ohne Antrag:** in den letzten 90 Tagen angelegte Konten ohne erledigten Eintritt, mit der zuständigen
+  Leitung zum Nachfragen.
+- **Aufträge:** Was an Dienstleister ging, steht unter „Heute“ und im Konto; abhaken, wenn es erledigt ist.
+  Aufträge von Hand (etwa ein neues Funktionspostfach) gehen über Verwaltung › Active Directory.
 - **Verlauf** im Konto zeigt, was über OpenExclusa geändert wurde, von wem und warum (Änderungen direkt im AD nicht).
 - **Export:** in der Kontenliste „Als CSV exportieren“ (Semikolon, für Excel); der Export steht im Audit-Log.
-- **Anträge:** Vorgesetzte (Rolle Antragsteller) melden Eintritt, Austritt oder Änderung; sie sehen nur ihre
-  eigenen Anträge und deren Stand und können offene zurückziehen. Verwalter sehen unter „Anträge“ (und als Kachel
-  auf „Heute“) die offenen. Bei einem Eintritt führt „Konto anlegen“ zu „Neues Konto“, vorbelegt aus dem Antrag;
-  nach dem Anlegen ist der Antrag erledigt, ein „befristet bis“ wird als Ablaufdatum gesetzt. Austritt und Änderung
-  erledigt man am Konto und markiert den Antrag dann als erledigt. Ablehnen nur mit Begründung.
-- **Geschützte Konten** (Raute) zeigt OpenExclusa an, ändert sie aber nie. Das geht nur im AD selbst.
+- **Geschützte Konten** (Raute) zeigt OpenExclusa an, ändert sie aber nie: adminCount=1, Administrator, krbtgt,
+  Mitglieder privilegierter Gruppen (auch verschachtelt) und das Dienstkonto selbst.
+
+## Mail
+
+Der Betreiber trägt den Mail-Server ein (Verwaltung › Installation; nur TLS oder STARTTLS mit gültigem Zertifikat)
+und schickt eine Testmail. Admins stellen je Mandant Absendername und Antwortadresse ein und können die Vorlagen
+(Deutsch und Englisch) anpassen. Platzhalter wie `{name}` oder `{anmeldename}` sind je Vorlage festgelegt; unbekannte
+lehnt OpenExclusa ab. Mails gehen über den Postausgang: Ist der Server nicht erreichbar, versucht OpenExclusa es
+später wieder (bis zu acht Mal). Der Postausgang ist unter Verwaltung › Mail zu sehen. Kennwörter stehen nie in
+einer Mail.
+
+## Erscheinungsbild
+
+Verwaltung › Erscheinungsbild: Name, Logo (SVG oder PNG), Markenfarbe, Leiste, Schrift, Siegel, Hinweis auf der
+Anmeldeseite, Name in Mails, Knopffarbe. OpenExclusa rechnet daraus die Farben für hell und dunkel und lehnt ab, was
+zu wenig Kontrast hätte oder sich mit den Zustandsfarben (grün, gelb, rot) verwechseln ließe. Fest bleiben die
+Zustandsfarben, der Fokusrahmen und die Fußzeile „OpenExclusa · Garrulus IT“. Der Betreiber setzt eine Vorgabe für die
+Installation und kann einzelne Felder sperren. Jede Änderung steht im Audit-Log; die letzten zehn Fassungen lassen
+sich zurückholen. Export und Import als `erscheinungsbild.json` mit Prüfsumme.
+
+## Sicherheit
+
+- **Drosselung:** zu viele Änderungen in kurzer Zeit werden abgewiesen (Voreinstellung 20 je Minute, 200 je
+  Stunde, einstellbar). Anträge, Aufträge und Vorschläge für Anmeldenamen sind fest begrenzt.
+- **Anker der Audit-Kette:** Der Betreiber lädt unter Verwaltung › Installation einen Anker herunter (Nummer und
+  Hash des letzten Eintrags, mit Prüfsumme und Signatur) und legt ihn außerhalb ab. Später zeigt die Prüfung (in der
+  Oberfläche oder mit `openexclusa audit-pruefen -anker datei -schluessel /etc/openexclusa/schluessel`), ob das
+  Audit-Log bis dahin unverändert ist. Wer die Datenbank als Eigentümer ändern kann, könnte die Kette neu rechnen; der
+  Anker außerhalb verrät das.
 
 ## Was im Audit-Log steht
 
 `ad.konto.entsperrt`, `ad.konto.kennwort_gesetzt`, `ad.konto.deaktiviert`, `ad.konto.aktiviert`, `ad.konto.angelegt`,
 `ad.konto.geaendert` (alte und neue Werte), `ad.konto.ablauf_gesetzt`, `ad.konto.gruppe_hinzu|gruppe_weg`,
-`ad.konto.austritt`, `ad.konten.export`, `antrag.gestellt|erledigt|abgelehnt|zurueckgezogen`, `ad.konto.fehlgeschlagen.<aktion>` (mit Fehler), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`;
+`ad.konto.wechsel`, `ad.konto.austritt` (auch automatisch, im Namen der planenden Person), `ad.vorgang.geplant|abgebrochen`,
+`ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`, `ad.drosselung`, `ad.sicherheit.geaendert`,
+`ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`, `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`,
+`ad.konten.export`, `antrag.gestellt|erledigt|abgelehnt|zurueckgezogen`, `mail.*`, `erscheinungsbild.*`,
+`ad.konto.fehlgeschlagen.<aktion>` (mit Fehler), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`;
 jeweils mit Person, Konto (DN, Anmeldename, objectGUID) und Grund. Kennwörter stehen nie darin.

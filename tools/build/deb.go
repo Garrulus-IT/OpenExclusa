@@ -55,7 +55,7 @@ case "$1" in
 OPENEXCLUSA_DB=host=/run/postgresql user=openexclusa_server dbname=openexclusa
 # Zweite Verbindung für Anmeldung, Sitzungen und Hintergrundläufe (Dienst-Rolle).
 OPENEXCLUSA_DB_DIENST=host=/run/postgresql user=openexclusa_service dbname=openexclusa
-#OPENEXCLUSA_BASIS_URL=https://inventar.example.com
+#OPENEXCLUSA_BASIS_URL=https://konten.example.com
 OPENEXCLUSA_ADRESSE=127.0.0.1:8080
 OPENEXCLUSA_VERTRAUTE_PROXIES=127.0.0.1/32
 ENDE
@@ -109,7 +109,7 @@ exit 0
 
 // debUnit: systemd-Dienst. Startoptionen stehen in /etc/openexclusa/openexclusa.env.
 const debUnit = `[Unit]
-Description=OpenExclusa (IT-Inventar)
+Description=OpenExclusa (Benutzerverwaltung im Active Directory)
 After=network-online.target postgresql.service
 Wants=network-online.target
 
@@ -242,6 +242,9 @@ type pkgSpec struct {
 	postinst, prerm, postrm             string // .deb-Skripte
 }
 
+// docsDir: Ordner mit den Handbüchern (Tests laufen in tools/build).
+var docsDir = "docs"
+
 // buildDeb baut openexclusa_<version>_<arch>.deb aus dem gebauten Programm
 // binName im Ordner out. Rückgabe: Dateiname.
 func buildDeb(out, binName, goarch, ver string, mtime time.Time) (string, error) {
@@ -254,12 +257,22 @@ func buildDeb(out, binName, goarch, ver string, mtime time.Time) (string, error)
 		{"usr/share/doc/openexclusa/copyright", copyrightFile("openexclusa"), 0o644},
 		{"usr/lib/systemd/system/openexclusa.service", []byte(debUnit), 0o644},
 	}
+	// Handbuch als HTML (Deutsch und Englisch), aus tools/handbuch.
+	for _, h := range []string{"handbuch.html", "handbook.html"} {
+		b, err := os.ReadFile(filepath.Join(docsDir, h))
+		if err != nil {
+			return "", err
+		}
+		data = append(data, debFile{"usr/share/doc/openexclusa/" + h, b, 0o644})
+	}
 	return writeDeb(out, goarch, mtime, pkgSpec{
 		name: "openexclusa", version: ver,
-		summary: "OpenExclusa (IT-Inventar, mandantenfähig)",
-		description: `Mandantenfähige IT-Inventarisierung zum Selbstbetreiben: Geräte, Ausgabe an
-Personen, Erfassung per Scanner im Browser, Etiketten und Inventur. Läuft ohne
-Internet, Daten in PostgreSQL mit Row-Level Security.`,
+		summary: "OpenExclusa (Benutzerverwaltung im Active Directory)",
+		description: `Benutzerverwaltung im Active Directory für den First Level, zum
+Selbstbetreiben: Konten suchen, entsperren, Kennwort setzen, anlegen, wechseln
+und austreten lassen, nur in freigegebenen OUs und mit einem Dienstkonto mit
+delegierten Rechten. Läuft ohne Internet, Daten in PostgreSQL mit
+Row-Level Security.`,
 		depends: []string{"passwd"},
 		files:   data, postinst: debPostinst, prerm: debPrerm, postrm: debPostrm,
 	})

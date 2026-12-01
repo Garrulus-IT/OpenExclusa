@@ -29,7 +29,7 @@ import (
 
 // Config sind die Startoptionen.
 type Config struct {
-	// BaseURL ist die öffentliche Adresse, z. B. https://inventar.example.com.
+	// BaseURL ist die öffentliche Adresse, z. B. https://konten.example.com.
 	BaseURL *url.URL
 	// Issuer erscheint in der Authenticator-App.
 	Issuer string

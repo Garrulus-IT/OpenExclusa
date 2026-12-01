@@ -172,7 +172,7 @@ func cmdCheck(ctx context.Context, args []string, getenv func(string) string, ou
 	// Basis-Adresse
 	var bu *url.URL
 	if *base == "" {
-		r.add(checkFail, "Basis-Adresse", "OPENEXCLUSA_BASIS_URL fehlt, z. B. https://inventar.example.com")
+		r.add(checkFail, "Basis-Adresse", "OPENEXCLUSA_BASIS_URL fehlt, z. B. https://konten.example.com")
 	} else if u, err := url.Parse(*base); err != nil {
 		r.add(checkFail, "Basis-Adresse", "%q ist keine Adresse: %v", *base, err)
 	} else if err := server.CheckBaseURL(u); err != nil {

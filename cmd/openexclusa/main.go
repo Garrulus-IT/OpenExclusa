@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// openexclusa ist das Programm der Inventarisierung: Server, Migrationen
+// openexclusa ist das Programm der Benutzerverwaltung: Server, Migrationen
 // und die Befehle für den Betrieb.
 package main
 
@@ -435,7 +435,7 @@ func cmdServe(ctx context.Context, args []string) error {
 	}
 	// Vorgaben aus der Umgebung (systemd: /etc/openexclusa/openexclusa.env).
 	addr := fs.String("adresse", env("OPENEXCLUSA_ADRESSE", "127.0.0.1:8080"), "Adresse und Port (OPENEXCLUSA_ADRESSE)")
-	base := fs.String("basis-url", env("OPENEXCLUSA_BASIS_URL", ""), "öffentliche Adresse, z. B. https://inventar.example.com (Pflicht, OPENEXCLUSA_BASIS_URL)")
+	base := fs.String("basis-url", env("OPENEXCLUSA_BASIS_URL", ""), "öffentliche Adresse, z. B. https://konten.example.com (Pflicht, OPENEXCLUSA_BASIS_URL)")
 	keyFile := fs.String("schluessel", env("OPENEXCLUSA_SCHLUESSEL", "/etc/openexclusa/schluessel"), "Datei mit dem Hauptschlüssel (OPENEXCLUSA_SCHLUESSEL)")
 	certFile := fs.String("zertifikat", env("OPENEXCLUSA_ZERTIFIKAT", ""), "TLS-Zertifikat (PEM); \"selbst\" = selbst signiert beim Start (nur zum Ausprobieren); leer = HTTP, nur hinter einem Reverse Proxy oder für localhost (OPENEXCLUSA_ZERTIFIKAT)")
 	certKey := fs.String("zertifikat-schluessel", env("OPENEXCLUSA_ZERTIFIKAT_SCHLUESSEL", ""), "privater Schlüssel zum Zertifikat (PEM, OPENEXCLUSA_ZERTIFIKAT_SCHLUESSEL)")
