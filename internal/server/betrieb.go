@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -103,8 +104,19 @@ func (s *Server) handleBetriebPut(w http.ResponseWriter, r *http.Request) {
 	if in.ProxyAdresse != "" {
 		host, port, err := net.SplitHostPort(in.ProxyAdresse)
 		p, perr := strconv.Atoi(port)
-		if err != nil || perr != nil || p < 1 || p > 65535 || (host != "" && net.ParseIP(host) == nil && host != "localhost") {
+		ip := net.ParseIP(host)
+		if err != nil || perr != nil || p < 1 || p > 65535 || host == "" || (ip == nil && host != "localhost") {
 			fail(badRequest("Adresse zum Lauschen bitte als IP:Port, z. B. 127.0.0.1:8080."))
+			return
+		}
+		// Der Dienst darf keine Ports unter 1024 öffnen (systemd-Unit ohne
+		// Sonderrechte); sonst startet er in einer Schleife neu.
+		if p < 1024 {
+			fail(badRequest("Bitte einen Port ab 1024 zum Lauschen, z. B. 127.0.0.1:8080; der Reverse Proxy nimmt 443 an."))
+			return
+		}
+		if u, _ := url.Parse(in.ProxyURL); u != nil && u.Scheme == "http" && host != "localhost" && !ip.IsLoopback() {
+			fail(badRequest("Mit http:// bitte nur auf 127.0.0.1 lauschen."))
 			return
 		}
 	}
@@ -128,6 +140,10 @@ func (s *Server) handleBetriebPut(w http.ResponseWriter, r *http.Request) {
 		fail(badRequest("Höchstens 32 vertraute Proxies."))
 		return
 	}
+	if err := CheckTrustedProxies(nets); err != nil {
+		fail(badRequest(err.Error()))
+		return
+	}
 	if err := s.confirmCode(r, in.Code); err != nil {
 		fail(err)
 		return
@@ -137,14 +153,28 @@ func (s *Server) handleBetriebPut(w http.ResponseWriter, r *http.Request) {
 		txt[i] = n.String()
 	}
 	restart := s.cfg.Restart != nil && !s.cfg.ModeFromEnv
-	s.handle(w, r, "installation", func(ctx context.Context, tx pgx.Tx) (int, any, error) {
+	if !s.handle(w, r, "installation", func(ctx context.Context, tx pgx.Tx) (int, any, error) {
 		if _, err := tx.Exec(ctx, `SELECT openexclusa.install_set_betrieb($1, $2, $3::cidr[])`, in.ProxyURL, in.ProxyAdresse, txt); err != nil {
 			return 0, nil, err
 		}
 		return http.StatusOK, map[string]any{"neustart": restart}, nil
-	})
+	}) {
+		return
+	}
 	if restart {
 		slog.Info("Betriebsart geändert, der Server startet neu")
 		time.AfterFunc(time.Second, s.cfg.Restart)
 	}
+}
+
+// CheckTrustedProxies lehnt zu weite Netze ab: Wer X-Forwarded-For aus
+// einem vertrauten Netz schicken darf, bestimmt die Adresse für Drosselung,
+// Sperren und Protokoll. Ein Proxy ist ein Rechner, kein halbes Internet.
+func CheckTrustedProxies(nets []netip.Prefix) error {
+	for _, n := range nets {
+		if min := map[bool]int{true: 8, false: 32}[n.Addr().Is4()]; n.Bits() < min {
+			return fmt.Errorf("Das Netz %s ist zu weit für vertraute Proxies (IPv4 höchstens /8, IPv6 höchstens /32); bitte die Adressen der Proxies angeben.", n)
+		}
+	}
+	return nil
 }

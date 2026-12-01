@@ -7,7 +7,9 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
+	"math/big"
 	"strings"
 	"testing"
 	"time"
@@ -184,5 +186,49 @@ func TestNurIPOhneCN(t *testing.T) {
 	m, _ = ca.HTTPSLeaf([]string{"10.10.0.5", "konten.example.com"}, time.Now())
 	if m.Leaf.Subject.CommonName != "konten.example.com" {
 		t.Fatalf("CN %q", m.Leaf.Subject.CommonName)
+	}
+}
+
+// Die eigene Wurzel taugt nur für Server-Zertifikate und nur für die Namen.
+func TestWurzelNurFuerServer(t *testing.T) {
+	now := time.Now()
+	ca, err := NewHTTPSCA([]string{"konten.example.com"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.Cert)
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	aus := func(tmpl *x509.Certificate) *x509.Certificate {
+		tmpl.SerialNumber = big.NewInt(7)
+		tmpl.NotBefore, tmpl.NotAfter = now.Add(-time.Minute), now.Add(time.Hour)
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.Cert, &key.PublicKey, ca.Key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := x509.ParseCertificate(der)
+		return c
+	}
+	code := aus(&x509.Certificate{Subject: pkix.Name{CommonName: "Microsoft Corporation"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning}})
+	if _, err := code.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning}}); err == nil {
+		t.Fatal("Code-Signatur unter der eigenen Wurzel angenommen")
+	}
+	mail := aus(&x509.Certificate{EmailAddresses: []string{"chef@bank.example"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection}})
+	if _, err := mail.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); err == nil {
+		t.Fatal("S/MIME unter der eigenen Wurzel angenommen")
+	}
+	web := aus(&x509.Certificate{DNSNames: []string{"konten.example.com"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}})
+	if _, err := web.Verify(x509.VerifyOptions{Roots: roots, DNSName: "konten.example.com"}); err != nil {
+		t.Fatalf("Server-Zertifikat abgelehnt: %v", err)
+	}
+	for _, bad := range [][]string{{"com"}, {"co.uk"}, {"de"}, {"firma.de", "konten.firma.de"}} {
+		if _, err := NormalizeNames(bad); err == nil {
+			t.Fatalf("%v angenommen", bad)
+		}
+	}
+	for _, ok := range [][]string{{"konten"}, {"konten.firma.de", "10.0.0.5"}, {"localhost"}} {
+		if _, err := NormalizeNames(ok); err != nil {
+			t.Fatalf("%v abgelehnt: %v", ok, err)
+		}
 	}
 }

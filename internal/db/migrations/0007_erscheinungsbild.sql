@@ -129,3 +129,24 @@ CREATE FUNCTION openexclusa.brand_chain(p_tenant uuid) RETURNS TABLE(level integ
 $$;
 REVOKE ALL ON FUNCTION openexclusa.brand_chain(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION openexclusa.brand_chain(uuid) TO openexclusa_app, openexclusa_dienst;
+
+-- Stempel der Kette (nur die Kennungen der jeweils neuesten Versionen): Der
+-- Server hält das zusammengeführte Erscheinungsbild im Speicher und lädt die
+-- Kette mit allen Dateien nur, wenn sich der Stempel ändert.
+CREATE FUNCTION openexclusa.brand_stamp(p_tenant uuid) RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'openexclusa'
+    AS $$
+    SELECT coalesce(string_agg(k.id::text, ',' ORDER BY k.lvl), '')
+      FROM ((SELECT 0 AS lvl, b.id FROM openexclusa.brand_versions b WHERE b.tenant_id IS NULL
+              ORDER BY b.version DESC LIMIT 1)
+            UNION ALL
+            (SELECT 1000 - c.depth, b.id
+               FROM openexclusa.tenant_closure c
+               JOIN LATERAL (SELECT x.id FROM openexclusa.brand_versions x WHERE x.tenant_id = c.ancestor
+                              ORDER BY x.version DESC LIMIT 1) b ON true
+              WHERE p_tenant IS NOT NULL AND c.descendant = p_tenant
+                AND (p_tenant IN (SELECT openexclusa.visible_tenants()) OR pg_has_role(session_user, 'openexclusa_dienst', 'MEMBER')))) k
+$$;
+REVOKE ALL ON FUNCTION openexclusa.brand_stamp(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION openexclusa.brand_stamp(uuid) TO openexclusa_app, openexclusa_dienst;

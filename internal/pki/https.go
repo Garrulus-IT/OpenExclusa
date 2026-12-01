@@ -19,6 +19,8 @@ import (
 	"net/netip"
 	"strings"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // HTTPS-Zertifikate für die Oberfläche, wenn OpenExclusa TLS selbst macht.
@@ -95,6 +97,22 @@ func NormalizeNames(in []string) ([]string, error) {
 	if len(out) > MaxNames {
 		return nil, fmt.Errorf("Höchstens %d Namen", MaxNames)
 	}
+	// Die eigene Wurzel gilt für jeden Namen samt allen Unternamen: keine
+	// öffentliche Endung (com, de, co.uk …) und kein Name, der einen anderen
+	// der Liste schon umfasst (firma.de neben konten.firma.de).
+	for _, n := range out {
+		if _, err := netip.ParseAddr(n); err == nil {
+			continue
+		}
+		if ps, icann := publicsuffix.PublicSuffix(n); icann && ps == n {
+			return nil, fmt.Errorf("%s ist eine öffentliche Endung, bitte den vollen Namen (z. B. konten.%s)", n, n)
+		}
+		for _, m := range out {
+			if m != n && strings.HasSuffix(m, "."+n) {
+				return nil, fmt.Errorf("%s umfasst schon %s; bitte nur die Namen, unter denen OpenExclusa erreichbar ist", n, m)
+			}
+		}
+	}
 	return out, nil
 }
 
@@ -141,11 +159,15 @@ func NewHTTPSCA(names []string, now time.Time) (*CA, error) {
 		ranges = []*net.IPNet{{IP: net.IPv4zero.To4(), Mask: net.CIDRMask(32, 32)}, {IP: net.IPv6zero, Mask: net.CIDRMask(128, 128)}}
 	}
 	tmpl := &x509.Certificate{
-		SerialNumber:                sn,
-		Subject:                     pkix.Name{CommonName: "OpenExclusa-Wurzel " + names[0], Organization: []string{"OpenExclusa"}},
-		NotBefore:                   now.Add(-5 * time.Minute),
-		NotAfter:                    now.AddDate(10, 0, 0),
-		KeyUsage:                    x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		SerialNumber: sn,
+		Subject:      pkix.Name{CommonName: "OpenExclusa-Wurzel " + names[0], Organization: []string{"OpenExclusa"}},
+		NotBefore:    now.Add(-5 * time.Minute),
+		NotAfter:     now.AddDate(10, 0, 0),
+		KeyUsage:     x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		// Nur für Server-Zertifikate: keine Code-Signatur, keine Mails.
+		ExtKeyUsage:                 []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		PermittedEmailAddresses:     []string{"invalid"},
+		PermittedURIDomains:         []string{"invalid"},
 		BasicConstraintsValid:       true,
 		IsCA:                        true,
 		MaxPathLen:                  0,
@@ -311,9 +333,9 @@ func ParseUploaded(certPEM, keyPEM []byte, names []string, now time.Time) (Mater
 	if now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
 		return Material{}, fmt.Errorf("Zertifikat gilt nicht (gültig von %s bis %s)", leaf.NotBefore.Format("02.01.2006"), leaf.NotAfter.Format("02.01.2006"))
 	}
-	if len(names) > 0 {
-		if err := leaf.VerifyHostname(names[0]); err != nil {
-			return Material{}, fmt.Errorf("Zertifikat gilt nicht für %s", names[0])
+	for _, n := range names {
+		if err := leaf.VerifyHostname(n); err != nil {
+			return Material{}, fmt.Errorf("Zertifikat gilt nicht für %s", n)
 		}
 	}
 	kd, err := x509.MarshalPKCS8PrivateKey(pair.PrivateKey)

@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -92,9 +93,12 @@ func (c *Config) setDefaults() {
 
 // Server hält Datenbank, Schlüssel und Begrenzungen.
 type Server struct {
-	cfg  Config
-	base string // Basis-Pfad aus BaseURL, "" für die Wurzel (basis.go)
-	pool *pgxpool.Pool
+	cfg Config
+	// Zusammengeführtes Erscheinungsbild je Mandant ("" = Installation).
+	brandMu    sync.Mutex
+	brandCache map[string]brandEntry
+	base       string // Basis-Pfad aus BaseURL, "" für die Wurzel (basis.go)
+	pool       *pgxpool.Pool
 	// svc: zweite Verbindung mit der Dienst-Rolle (openexclusa_dienst). Nur
 	// sie darf Anmeldung, Sitzungen, Schlüssel-Prüfung und Hintergrundläufe
 	// aufrufen. pool (openexclusa_app) trägt alles, was im Namen einer Person
@@ -136,6 +140,9 @@ func New(cfg Config, pool, svc *pgxpool.Pool, key []byte) (*Server, error) {
 		return nil, errors.New("Hauptschlüssel muss 32 Bytes lang sein")
 	}
 	if err := CheckBaseURL(cfg.BaseURL); err != nil {
+		return nil, err
+	}
+	if err := CheckTrustedProxies(cfg.TrustedProxies); err != nil {
 		return nil, err
 	}
 	cfg.setDefaults()

@@ -123,7 +123,7 @@ func cmdSetupLink(ctx context.Context, args []string, out io.Writer) error {
 	dsn := os.Getenv("OPENEXCLUSA_DB_EIGENTUEMER")
 	system := dsn == "" // Installation aus dem Paket: Betriebsart aus /etc/openexclusa
 	if system {
-		e, err := readEnv("/etc/openexclusa/eigentuemer.env")
+		e, err := readEnv(ownerEnvFile)
 		if err != nil {
 			return errors.New("als root aufrufen (sudo openexclusa einrichtungslink) oder OPENEXCLUSA_DB_EIGENTUEMER setzen")
 		}

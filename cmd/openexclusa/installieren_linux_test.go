@@ -91,6 +91,33 @@ func TestRewriteSichert(t *testing.T) {
 	}
 }
 
+// Ein Symlink im Ordner von postgres darf root nicht auf fremde Dateien lenken.
+func TestRewriteSymlink(t *testing.T) {
+	dir := t.TempDir()
+	fremd := filepath.Join(dir, "fremd")
+	os.WriteFile(fremd, []byte("geheim\n"), 0o600)
+	p := filepath.Join(dir, "pg_hba.conf")
+	os.WriteFile(p, []byte("alt\n"), 0o640)
+	for _, rest := range []string{".neu-openexclusa", ".vor-openexclusa"} {
+		os.Remove(p + rest)
+		if err := os.Symlink(fremd, p+rest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rewrite(p, "neu\n")
+	if b, _ := os.ReadFile(fremd); string(b) != "geheim\n" {
+		t.Fatalf("fremde Datei überschrieben: %q", b)
+	}
+	q := filepath.Join(dir, "link.conf")
+	os.Symlink(fremd, q)
+	if _, err := rewrite(q, "neu\n"); err == nil {
+		t.Fatal("Symlink als Ziel angenommen")
+	}
+	if b, _ := os.ReadFile(fremd); string(b) != "geheim\n" {
+		t.Fatalf("fremde Datei überschrieben: %q", b)
+	}
+}
+
 func TestBetriebsartUndEigentuemer(t *testing.T) {
 	dir := t.TempDir()
 	in := &installer{root: dir, pgSocket: "/var/run/pg"}

@@ -34,6 +34,11 @@ func TestBetriebsartImBrowser(t *testing.T) {
 		{"proxy_url": "javascript:alert(1)"},
 		{"proxy_url": "https://a.example", "proxy_adresse": "a.example:x"},
 		{"proxy_url": "https://a.example", "vertraute_proxies": []string{"irgendwas"}},
+		{"proxy_url": "https://a.example", "vertraute_proxies": []string{"0.0.0.0/0"}},
+		{"proxy_url": "https://a.example", "vertraute_proxies": []string{"::/0"}},
+		{"proxy_url": "https://a.example", "proxy_adresse": ":8080"},
+		{"proxy_url": "https://a.example", "proxy_adresse": "127.0.0.1:443"},
+		{"proxy_url": "http://localhost", "proxy_adresse": "0.0.0.0:8080"},
 	} {
 		bad["code"] = "123456"
 		if code, _ := b.do(http.MethodPut, "/api/v1/einstellungen/betrieb", bad); code != http.StatusBadRequest {

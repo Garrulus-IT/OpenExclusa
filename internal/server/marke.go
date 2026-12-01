@@ -76,12 +76,36 @@ func brandChain(ctx context.Context, q queryer, tenant string) ([]marke.Ebene, e
 
 // brandFor: wirksames Erscheinungsbild für einen Mandanten (oder die
 // Installation, tenant leer), gelesen über die Dienst-Rolle.
+// Die Seiten ohne Anmeldung fragen es oft ab; geladen und zusammengeführt
+// wird nur, wenn sich der Stempel der Kette (brand_stamp) geändert hat.
 func (s *Server) brandFor(ctx context.Context, tenant string) (marke.Wirksam, error) {
+	var stamp string
+	if err := s.svc.QueryRow(ctx, `SELECT openexclusa.brand_stamp($1)`, scopeArg(tenant)).Scan(&stamp); err != nil {
+		return marke.Wirksam{}, err
+	}
+	s.brandMu.Lock()
+	e, ok := s.brandCache[tenant]
+	s.brandMu.Unlock()
+	if ok && e.stamp == stamp {
+		return e.wk, nil
+	}
 	chain, err := brandChain(ctx, s.svc, tenant)
 	if err != nil {
 		return marke.Wirksam{}, err
 	}
-	return marke.Zusammenfuehren(chain), nil
+	wk := marke.Zusammenfuehren(chain)
+	s.brandMu.Lock()
+	if s.brandCache == nil || len(s.brandCache) >= 512 {
+		s.brandCache = map[string]brandEntry{}
+	}
+	s.brandCache[tenant] = brandEntry{stamp: stamp, wk: wk}
+	s.brandMu.Unlock()
+	return wk, nil
+}
+
+type brandEntry struct {
+	stamp string
+	wk    marke.Wirksam
 }
 
 // brandTenant: Mandant aus ?mandant=, nur wenn die angemeldete Person ihn

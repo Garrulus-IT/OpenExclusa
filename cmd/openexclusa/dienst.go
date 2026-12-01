@@ -240,3 +240,17 @@ func listenSystemdTCP() (net.Listener, bool, error) {
 	}
 	return ln, true, nil
 }
+
+// refuseSocket schließt jede Verbindung auf dem Socket von systemd, solange
+// OpenExclusa hinter einem Reverse Proxy läuft: Wer die alte Adresse
+// aufruft, bekommt sofort einen Fehler statt einer hängenden Verbindung.
+func refuseSocket(ln net.Listener) {
+	slog.Info("hinter einem Proxy: Port von openexclusa.socket wird nicht bedient, Verbindungen werden geschlossen (abschalten: systemctl disable --now openexclusa.socket)", "port", ln.Addr().String())
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		c.Close()
+	}
+}

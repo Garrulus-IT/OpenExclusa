@@ -76,8 +76,10 @@ nur bei Gleichheit fortfahren. Die Seite fragt in drei Schritten (auch auf Engli
 2. **Adresse und HTTPS:** die Namen und IP-Adressen, unter denen OpenExclusa erreichbar ist (die erste ist die
    Adresse der Oberfläche), und das Zertifikat:
    - **Eigene Wurzel (empfohlen):** OpenExclusa stellt sich das Serverzertifikat selbst aus und erneuert es
-     30 Tage vor Ablauf. Die Wurzel gilt per Name Constraints nur für die eingetragenen Namen und Adressen; wer den
-     Server übernimmt, kann damit keine fremden Seiten fälschen.
+     30 Tage vor Ablauf. Die Wurzel gilt per Name Constraints nur für die eingetragenen Namen und Adressen und
+     nur für Serverzertifikate (keine Code-Signatur, keine Mail-Zertifikate); wer den Server übernimmt, kann damit
+     keine fremden Seiten, Programme oder Mails fälschen. Öffentliche Endungen wie `de` oder `co.uk` und Namen, die
+     einen anderen der Liste schon umfassen, nimmt OpenExclusa deshalb nicht an.
    - **Eigenes Zertifikat:** Zertifikat mit Kette und Schlüssel (PEM) aus der eigenen PKI; erneuern musst du es dann
      selbst (Verwaltung → Installation).
 3. **Prüfen und fertig:** Mit „Einrichtung abschließen“ wird alles in einem Schritt gespeichert, der Link wird
@@ -178,6 +180,12 @@ Seiten braucht, stellt das am einfachsten im Browser ein: **Verwaltung › Insta
 Adresse, Adresse zum Lauschen, vertraute Proxies; mit Code aus der App, danach startet der Dienst neu). Passt die
 Einstellung nicht und die Oberfläche ist nicht mehr erreichbar: `sudo openexclusa betriebsart-zuruecksetzen` und
 `systemctl restart openexclusa`.
+
+Regeln dabei: Der Dienst lauscht auf einem Port ab 1024 (der Proxy nimmt 443 an); mit `http://localhost` nur auf
+127.0.0.1. Vertraute Proxies sind einzelne Adressen oder enge Netze (IPv4 höchstens /8, IPv6 höchstens /32): Wer aus
+ihnen kommt, bestimmt per `X-Forwarded-For` die Adresse für Drosselung, Sperren und Protokoll. Port 443 von
+`openexclusa.socket` bedient OpenExclusa hinter dem Proxy nicht mehr; Verbindungen dorthin werden sofort geschlossen.
+Läuft der Proxy auf demselben Rechner und braucht 443 selbst: `systemctl disable --now openexclusa.socket`.
 
 Ohne Einrichtung im Browser geht es auch über die Startoptionen; sie gehen der Einstellung im Browser vor. Dann bleibt Port 443 dem Proxy, und OpenExclusa lauscht nur
 lokal mit HTTP:

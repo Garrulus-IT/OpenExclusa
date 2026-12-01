@@ -112,7 +112,8 @@ func audit(ctx context.Context, tx pgx.Tx, tenantID *string, action string, deta
 }
 
 // handle bündelt die Routine: Benutzerkontext, Transaktion, Fehlerabbildung.
-func (s *Server) handle(w http.ResponseWriter, r *http.Request, where string, fn func(ctx context.Context, tx pgx.Tx) (int, any, error)) {
+// handle meldet true, wenn die Transaktion durchging.
+func (s *Server) handle(w http.ResponseWriter, r *http.Request, where string, fn func(ctx context.Context, tx pgx.Tx) (int, any, error)) bool {
 	ctx := r.Context()
 	sess := sessionFrom(ctx)
 	var status int
@@ -124,13 +125,14 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request, where string, fn
 	})
 	if err != nil {
 		writeDBError(w, where, err)
-		return
+		return false
 	}
 	if body == nil {
 		w.WriteHeader(status)
-		return
+		return true
 	}
 	writeJSON(w, status, body)
+	return true
 }
 
 // --- Mandanten --------------------------------------------------------------

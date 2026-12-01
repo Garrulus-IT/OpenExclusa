@@ -135,11 +135,21 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 func connectEnv(ctx context.Context, env string) (*pgx.Conn, error) {
 	dsn := os.Getenv(env)
+	if dsn == "" && env == "OPENEXCLUSA_DB_EIGENTUEMER" {
+		// Installation aus dem Paket: als root reicht „sudo openexclusa …“,
+		// die Verbindung steht in /etc/openexclusa/eigentuemer.env (nur root).
+		if e, err := readEnv(ownerEnvFile); err == nil {
+			dsn = e[env]
+		}
+	}
 	if dsn == "" {
-		return nil, fmt.Errorf("Umgebungsvariable %s ist nicht gesetzt", env)
+		return nil, fmt.Errorf("Umgebungsvariable %s ist nicht gesetzt (als root liest OpenExclusa sie aus %s)", env, ownerEnvFile)
 	}
 	return pgx.Connect(ctx, dsn)
 }
+
+// ownerEnvFile: Verbindung des Eigentümers bei der Installation aus dem Paket.
+var ownerEnvFile = "/etc/openexclusa/eigentuemer.env"
 
 func cmdMigrate(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("migrieren", flag.ContinueOnError)
@@ -575,6 +585,14 @@ func cmdServe(ctx context.Context, args []string) error {
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		return err
+	}
+	// Startet systemd den Dienst über openexclusa.socket, wartet Port 443
+	// sonst ohne Antwort; Verbindungen dort sofort schließen.
+	if sl, ok, err := listenSystemdTCP(); err != nil {
+		slog.Warn("Socket von systemd nicht übernommen", "fehler", err)
+	} else if ok {
+		defer sl.Close()
+		go refuseSocket(sl)
 	}
 	errc := make(chan error, 1)
 	go srv.Maintain(ctx)

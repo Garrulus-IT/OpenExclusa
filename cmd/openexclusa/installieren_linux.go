@@ -224,25 +224,34 @@ func (in *installer) ensureDirs() error {
 
 // writeNew schreibt eine Datei nur, wenn es sie noch nicht gibt.
 func writeNew(p string, data []byte, uid, gid int, mode os.FileMode) (bool, error) {
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	// O_EXCL|O_NOFOLLOW: kein vorhandener Name und kein Symlink; Eigentümer
+	// und Rechte über die offene Datei, nie über den Namen (der Ordner kann
+	// einem anderen Konto gehören, etwa postgres).
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o600)
 	if errors.Is(err, fs.ErrExist) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if _, err := f.Write(data); err != nil {
+	fail := func(err error) (bool, error) {
 		f.Close()
 		os.Remove(p)
 		return false, err
 	}
-	if err := f.Close(); err != nil {
-		return false, err
+	if _, err := f.Write(data); err != nil {
+		return fail(err)
 	}
-	if err := os.Chown(p, uid, gid); err != nil {
-		return false, err
+	if err := f.Chown(uid, gid); err != nil {
+		return fail(err)
 	}
-	return true, os.Chmod(p, mode)
+	if err := f.Chmod(mode); err != nil {
+		return fail(err)
+	}
+	if err := f.Sync(); err != nil {
+		return fail(err)
+	}
+	return true, f.Close()
 }
 
 func (in *installer) ensureKey() error {
@@ -445,9 +454,28 @@ func editIdent(text string) string {
 	return text + "# OpenExclusa (openexclusa installieren)\n" + strings.Join(add, "\n") + "\n"
 }
 
+// plainFile: p ist eine gewöhnliche Datei und kein Teil des Pfads ein
+// Symlink (root bearbeitet sonst womöglich eine fremde Datei).
+func plainFile(p string) error {
+	st, err := os.Lstat(p)
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return fmt.Errorf("%s ist keine gewöhnliche Datei (Symlink?); bitte von Hand prüfen", p)
+	}
+	if real, err := filepath.EvalSymlinks(p); err != nil || real != filepath.Clean(p) {
+		return fmt.Errorf("%s liegt hinter einem Symlink; bitte von Hand prüfen", p)
+	}
+	return nil
+}
+
 // rewrite schreibt eine Konfigurationsdatei atomar neu (Rechte und Eigentümer
 // bleiben); vorher einmalig eine Sicherung *.vor-openexclusa.
 func rewrite(p, newText string) (bool, error) {
+	if err := plainFile(p); err != nil {
+		return false, err
+	}
 	old, err := os.ReadFile(p)
 	if err != nil {
 		return false, err
@@ -466,14 +494,36 @@ func rewrite(p, newText string) (bool, error) {
 		}
 	}
 	tmp := p + ".neu-openexclusa"
-	if err := os.WriteFile(tmp, []byte(newText), st.Mode().Perm()); err != nil {
+	os.Remove(tmp) // Rest eines abgebrochenen Laufs (Remove folgt keinem Symlink)
+	made, err := writeNew(tmp, []byte(newText), int(sys.Uid), int(sys.Gid), st.Mode().Perm())
+	if err != nil {
 		return false, err
 	}
-	if err := os.Chown(tmp, int(sys.Uid), int(sys.Gid)); err != nil {
-		os.Remove(tmp)
-		return false, err
+	if !made {
+		return false, fmt.Errorf("%s ist im Weg", tmp)
 	}
 	return true, os.Rename(tmp, p)
+}
+
+// pgOwned: Die Pfade von pg_hba/pg_ident meldet PostgreSQL selbst. root
+// bearbeitet nur Dateien, die ohnehin dem Konto postgres gehören; so kann
+// ein übernommenes Konto postgres über diese Pfade nichts gewinnen.
+func (in *installer) pgOwned(p string) error {
+	if in.root != "" {
+		return nil // Tests mit eigenem Wurzelverzeichnis
+	}
+	uid, _, err := lookupIDs("postgres")
+	if err != nil {
+		return err
+	}
+	st, err := os.Lstat(p)
+	if err != nil {
+		return err
+	}
+	if int(st.Sys().(*syscall.Stat_t).Uid) != uid {
+		return fmt.Errorf("%s gehört nicht dem Konto postgres; bitte von Hand ergänzen (siehe docs/installation.md)", p)
+	}
+	return nil
 }
 
 func (in *installer) ensurePgAuth(info pgInfo) (bool, error) {
@@ -487,6 +537,9 @@ func (in *installer) ensurePgAuth(info pgInfo) (bool, error) {
 		}
 		b, err := os.ReadFile(in.path(f.path))
 		if err != nil {
+			return false, err
+		}
+		if err := in.pgOwned(f.path); err != nil {
 			return false, err
 		}
 		c, err := rewrite(in.path(f.path), f.edit(string(b)))

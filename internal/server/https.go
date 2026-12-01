@@ -545,13 +545,15 @@ func (s *Server) handleAddressPut(w http.ResponseWriter, r *http.Request) {
 	}
 	base := "https://" + HostForURL(names[0])
 	restart := s.cfg.Restart != nil
-	s.handle(w, r, "installation", func(ctx context.Context, tx pgx.Tx) (int, any, error) {
+	if !s.handle(w, r, "installation", func(ctx context.Context, tx pgx.Tx) (int, any, error) {
 		if _, err := tx.Exec(ctx, `SELECT openexclusa.install_set_address($1, $2, $3, $4, $5, $6, $7)`,
 			base, names, sm.kind, sm.cert, sm.key, sm.caCert, sm.caKey); err != nil {
 			return 0, nil, err
 		}
 		return http.StatusOK, map[string]any{"adresse": base, "neustart": restart, "https": httpsInfoOf(sm)}, nil
-	})
+	}) {
+		return
+	}
 	if err := h.Reload(context.WithoutCancel(r.Context())); err != nil {
 		slog.Warn("HTTPS: nach dem Speichern nicht neu geladen", "fehler", err)
 	}
