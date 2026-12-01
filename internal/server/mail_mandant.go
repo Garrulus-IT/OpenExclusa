@@ -64,19 +64,28 @@ func (s *Server) handleTenantMailGet(w http.ResponseWriter, r *http.Request) {
 			return 0, nil, err
 		}
 		out["eingerichtet"] = configured
+		custom := map[string][3]string{}
+		rows, err := tx.Query(ctx, `SELECT kind, lang, subject, body, owner::text FROM openexclusa.mail_templates_effective($1)`, tenant)
+		if err != nil {
+			return 0, nil, err
+		}
+		for rows.Next() {
+			var k, l, sub, body, owner string
+			if err := rows.Scan(&k, &l, &sub, &body, &owner); err != nil {
+				rows.Close()
+				return 0, nil, err
+			}
+			custom[k+"/"+l] = [3]string{sub, body, owner}
+		}
+		rows.Close()
 		templates := []tenantMailTemplate{}
 		for _, kind := range []string{"antrag.neu", "antrag.erledigt", "antrag.abgelehnt", "konto.zugang"} {
 			for _, lang := range []string{"de", "en"} {
 				t := tenantMailTemplate{Art: kind, Sprache: lang, Betreff: mailDefaults[kind][lang].Subject, Text: mailDefaults[kind][lang].Body,
 					Felder: append([]string{"produkt", "link"}, mailKinds[kind]...)}
-				var owner string
-				err := tx.QueryRow(ctx, `SELECT m.subject, m.body, m.tenant_id::text FROM openexclusa.mail_templates m
-					JOIN openexclusa.tenant_closure c ON c.ancestor = m.tenant_id AND c.descendant = $1
-					WHERE m.kind = $2 AND m.lang = $3 ORDER BY c.depth LIMIT 1`, tenant, kind, lang).Scan(&t.Betreff, &t.Text, &owner)
-				if err != nil && err != pgx.ErrNoRows {
-					return 0, nil, err
+				if c, ok := custom[kind+"/"+lang]; ok {
+					t.Betreff, t.Text, t.Eigene = c[0], c[1], c[2] == tenant
 				}
-				t.Eigene = owner == tenant
 				templates = append(templates, t)
 			}
 		}

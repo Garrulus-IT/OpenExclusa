@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"mime"
+	"mime/quotedprintable"
 	"net"
 	"net/mail"
 	"net/smtp"
@@ -43,6 +44,9 @@ type Nachricht struct {
 	An      []string
 	Betreff string
 	Text    string
+	// HTML: optionale zweite Fassung (multipart/alternative). Der Aufrufer
+	// maskiert selbst; hier wird nur kodiert.
+	HTML string
 }
 
 // Grenzen.
@@ -108,14 +112,47 @@ func Baue(absender, name string, n Nachricht, jetzt time.Time, id string) ([]byt
 	b.WriteString("Subject: " + mime.QEncoding.Encode("utf-8", n.Betreff) + "\r\n")
 	b.WriteString("Date: " + jetzt.Format(time.RFC1123Z) + "\r\n")
 	b.WriteString("Message-ID: <" + id + "@" + von[strings.LastIndex(von, "@")+1:] + ">\r\n")
-	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n")
-	b.WriteString("Auto-Submitted: auto-generated\r\n\r\n")
-	for _, z := range strings.Split(strings.ReplaceAll(n.Text, "\r\n", "\n"), "\n") {
-		if len(z) > 900 {
-			z = z[:900]
+	if n.HTML == "" {
+		b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n")
+		b.WriteString("Auto-Submitted: auto-generated\r\n\r\n")
+		for _, z := range strings.Split(strings.ReplaceAll(n.Text, "\r\n", "\n"), "\n") {
+			if len(z) > 900 {
+				z = z[:900]
+			}
+			b.WriteString(z + "\r\n")
 		}
-		b.WriteString(z + "\r\n")
+		return b.Bytes(), nil
 	}
+	if len(n.HTML) > 4*MaxText {
+		return nil, fmt.Errorf("%w: HTML", ErrUngueltig)
+	}
+	grenze := "oe-" + strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' {
+			return r
+		}
+		return -1
+	}, id) + "-teil"
+	b.WriteString("MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"" + grenze + "\"\r\n")
+	b.WriteString("Auto-Submitted: auto-generated\r\n\r\n")
+	teil := func(typ, inhalt string) error {
+		b.WriteString("--" + grenze + "\r\nContent-Type: " + typ + "; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n")
+		w := quotedprintable.NewWriter(&b)
+		if _, err := w.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(inhalt, "\r\n", "\n"), "\n", "\r\n"))); err != nil {
+			return err
+		}
+		if err := w.Close(); err != nil {
+			return err
+		}
+		b.WriteString("\r\n")
+		return nil
+	}
+	if err := teil("text/plain", n.Text); err != nil {
+		return nil, err
+	}
+	if err := teil("text/html", n.HTML); err != nil {
+		return nil, err
+	}
+	b.WriteString("--" + grenze + "--\r\n")
 	return b.Bytes(), nil
 }
 

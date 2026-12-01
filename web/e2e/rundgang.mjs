@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//
+// Browser-Rundgang mit dem echten Programm: meldet sich an, richtet bei Bedarf
+// zweiten Faktor, Verzeichnis und Freigaben über die API ein und besucht alle
+// Seiten hell und dunkel, am Desktop (1360 px) und am Handy (390 px). Geprüft
+// werden: kein Skriptfehler, kein Querscrollen, keine schweren Befunde von
+// axe-core (WCAG 2.2 AA). Bildschirmfotos landen in OE_AUS.
+//
+// Umgebung: OE_URL, OE_EMAIL, OE_PASSWORT, OE_CHROME (Pfad zu Chromium),
+// OE_AUS (Ordner), optional OE_AD (url|binddn|passwort|basis) und OE_AD_CA.
+
+import { chromium } from "playwright-core";
+import { createHmac } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+
+const url = process.env.OE_URL ?? "http://localhost:8080";
+const email = process.env.OE_EMAIL;
+const passwort = process.env.OE_PASSWORT;
+const aus = process.env.OE_AUS ?? "rundgang";
+mkdirSync(aus, { recursive: true });
+const axe = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8");
+
+function totp(geheim, versatz = 0) {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const c of geheim.replace(/=+$/, "")) bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
+  const key = Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)));
+  const zaehler = Buffer.alloc(8);
+  zaehler.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + versatz));
+  const h = createHmac("sha1", key).update(zaehler).digest();
+  const o = h[h.length - 1] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1000000).padStart(6, "0");
+}
+
+const browser = await chromium.launch({ executablePath: process.env.OE_CHROME, args: ["--no-sandbox"] });
+const fehler = [];
+const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, locale: "de-DE" });
+const page = await ctx.newPage();
+page.on("pageerror", (e) => fehler.push("Skriptfehler: " + e.message));
+page.on("console", (m) => m.type() === "error" && !/Failed to load resource/.test(m.text()) && fehler.push("Konsole: " + m.text()));
+page.on("response", (r) => r.status() >= 400 && r.status() !== 404 && r.status() !== 409 && fehler.push(`HTTP ${r.status()}: ${r.request().method()} ${new URL(r.url()).pathname}`));
+
+async function api(method, pfad, body) {
+  return page.evaluate(
+    async ([method, pfad, body]) => {
+      const ich = await (await fetch("/api/v1/ich")).json();
+      const r = await fetch(pfad, {
+        method,
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": ich.csrf },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const text = await r.text();
+      return { status: r.status, text };
+    },
+    [method, pfad, body],
+  );
+}
+
+// Anmelden.
+await page.goto(url + "/anmelden");
+await page.screenshot({ path: `${aus}/anmelden-hell-desktop.png` });
+await page.locator("form input").first().fill(email);
+await page.fill("input[type=password]", passwort);
+await page.click("button.knopf.voll");
+if (process.env.OE_TOTP) {
+  await page.locator("input[autocomplete=one-time-code]").fill(totp(process.env.OE_TOTP));
+  await page.click("button.knopf.voll");
+}
+await page.waitForTimeout(1500);
+fehler.length = 0; // 401 von /api/v1/ich vor der Anmeldung
+
+// Zweiter Faktor (für Betreiber-Einstellungen und Verzeichnisse mit Code).
+let geheim = process.env.OE_TOTP ?? "";
+const ich0 = JSON.parse((await api("GET", "/api/v1/ich")).text);
+if (!ich0.zwei_faktor_aktiv) {
+  const e = JSON.parse((await api("POST", "/api/v1/zwei-faktor/einrichten", {})).text);
+  if (!e.geheimnis) throw new Error("2FA einrichten: " + JSON.stringify(e));
+  geheim = e.geheimnis;
+  const r = await api("POST", "/api/v1/zwei-faktor/bestaetigen", { code: totp(geheim) });
+  if (r.status !== 200) throw new Error("2FA: " + r.text);
+  writeFileSync(`${aus}/totp.txt`, geheim);
+  await page.goto(url + "/");
+}
+const ich = JSON.parse((await api("GET", "/api/v1/ich")).text);
+const mandant = ich.mandanten[0].id;
+
+// Verzeichnis und Freigaben, wenn angegeben und noch nicht da.
+if (process.env.OE_AD) {
+  const [adUrl, bind, pw, basis] = process.env.OE_AD.split("|");
+  const st = JSON.parse((await api("GET", `/api/v1/ad/${mandant}`)).text);
+  if (!st.anbindung) {
+    let r = await api("POST", "/api/v1/verzeichnisse", {
+      mandant, name: "Test-AD", url: adUrl, ca: process.env.OE_AD_CA, bind_dn: bind, passwort: pw, base_dn: basis, domaenen: [basis.replace(/DC=/gi, "").replace(/,/g, ".").toLowerCase()], code: totp(geheim, 1),
+    });
+    if (r.status !== 201 && r.status !== 200) throw new Error("Verzeichnis: " + r.status + " " + r.text);
+    const id = JSON.parse(r.text).id;
+    r = await api("PUT", `/api/v1/ad/${mandant}/anbindung`, { verzeichnis_id: id });
+    if (r.status !== 200) throw new Error("Anbindung: " + r.text);
+    const ous = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/ous`)).text).ous;
+    for (const [prefix, modus] of [["OU=Test,", "schreiben"], ["OU=Zweite,", "schreiben"], ["OU=Mitarbeitende,", "lesen"], ["OU=Gruppen,", "lesen"]]) {
+      const ou = ous.find((o) => o.dn.startsWith(prefix));
+      if (ou) await api("POST", `/api/v1/ad/${mandant}/freigaben`, { ou_id: ou.id, modus });
+    }
+  }
+}
+
+const seiten = (process.env.OE_SEITEN ?? "/,/konten,/eintritt,/organisation,/antraege,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber")
+  .split(",")
+  .filter(Boolean);
+const befunde = [];
+for (const breite of [1360, 390]) {
+  await page.setViewportSize({ width: breite, height: breite > 500 ? 900 : 844 });
+  for (const thema of ["hell", "dunkel"]) {
+    await ctx.addCookies([{ name: "openexclusa-thema", value: thema, url }]);
+    for (const s of seiten) {
+      await page.goto(url + s);
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(250);
+      const name = `${s.replace(/\//g, "_") || "_start"}-${thema}-${breite}`;
+      await page.screenshot({ path: `${aus}/${name}.png`, fullPage: true });
+      const quer = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      if (quer > 1) befunde.push(`${name}: Querscrollen ${quer} px`);
+      await page.evaluate(axe);
+      const v = await page.evaluate(async () => {
+        const r = await window.axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] });
+        return r.violations.filter((x) => x.impact === "serious" || x.impact === "critical").map((x) => `${x.id} (${x.nodes.length}): ${x.nodes[0]?.target}`);
+      });
+      for (const x of v) befunde.push(`${name}: ${x}`);
+    }
+  }
+}
+await browser.close();
+const alles = [...fehler, ...befunde];
+writeFileSync(`${aus}/befunde.txt`, alles.join("\n") + "\n");
+console.log(alles.length ? alles.join("\n") : "Rundgang ohne Befund");
+process.exit(alles.length ? 1 : 0);

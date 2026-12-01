@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"html"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/garrulus-it/openexclusa/internal/ad"
 	"github.com/garrulus-it/openexclusa/internal/auth"
 	"github.com/garrulus-it/openexclusa/internal/mail"
+	"github.com/garrulus-it/openexclusa/internal/marke"
 )
 
 // Mail über SMTP. Der Betreiber stellt den Server ein; Mandanten-Admins legen
@@ -131,18 +133,6 @@ func mailLang(l string) string {
 	return "de"
 }
 
-// productName: Name in Mails (Erscheinungsbild des Mandanten, sonst
-// OpenExclusa).
-func (s *Server) productName(ctx context.Context, tenant string) string {
-	if tenant != "" {
-		var n string
-		if err := s.svc.QueryRow(ctx, `SELECT openexclusa.brand_mail_name($1)`, tenant).Scan(&n); err == nil && n != "" {
-			return n
-		}
-	}
-	return "OpenExclusa"
-}
-
 // queueMail rendert eine Vorlage und legt die Mail in den Postausgang. Fehler
 // werden geloggt, nicht weitergereicht: ein Hinweis darf die eigentliche
 // Aktion nie scheitern lassen.
@@ -170,7 +160,8 @@ func (s *Server) queueMailErr(ctx context.Context, tenant, kind, to, lang string
 	case !errors.Is(err, pgx.ErrNoRows):
 		return err
 	}
-	all := map[string]string{"produkt": s.productName(ctx, tenant), "link": s.cfg.BaseURL.String()}
+	name, button := s.brandMailName(ctx, tenant)
+	all := map[string]string{"produkt": name, "link": s.cfg.BaseURL.String()}
 	for k, v := range vars {
 		all[k] = v
 	}
@@ -182,11 +173,14 @@ func (s *Server) queueMailErr(ctx context.Context, tenant, kind, to, lang string
 	if len(body) > mail.MaxText {
 		body = body[:mail.MaxText]
 	}
+	if len(name) > 100 {
+		name = name[:100]
+	}
 	var tid any
 	if tenant != "" {
 		tid = tenant
 	}
-	if _, err := s.svc.Exec(ctx, `SELECT openexclusa.mail_queue($1, $2, $3, $4, $5)`, tid, kind, to, subject, body); err != nil {
+	if _, err := s.svc.Exec(ctx, `SELECT openexclusa.mail_queue($1, $2, $3, $4, $5, $6, $7)`, tid, kind, to, subject, body, name, button); err != nil {
 		return err
 	}
 	s.wakeMail()
@@ -239,15 +233,15 @@ func (s *Server) SendMails(ctx context.Context) error {
 	if e.Host == "" || e.Absender == "" {
 		return nil
 	}
-	rows, err := s.svc.Query(ctx, `SELECT id::text, recipient, subject, body FROM openexclusa.mail_due(20)`)
+	rows, err := s.svc.Query(ctx, `SELECT id::text, recipient, subject, body, brand_name, button FROM openexclusa.mail_due(20)`)
 	if err != nil {
 		return err
 	}
-	type due struct{ id, to, subject, body string }
+	type due struct{ id, to, subject, body, name, button string }
 	var list []due
 	for rows.Next() {
 		var d due
-		if err := rows.Scan(&d.id, &d.to, &d.subject, &d.body); err != nil {
+		if err := rows.Scan(&d.id, &d.to, &d.subject, &d.body, &d.name, &d.button); err != nil {
 			rows.Close()
 			return err
 		}
@@ -258,7 +252,8 @@ func (s *Server) SendMails(ctx context.Context) error {
 		return err
 	}
 	for _, d := range list {
-		err := mail.Sende(ctx, e, s.mailDial(), mail.Nachricht{An: []string{d.to}, Betreff: d.subject, Text: d.body}, newMessageID())
+		n := mail.Nachricht{An: []string{d.to}, Betreff: d.subject, Text: d.body, HTML: mailHTML(d.name, d.button, d.body)}
+		err := mail.Sende(ctx, e, s.mailDial(), n, newMessageID())
 		msg := ""
 		if err != nil {
 			msg = err.Error()
@@ -554,4 +549,37 @@ func (s *Server) notifyAccessFromDirectory(ctx context.Context, userID, tenant, 
 		return
 	}
 	s.notifyAccess(ctx, tenant, requester, a.Name, a.Login, a.UPN, a.Mail, toPerson)
+}
+
+// mailHTML: dieselbe Nachricht als schlichtes HTML. Alles wird maskiert;
+// eine Zeile, die nur die Adresse der Installation ist, wird zum Knopf in
+// der Knopffarbe (weiße Schrift, Kontrast beim Speichern geprüft).
+func mailHTML(name, button, text string) string {
+	if name == "" {
+		name = "OpenExclusa"
+	}
+	if _, err := marke.ParseHex(button); err != nil {
+		button = "#0b6a8a"
+	}
+	var b strings.Builder
+	b.WriteString(`<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:24px;background:#eef2f6;font-family:Arial,sans-serif;color:#14202e">`)
+	b.WriteString(`<div style="max-width:560px;margin:0 auto;background:#ffffff;border-top:4px solid ` + button + `;padding:24px">`)
+	b.WriteString(`<p style="margin:0 0 16px;font-size:13px;color:#526172">` + html.EscapeString(name) + `</p>`)
+	for _, para := range strings.Split(strings.TrimSpace(text), "\n\n") {
+		p := strings.TrimSpace(para)
+		if strings.HasPrefix(p, "http://") || strings.HasPrefix(p, "https://") {
+			if !strings.ContainsAny(p, " \n\"'<>") {
+				b.WriteString(`<p style="margin:24px 0"><a href="` + html.EscapeString(p) + `" style="display:inline-block;background:` + button +
+					`;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:3px">` + html.EscapeString(name) + `</a></p>`)
+				continue
+			}
+		}
+		lines := strings.Split(p, "\n")
+		for i := range lines {
+			lines[i] = html.EscapeString(lines[i])
+		}
+		b.WriteString(`<p style="margin:0 0 14px;line-height:1.5">` + strings.Join(lines, "<br>") + `</p>`)
+	}
+	b.WriteString(`</div></body></html>`)
+	return b.String()
 }

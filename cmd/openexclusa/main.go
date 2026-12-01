@@ -49,6 +49,8 @@ Befehle:
   entsperren   Sperren nach Fehlversuchen für ein Konto aufheben (-email; OPENEXCLUSA_DB_EIGENTUEMER)
   zweifaktor-zuruecksetzen  Zwei-Faktor-Anmeldung eines Kontos zurücksetzen (-email; OPENEXCLUSA_DB_EIGENTUEMER)
   audit-pruefen  Hash-Kette des Audit-Logs prüfen (OPENEXCLUSA_DB_EIGENTUEMER)
+  erscheinungsbild  erscheinungsbild.json als Vorgabe der Installation einspielen
+               (-datei <pfad>; gleiche Prüfungen wie in der Oberfläche; OPENEXCLUSA_DB_EIGENTUEMER)
   pruefen      Installation prüfen: Einstellungen, Schlüssel, Datenbank, Rolle, Schema,
                Erreichbarkeit (liest /etc/openexclusa/openexclusa.env wie der Dienst, als root auch
                eigentuemer.env für die Einrichtung; ändert nichts)
@@ -87,6 +89,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = cmd2FAReset(ctx, args[1:], stdout)
 	case "audit-pruefen":
 		err = cmdAuditVerify(ctx, stdout)
+	case "erscheinungsbild":
+		err = cmdBrand(ctx, args[1:], stdout)
 	case "pruefen":
 		err = cmdCheck(ctx, args[1:], os.Getenv, stdout)
 	case "paket-pruefen":

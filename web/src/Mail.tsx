@@ -238,7 +238,7 @@ export function MailMandant({ mandant }: { mandant: string }) {
             <p className="leer">{t("mail.ausgang_leer")}</p>
           ) : (
             <div className="tabelle-rahmen">
-              <table className="tabelle">
+              <table className="daten">
                 <thead>
                   <tr>
                     <th>{t("mail.spalte_zeit")}</th>

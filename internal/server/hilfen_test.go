@@ -3,7 +3,10 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"net/http"
 	"os"
 	"testing"
 
@@ -38,4 +41,19 @@ func deleteTestAccount(t *testing.T, p []string, dn string) {
 	if err := conn.Del(ldap.NewDelRequest(dn, nil)); err != nil {
 		t.Log(err)
 	}
+}
+
+// doRaw schickt einen fertigen Text (z. B. eine hochgeladene Datei).
+func (c *client) doRaw(method, path string, body []byte) (int, string) {
+	c.f.t.Helper()
+	req, _ := http.NewRequest(method, c.f.ts.URL+path, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", c.csrf)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.f.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
 }
