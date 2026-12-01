@@ -47,6 +47,10 @@ type Config struct {
 	MaxConcurrentHashes   int
 	LoginsPerMinutePerIP  int
 	UserRequestsPerMinute int
+
+	// DirectoryDial ersetzt das Wählen zum Verzeichnis (nur die Klick-Demo:
+	// AD im Speicher, cmd/openexclusa-demo). Das Programm setzt es nie.
+	DirectoryDial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 func (c *Config) setDefaults() {
@@ -130,24 +134,25 @@ func New(cfg Config, pool, svc *pgxpool.Pool, key []byte) (*Server, error) {
 		return nil, err
 	}
 	return &Server{
-		cfg:         cfg,
-		base:        basePath(cfg.BaseURL),
-		pool:        pool,
-		svc:         svc,
-		csrfKey:     deriveKey(key, "openexclusa csrf v1"),
-		boxKey:      deriveKey(key, "openexclusa secretbox v1"),
-		sourceKey:   deriveKey(key, "openexclusa login-quelle v1"),
-		recoveryKey: deriveKey(key, "openexclusa wiederherstellung v1"),
-		ssoKeyVal:   deriveKey(key, "openexclusa sso v1"),
-		loginWait:   sleepCtx,
-		hashSem:     make(chan struct{}, cfg.MaxConcurrentHashes),
-		limiter:     newIPLimiter(cfg.LoginsPerMinutePerIP, time.Minute),
-		users:       newUserGate(cfg.UserRequestsPerMinute),
-		dummyHash:   dummy,
-		now:         time.Now,
-		ui:          webui.FS(),
-		mailWake:    make(chan struct{}, 1),
-		writes:      newWriteGate(),
+		cfg:          cfg,
+		base:         basePath(cfg.BaseURL),
+		pool:         pool,
+		svc:          svc,
+		csrfKey:      deriveKey(key, "openexclusa csrf v1"),
+		boxKey:       deriveKey(key, "openexclusa secretbox v1"),
+		sourceKey:    deriveKey(key, "openexclusa login-quelle v1"),
+		recoveryKey:  deriveKey(key, "openexclusa wiederherstellung v1"),
+		ssoKeyVal:    deriveKey(key, "openexclusa sso v1"),
+		loginWait:    sleepCtx,
+		hashSem:      make(chan struct{}, cfg.MaxConcurrentHashes),
+		limiter:      newIPLimiter(cfg.LoginsPerMinutePerIP, time.Minute),
+		users:        newUserGate(cfg.UserRequestsPerMinute),
+		dummyHash:    dummy,
+		now:          time.Now,
+		ui:           webui.FS(),
+		mailWake:     make(chan struct{}, 1),
+		writes:       newWriteGate(),
+		dialOverride: cfg.DirectoryDial,
 	}, nil
 }
 
