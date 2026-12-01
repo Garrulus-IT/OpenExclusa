@@ -2735,6 +2735,7 @@ input.kurz {
 }
 .marke-seite {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--a4);
 }
 .marke-seite .reihe {
@@ -2773,17 +2774,18 @@ input[type="color"] {
    Server (--v-*). */
 .marke-vorschau-paar {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: var(--a4);
 }
 .marke-vorschau {
+  min-width: 0;
   --v-flaeche: #ffffff;
   --v-grund: #eef2f6;
   --v-tinte: #14202e;
   --v-nacht-tinte: #e4edf6;
   --v-linie-fein: #c9d3de;
   display: grid;
-  grid-template-columns: 9rem 1fr;
+  grid-template-columns: minmax(6rem, 9rem) minmax(0, 1fr);
   min-height: 11rem;
   border: 1px solid var(--linie);
   border-radius: var(--r);
@@ -2855,4 +2857,74 @@ input[type="color"] {
 }
 .marke-seite li.reihe {
   flex-wrap: wrap;
+}
+
+/* ---- Organisation mit Stichtag (Struktur.tsx) ----------------------------- */
+.schmal-feld {
+  max-width: 14rem;
+}
+.org-raster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--a4);
+  margin-top: var(--a4);
+}
+@media (min-width: 1100px) {
+  .org-raster:has(.ou-detail) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 26rem);
+    align-items: start;
+  }
+}
+.ou-detail h4 {
+  margin: var(--a4) 0 var(--a2);
+}
+.herkunft-liste {
+  display: grid;
+  gap: var(--a2);
+  margin: 0;
+}
+.herkunft-liste dt {
+  color: var(--leise);
+  font-size: var(--s-1);
+}
+.herkunft-liste dd {
+  margin: 0;
+}
+.ou-baum button[aria-pressed="true"] {
+  font-weight: 700;
+}
+.abgleich {
+  margin: var(--a3) 0;
+}
+.abgleich-zeile {
+  display: flex;
+  gap: var(--a2);
+  align-items: baseline;
+}
+.abgleich-zeichen {
+  display: inline-grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  flex: none;
+  border-radius: var(--r);
+  font-family: var(--mono);
+  font-weight: 700;
+}
+.z-plus .abgleich-zeichen {
+  background: var(--marke-hauch);
+  color: var(--marke-tief);
+}
+.z-achtung .abgleich-zeichen {
+  background: var(--warn-hauch);
+  color: var(--text-warn);
+}
+.ou-detail {
+  padding: var(--a4);
+  border: 1px solid var(--linie);
+  border-radius: var(--r);
+  background: var(--flaeche);
+}
+.ou-detail h3 {
+  margin-top: 0;
 }

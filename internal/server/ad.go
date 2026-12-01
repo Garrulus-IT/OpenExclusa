@@ -48,6 +48,10 @@ func (s *Server) adRoutes(mux *http.ServeMux, protected func(http.HandlerFunc) h
 	mux.Handle("GET /api/v1/ad/{mandant}/vorlagen", protected(s.handleADTemplates))
 	mux.Handle("PUT /api/v1/ad/{mandant}/vorlagen", protected(s.handleADTemplatePut))
 	mux.Handle("DELETE /api/v1/ad/{mandant}/vorlagen/{id}", protected(s.handleADTemplateDelete))
+	mux.Handle("GET /api/v1/ad/{mandant}/vorlagen/wirksam", protected(s.handleADTemplateEffective))
+	mux.Handle("GET /api/v1/ad/{mandant}/leitungen", protected(s.handleLeadershipList))
+	mux.Handle("POST /api/v1/ad/{mandant}/leitungen", protected(s.handleLeadershipCreate))
+	mux.Handle("DELETE /api/v1/ad/{mandant}/leitungen/{id}", protected(s.handleLeadershipDelete))
 }
 
 type adRelease struct {

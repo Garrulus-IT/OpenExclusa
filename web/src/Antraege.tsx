@@ -9,7 +9,7 @@ import { api } from "./api";
 import { navigiere } from "./App";
 import { datum, useT, useTexte, type T } from "./texte";
 import { useFrage, useMeldung } from "./Verwaltung";
-import { ouPfad } from "./Verzeichnis";
+import { AbgleichListe, ouPfad, type Abgleich } from "./Verzeichnis";
 
 export interface Antrag {
   id: string;
@@ -181,6 +181,7 @@ export function Antraege({ mandant, rolle }: { mandant: string; rolle: string })
             {a.bearbeitet_am && " · " + t("antrag.bearbeitet_von", a.bearbeiter || "–", datum(a.bearbeitet_am, sprache))}
           </p>
           <Zusammenfassung a={a} t={t} sprache={sprache} />
+          {a.status === "offen" && bearbeitet && a.art === "eintritt" && <AbgleichLaden mandant={mandant} id={a.id} />}
           {a.antwort && (
             <p className="hinweis-text">
               {t("antrag.antwort")}: {a.antwort}
@@ -335,4 +336,16 @@ function AntragFormular({ mandant, art, onFertig }: { mandant: string; art: Antr
       </div>
     </form>
   );
+}
+
+/** Abweichungen von der Vorlage, für Verwalter (braucht das Verzeichnis). */
+function AbgleichLaden({ mandant, id }: { mandant: string; id: string }) {
+  const t = useT();
+  const [a, setA] = useState<Abgleich | null>(null);
+  useEffect(() => {
+    api<Abgleich>("GET", `/api/v1/antraege/${mandant}/${id}/abgleich`)
+      .then(setA)
+      .catch(() => setA(null));
+  }, [mandant, id]);
+  return a ? <AbgleichListe a={a} t={t} /> : null;
 }

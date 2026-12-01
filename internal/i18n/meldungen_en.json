@@ -48,6 +48,7 @@
   "Betreff (bis 200 Zeichen) und Text (bis 8000 Zeichen) ausfüllen.": "Fill in subject (up to 200 characters) and text (up to 8000 characters).",
   "Bitte alle Pflichtfelder ausfüllen.": "Please fill in all required fields.",
   "Bitte das Passwort des Dienstkontos neu eingeben.": "Please enter the service account password again.",
+  "Bitte die Einheit wählen.": "Please choose the unit.",
   "Breite 15 bis 150 mm, Höhe 8 bis 100 mm.": "Width 15 to 150 mm, height 8 to 100 mm.",
   "CA-Zertifikat zu groß.": "CA certificate too large.",
   "Client-ID fehlt oder ist zu lang.": "Client ID missing or too long.",
@@ -202,6 +203,7 @@
   "Für die Kategorie dieses Modells gibt es keinen Nummernkreis. Bitte eine Inventarnummer eingeben oder unter Stammdaten einen Nummernkreis anlegen.": "The category of this model has no number range. Please enter an asset tag or create a number range under master data.",
   "Für die Kategorie dieses Modells gibt es keinen Nummernkreis. Unter Stammdaten anlegen oder „Etikett zuerst“ wählen.": "The category of this model has no number range. Create one under master data or choose “Label first”.",
   "Für diese Adresse ist keine Anmeldung über den Firmen-Login (SSO) eingerichtet.": "No company sign-in (SSO) is set up for this address.",
+  "Für diese Einheit darfst du keine Anträge stellen.": "You may not submit requests for this unit.",
   "Für diese Änderung bitte den aktuellen Code aus der Authenticator-App eingeben.": "For this change, please enter the current code from the authenticator app.",
   "Für diesen Mandanten ist kein Verzeichnis für die Kontenverwaltung eingerichtet.": "No directory for account management is set up for this tenant.",
   "Für diesen Mandanten läuft schon ein Abruf oder eine Übernahme.": "A fetch or import is already running for this tenant.",
@@ -473,5 +475,6 @@
   "{1}: {2} von {3}": "{1}: {2} of {3}",
   "{1}: {2} → {3}": "{1}: {2} → {3}",
   "Ändern ist gesperrt: Das Dienstkonto hat zu viele Rechte (siehe Rechteprüfung).": "Changes are locked: the service account has too many rights (see rights check).",
-  "Übergeordneter Mandant fehlt oder ist ungültig.": "Parent tenant missing or invalid."
+  "Übergeordneter Mandant fehlt oder ist ungültig.": "Parent tenant missing or invalid.",
+  "„Gültig bis“ liegt vor „gültig ab“.": "“Valid until” is before “valid from”."
 }
