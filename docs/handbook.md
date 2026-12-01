@@ -166,7 +166,7 @@ value can be set individually: every colour for light and dark (including the st
 and corner radii. OpenExclusa derives the colours, measures all contrasts and rejects anything hard to read or that
 makes states (green, yellow, red) easy to confuse. There is no free CSS. The link "About OpenExclusa" with licence and
 source code always stays. The operator sets a default for the installation and can lock single
-fields. Every change is in the audit log; the last ten versions can be restored. Export and import as
+fields; saving, importing, restoring and resetting that default need the current code from the app. Every change is in the audit log; the last ten versions can be restored. Export and import as
 `erscheinungsbild.json` with checksum.
 
 ## Installation (operator)

@@ -18,6 +18,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/garrulus-it/erscheinungsbild"
 )
 
 //go:embed de.json
@@ -36,6 +38,13 @@ func init() {
 		m := map[string]string{}
 		if err := json.Unmarshal(raw, &m); err != nil {
 			panic(fmt.Sprintf("Sprachdatei %s: %v", lang, err))
+		}
+		// Texte der Seite Erscheinungsbild (marke.*) kommen aus dem Modul.
+		for k, v := range erscheinungsbild.Oberflaechentexte("OpenExclusa")[lang] {
+			if _, doppelt := m[k]; doppelt {
+				panic(fmt.Sprintf("Sprachdatei %s: %s kommt aus dem Modul erscheinungsbild", lang, k))
+			}
+			m[k] = v
 		}
 		catalogs[lang] = m
 	}
