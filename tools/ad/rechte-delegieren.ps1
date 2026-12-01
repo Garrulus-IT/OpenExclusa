@@ -29,6 +29,13 @@ SPDX-License-Identifier: AGPL-3.0-only
   Modus "Gruppen" (OU mit Gruppen, die OpenExclusa beim Anlegen zuordnet):
     - "member" an Gruppenobjekten darunter schreiben
 
+  Modus "Verschieben" (zusätzlich zu "Aendern", nur wenn der Wechsel
+  zwischen OUs genutzt wird), auf jeder beteiligten OU:
+    - Benutzer aus der OU entfernen (Löschen untergeordneter Benutzer; nötig
+      für das Verschieben, OpenExclusa selbst löscht keine Konten)
+    - "name" und "cn" an Benutzern darunter schreiben (Umbenennen beim
+      Verschieben, der Name bleibt gleich)
+
   Die Rechte werden über die festen GUIDs des Schemas gesetzt, nicht über
   Anzeigenamen. Das Skript funktioniert daher auch auf deutschsprachigen
   Domänencontrollern. Es entfernt nichts, was es nicht selbst angelegt hat,
@@ -77,7 +84,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 param(
     [Parameter(Mandatory = $true)][string]$Dienstkonto,
     [Parameter(Mandatory = $true)][string[]]$OU,
-    [ValidateSet('Aendern', 'Lesen', 'Gruppen')][string]$Modus = 'Aendern',
+    [ValidateSet('Aendern', 'Lesen', 'Gruppen', 'Verschieben')][string]$Modus = 'Aendern',
     [switch]$DienstkontoAnlegen,
     [string]$DienstkontoOU,
     [switch]$Entfernen,
@@ -110,6 +117,8 @@ $G = @{
     description        = [guid]'bf967950-0de6-11d0-a285-00aa003049e2'
     physicalDeliveryOfficeName = [guid]'bf9679f7-0de6-11d0-a285-00aa003049e2'
     mobile             = [guid]'f0f8ffa3-1191-11d0-a060-00aa006c33ed'
+    name               = [guid]'bf967a0e-0de6-11d0-a285-00aa003049e2'
+    cn                 = [guid]'bf96793f-0de6-11d0-a285-00aa003049e2'
 }
 $Leer = [guid]::Empty
 
@@ -184,6 +193,13 @@ function Regeln([string]$m) {
         }
         'Gruppen' {
             $r += New-Object System.DirectoryServices.ActiveDirectoryAccessRule($ident, ($R::ReadProperty -bor $R::WriteProperty), $Allow, $G.member, $Kinder, $G.group)
+        }
+        'Verschieben' {
+            # Verschieben = aus der alten OU entfernen und in der neuen anlegen.
+            $r += New-Object System.DirectoryServices.ActiveDirectoryAccessRule($ident, $R::DeleteChild, $Allow, $G.user, $Alle)
+            foreach ($a in 'name', 'cn') {
+                $r += New-Object System.DirectoryServices.ActiveDirectoryAccessRule($ident, $R::WriteProperty, $Allow, $G[$a], $Kinder, $G.user)
+            }
         }
     }
     return $r

@@ -67,5 +67,6 @@ func (s *Server) maintainFast(ctx context.Context) {
 func (s *Server) fastJobs() []maintenanceJob {
 	return []maintenanceJob{
 		{"postausgang", s.SendMails},
+		{"vorgaenge", s.RunOperations},
 	}
 }

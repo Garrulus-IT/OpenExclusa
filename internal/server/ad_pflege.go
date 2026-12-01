@@ -212,71 +212,45 @@ func (s *Server) handleADExit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.close()
-	guid, _ := ad.ParseGUID(a.GUID)
-	steps := []string{}
-	if _, err := c.dir.SetExpiry(guid, day, berlin()); err != nil {
-		adFail(w, "ad austritt", err)
-		return
-	}
-	steps = append(steps, "ablauf")
-	note := "Austritt " + day.Format("02.01.2006")
-	desc := strings.TrimSpace(a.Description)
-	if !strings.Contains(desc, note) {
-		if desc != "" {
-			desc = note + " · " + desc
-		} else {
-			desc = note
-		}
-		if len(desc) > 256 {
-			desc = desc[:256]
-		}
-		if _, _, err := c.dir.Update(guid, map[string]string{"beschreibung": desc}); err == nil {
-			steps = append(steps, "beschreibung")
-		}
-	}
-	removed := []string{}
-	var failed []string
-	if in.GruppenEntfernen {
-		for _, gdn := range a.Groups {
-			if !c.inScope(gdn, false) {
-				continue
-			}
-			e, err := c.dir.ByGUIDDN(gdn)
-			if err != nil {
-				failed = append(failed, gdn)
-				continue
-			}
-			if _, _, err := c.dir.Membership(guid, e, false); err != nil {
-				failed = append(failed, gdn)
-				continue
-			}
-			removed = append(removed, gdn)
-		}
-	}
-	now := time.Now().In(berlin())
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, berlin())
-	if !day.After(today) {
-		if _, err := c.dir.Apply(guid, ad.Disable, "", false); err != nil {
-			failed = append(failed, "deaktivieren: "+err.Error())
-		} else {
-			steps = append(steps, "deaktiviert")
-		}
-	}
-	after, err := c.dir.Account(guid)
+	userID := sessionFrom(r.Context()).UserID
+	// Stichtag in der Zukunft: Ablaufdatum und Vermerk sofort, Gruppen und
+	// Deaktivieren erledigt der Hintergrundlauf am Tag.
+	res, err := performExit(c, a, day, in.GruppenEntfernen, true)
 	if err != nil {
 		adFail(w, "ad austritt", err)
 		return
 	}
-	d := map[string]any{"konto": a.DN, "anmeldename": a.Login, "id": a.GUID, "datum": in.Datum, "schritte": steps,
-		"gruppen_entfernt": removed}
-	if len(failed) > 0 {
-		d["fehler"] = failed
+	planned := ""
+	if day.After(todayBerlin()) {
+		planned, err = s.planOperation(r.Context(), userID, c, a, "austritt", *day, map[string]any{"gruppen_entfernen": in.GruppenEntfernen,
+			"grund": in.Grund})
+		if err != nil {
+			writeDBError(w, "ad austritt", err)
+			return
+		}
+	}
+	after, err := c.dir.Account(mustGUID(a.GUID))
+	if err != nil {
+		adFail(w, "ad austritt", err)
+		return
+	}
+	d := map[string]any{"konto": a.DN, "anmeldename": a.Login, "id": a.GUID, "datum": in.Datum, "schritte": res.Steps,
+		"gruppen_entfernt": res.Removed}
+	if planned != "" {
+		d["vorgang"] = planned
+	}
+	if len(res.Failed) > 0 {
+		d["fehler"] = res.Failed
 	}
 	if in.Grund != "" {
 		d["grund"] = in.Grund
 	}
-	s.adProtocol(r.Context(), sessionFrom(r.Context()).UserID, c.Tenant, "ad.konto.austritt", d)
-	writeJSON(w, http.StatusOK, map[string]any{"konto": after, "gruppen_entfernt": len(removed), "fehler": failed})
+	s.adProtocol(r.Context(), userID, c.Tenant, "ad.konto.austritt", d)
+	out := map[string]any{"konto": after, "gruppen_entfernt": len(res.Removed), "fehler": res.Failed}
+	if planned != "" {
+		out["geplant"] = planned
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleADHistory(w http.ResponseWriter, r *http.Request) {

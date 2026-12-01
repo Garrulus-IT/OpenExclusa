@@ -49,6 +49,12 @@ func (s *Server) adRoutes(mux *http.ServeMux, protected func(http.HandlerFunc) h
 	mux.Handle("PUT /api/v1/ad/{mandant}/vorlagen", protected(s.handleADTemplatePut))
 	mux.Handle("DELETE /api/v1/ad/{mandant}/vorlagen/{id}", protected(s.handleADTemplateDelete))
 	mux.Handle("GET /api/v1/ad/{mandant}/vorlagen/wirksam", protected(s.handleADTemplateEffective))
+	mux.Handle("POST /api/v1/ad/{mandant}/konten/{id}/wechsel", protected(s.handleADMove))
+	mux.Handle("GET /api/v1/ad/{mandant}/vorgaenge", protected(s.handleOperations))
+	mux.Handle("DELETE /api/v1/ad/{mandant}/vorgaenge/{id}", protected(s.handleOperationCancel))
+	mux.Handle("GET /api/v1/ad/{mandant}/namensregel", protected(s.handleNameRuleGet))
+	mux.Handle("PUT /api/v1/ad/{mandant}/namensregel", protected(s.handleNameRulePut))
+	mux.Handle("POST /api/v1/ad/{mandant}/anmeldename", protected(s.handleLoginSuggest))
 	mux.Handle("GET /api/v1/ad/{mandant}/leitungen", protected(s.handleLeadershipList))
 	mux.Handle("POST /api/v1/ad/{mandant}/leitungen", protected(s.handleLeadershipCreate))
 	mux.Handle("DELETE /api/v1/ad/{mandant}/leitungen/{id}", protected(s.handleLeadershipDelete))
@@ -653,6 +659,8 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 		Vorgesetzt string   `json:"vorgesetzt"`
 		// ZugangAnPerson: Anmeldename per Mail an die Adresse des neuen Kontos.
 		ZugangAnPerson bool `json:"zugang_an_person"`
+		// Nummer aus dem Nummernkreis, die der Vorschlag benutzt hat.
+		Nummer *int64 `json:"nummer"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -734,6 +742,12 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	details["id"] = a.GUID
 	s.adProtocol(r.Context(), sess.UserID, c.Tenant, "ad.konto.angelegt", details)
+	if in.Nummer != nil && *in.Nummer >= 0 {
+		s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+			_, err := tx.Exec(r.Context(), `SELECT openexclusa.ad_nummer_verbraucht($1, $2)`, c.Tenant, *in.Nummer)
+			return err
+		})
+	}
 	if in.ZugangAnPerson && a.Mail != "" {
 		s.notifyAccess(context.WithoutCancel(r.Context()), c.Tenant, "", a.Name, a.Login, a.UPN, a.Mail, true)
 	}

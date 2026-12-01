@@ -146,3 +146,54 @@ func (d *Directory) ByGUIDDN(dn string) ([]byte, error) {
 	}
 	return e.GetRawAttributeValue("objectGUID"), nil
 }
+
+// Move verschiebt ein Konto in eine andere OU (ModifyDN mit neuem
+// übergeordneten Objekt, der RDN bleibt). Konto und Ziel werden frisch über
+// die objectGUID gelesen; geschützte Konten werden nie verschoben. Ob Quelle
+// und Ziel freigegeben sind, prüft der Aufrufer vorher an den frischen DNs.
+func (d *Directory) Move(user, targetOU []byte) (Account, error) {
+	a, err := d.checked(user)
+	if err != nil {
+		return a, err
+	}
+	ou, err := d.OUByGUID(targetOU)
+	if err != nil {
+		return a, err
+	}
+	parent := a.DN
+	if i := rdnEnd(a.DN); i > 0 {
+		parent = a.DN[i+1:]
+	}
+	if strings.EqualFold(parent, ou.DN) {
+		return a, nil
+	}
+	rdn := a.DN[:rdnEnd(a.DN)]
+	if err := d.Conn.ModifyDN(ldap.NewModifyDNRequest(a.DN, rdn, true, ou.DN)); err != nil {
+		return a, explain(err)
+	}
+	return d.Account(user)
+}
+
+// rdnEnd: Position des ersten unmaskierten Kommas (Ende des RDN).
+func rdnEnd(dn string) int {
+	for i := 0; i < len(dn); i++ {
+		switch dn[i] {
+		case '\\':
+			i++
+		case ',':
+			return i
+		}
+	}
+	return -1
+}
+
+// LoginTaken: Gibt es den Anmeldenamen (sAMAccountName) in der Domäne
+// schon? Gesucht wird ab der Basis, auch außerhalb der Freigaben.
+func (d *Directory) LoginTaken(login string) (bool, error) {
+	res, err := d.Conn.Search(ldap.NewSearchRequest(d.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, 15, false,
+		"(sAMAccountName="+ldap.EscapeFilter(login)+")", []string{"objectGUID"}, nil))
+	if err != nil {
+		return false, explain(err)
+	}
+	return len(res.Entries) > 0, nil
+}
