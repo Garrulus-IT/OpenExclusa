@@ -1040,5 +1040,8 @@
   "sich.mit_schluessel": "key",
   "sich.zurueck_titel": "Restore",
   "sich.zurueck_text": "On the Docker host, in the folder with compose.yaml. Without a file name, the second command lists the available backups. The previous database is kept under a new name until you delete it.",
-  "sich.ziel_volume": "volume “sicherung”, in the container at"
+  "sich.ziel_volume": "volume “sicherung”, in the container at",
+  "betrieb.eigenes_https_container": "HTTPS by OpenExclusa (port 8443 in the container, published as set in compose.yaml)",
+  "betrieb.warnung_container": "After saving, OpenExclusa restarts in the container. If the setting is wrong, the interface is not reachable afterwards; then on the Docker host, in the folder with compose.yaml: docker compose exec openexclusa openexclusa betriebsart-zuruecksetzen && docker compose restart openexclusa",
+  "betrieb.lauschen_container": "Behind a reverse proxy, OpenExclusa listens on port 8080 (HTTP) in the container; outside, the port from compose.yaml applies (default 127.0.0.1:8080)."
 }

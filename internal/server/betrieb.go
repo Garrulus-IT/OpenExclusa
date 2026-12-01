@@ -67,7 +67,7 @@ func (s *Server) handleBetriebGet(w http.ResponseWriter, r *http.Request) {
 			art = "eigenes-https"
 		}
 		return http.StatusOK, map[string]any{"art": art, "aus_startoptionen": s.cfg.ModeFromEnv, "gespeichert": b,
-			"adresse": s.cfg.BaseURL.String(), "neustart_moeglich": s.cfg.Restart != nil}, nil
+			"adresse": s.cfg.BaseURL.String(), "neustart_moeglich": s.cfg.Restart != nil, "container": s.cfg.Container}, nil
 	})
 }
 

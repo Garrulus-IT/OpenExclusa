@@ -619,6 +619,7 @@ interface BetriebStand {
   aus_startoptionen: boolean;
   adresse: string;
   neustart_moeglich: boolean;
+  container?: boolean;
   gespeichert: { proxy_url: string; proxy_adresse: string; vertraute_proxies: string[] };
 }
 
@@ -670,7 +671,7 @@ function BetriebVerwaltung() {
           <legend>{t("betrieb.art")}</legend>
           <label className="haken-feld">
             <input type="radio" name="betriebsart" checked={!proxy} onChange={() => setProxy(false)} />
-            <span>{t("betrieb.eigenes_https")}</span>
+            <span>{t(stand.container ? "betrieb.eigenes_https_container" : "betrieb.eigenes_https")}</span>
           </label>
           <label className="haken-feld">
             <input type="radio" name="betriebsart" checked={proxy} onChange={() => setProxy(true)} />
@@ -683,10 +684,14 @@ function BetriebVerwaltung() {
               <span>{t("betrieb.url")}</span>
               <input className="mono" value={url} placeholder="https://konten.example.com" onChange={(e) => setUrl(e.target.value)} />
             </label>
-            <label className="feld">
-              <span>{t("betrieb.lauschen")}</span>
-              <input className="mono" value={lauschen} placeholder="127.0.0.1:8080" onChange={(e) => setLauschen(e.target.value)} />
-            </label>
+            {stand.container ? (
+              <p className="klein-text">{t("betrieb.lauschen_container")}</p>
+            ) : (
+              <label className="feld">
+                <span>{t("betrieb.lauschen")}</span>
+                <input className="mono" value={lauschen} placeholder="127.0.0.1:8080" onChange={(e) => setLauschen(e.target.value)} />
+              </label>
+            )}
             <label className="feld">
               <span>{t("betrieb.netze")}</span>
               <textarea className="mono" rows={3} value={netze} placeholder="10.0.0.5/32" onChange={(e) => setNetze(e.target.value)} />
@@ -694,7 +699,7 @@ function BetriebVerwaltung() {
             </label>
           </>
         )}
-        <p className="meldung warnung">{t("betrieb.warnung")}</p>
+        <p className="meldung warnung">{t(stand.container ? "betrieb.warnung_container" : "betrieb.warnung")}</p>
         <label className="feld">
           <span>{t("installation.code")}</span>
           <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
