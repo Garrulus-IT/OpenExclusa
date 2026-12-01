@@ -50,8 +50,8 @@ Verzeichnis (Verwaltung › Verzeichnis, Gruppe → Rolle). Admins und Verwalter
 - **Konten:** suchen (auch über das Suchfeld oben, Strg+K), Konto anklicken, rechts Angaben und Aktionen. Ein Grund
   (Ticket, Anruf) landet im Audit-Log.
 - **Kennwort setzen:** Feld leer lassen, dann schlägt OpenExclusa ein Kennwort aus drei Wörtern vor. Es erscheint
-  genau einmal; kopieren und der Person sicher mitteilen. „Bei der nächsten Anmeldung ändern lassen“ ist
-  voreingestellt.
+  genau einmal; kopieren und der Person sicher mitteilen. Setzen Verwalter ein Kennwort oder legen ein Konto an, muss
+  es bei der nächsten Anmeldung geändert werden; nur Admins können darauf verzichten.
 - **Deaktivieren** fragt nach. Aktivieren geht ohne Nachfrage.
 - **Neues Konto:** OU wählen, Namen eintragen. Anmeldename nach der Namensregel, Gruppen und Vorgaben aus der
   wirksamen Vorlage. Wo der Antrag von der Vorlage abweicht, zeigt der Abgleich nur die Abweichungen: `=` wie
@@ -84,7 +84,11 @@ Verzeichnis (Verwaltung › Verzeichnis, Gruppe → Rolle). Admins und Verwalter
 - **Verlauf** im Konto zeigt, was über OpenExclusa geändert wurde, von wem und warum (Änderungen direkt im AD nicht).
 - **Export:** in der Kontenliste „Als CSV exportieren“ (Semikolon, für Excel); der Export steht im Audit-Log.
 - **Geschützte Konten** (Raute) zeigt OpenExclusa an, ändert sie aber nie: adminCount=1, Administrator, krbtgt,
-  Mitglieder privilegierter Gruppen (auch verschachtelt) und das Dienstkonto selbst.
+  Mitglieder privilegierter Gruppen (auch verschachtelt), das Dienstkonto selbst und die AD-Konten von Personen, die in
+  OpenExclusa Admin, Verwalter oder Betreiber sind und sich über das Verzeichnis oder Firmen-Login anmelden (sonst
+  könnte ein Verwalter das Kennwort eines Admins setzen und sich als Admin anmelden).
+- **Privilegierte Gruppen** vergibt OpenExclusa nie, auch nicht, wenn eine Gruppe in einer freigegebenen OU selbst
+  (verschachtelt) Mitglied etwa der Domänen-Admins ist; solche Gruppen erscheinen nicht in der Auswahl.
 
 ## Mail
 

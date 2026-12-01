@@ -199,6 +199,25 @@ $$;
 REVOKE ALL ON FUNCTION openexclusa.ad_bestaetigung_ablehnen(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION openexclusa.ad_bestaetigung_ablehnen(uuid) TO openexclusa_app;
 
+-- Konten mit Rechten in OpenExclusa: Personen, die Admin, Verwalter oder
+-- Betreiber sind und sich über das Verzeichnis oder Firmen-Login anmelden.
+-- Ihre AD-Konten ändert OpenExclusa nicht: Sonst setzte ein Verwalter das
+-- AD-Kennwort eines Admins und meldete sich als Admin an. Kennung: objectGUID
+-- (hex) bei LDAP, sonst die Adresse (UPN oder mail).
+CREATE FUNCTION openexclusa.ad_konten_mit_rechten() RETURNS TABLE(external_id text, email text)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'openexclusa'
+    AS $$
+    SELECT lower(coalesce(CASE WHEN u.auth_source = 'ldap' THEN u.external_id END, '')), lower(u.email)
+      FROM openexclusa.users u
+     WHERE NOT u.disabled AND u.auth_source IN ('ldap', 'oidc')
+       AND (u.platform_operator OR EXISTS (SELECT 1 FROM openexclusa.role_assignments r WHERE r.user_id = u.id AND r.role IN ('admin', 'verwalter')))
+       AND (openexclusa.current_user_id() IS NULL
+            OR EXISTS (SELECT 1 FROM openexclusa.tenants_with_role(ARRAY['admin', 'verwalter', 'leser'])))
+$$;
+REVOKE ALL ON FUNCTION openexclusa.ad_konten_mit_rechten() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION openexclusa.ad_konten_mit_rechten() TO openexclusa_app, openexclusa_dienst;
+
 -- Anker der Audit-Kette: Stand (Nummer und Hash des letzten Eintrags) zum
 -- Mitnehmen nach außen. Prüfen: Liegt der Eintrag mit dieser Nummer noch mit
 -- diesem Hash in einer unversehrten Kette?

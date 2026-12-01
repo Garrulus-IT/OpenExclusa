@@ -49,7 +49,8 @@ group (Administration › Directory, group → role). Admins and managers sign i
 - **Accounts:** search (also with the search field at the top, Ctrl+K), click an account, details and actions on the
   right. A reason (ticket, call) goes into the audit log.
 - **Set password:** leave the field empty and OpenExclusa suggests a password of three words. It is shown exactly
-  once; copy it and pass it on securely. "Change at next logon" is preselected.
+  once; copy it and pass it on securely. When managers set a password or create an account, it must be changed at
+  next logon; only admins can waive that.
 - **Disable** asks for confirmation. Enable does not.
 - **New account:** choose the OU and enter the name. The logon name follows the rule, groups and defaults come from
   the effective template. Where a request differs from the template, the comparison shows only the differences: `=`
@@ -81,7 +82,11 @@ group (Administration › Directory, group → role). Admins and managers sign i
   in AD).
 - **Export:** "Export as CSV" in the account list (semicolon, for Excel); the export is in the audit log.
 - **Protected accounts** (diamond) are shown but never changed: adminCount=1, Administrator, krbtgt, members of
-  privileged groups (also nested) and the service account itself.
+  privileged groups (also nested), the service account itself and the AD accounts of people who are admin, manager
+  or operator in OpenExclusa and sign in through the directory or company login (otherwise a manager could set an
+  admin's password and sign in as admin).
+- **Privileged groups** are never granted, not even when a group in a released OU is itself (nested) a member of,
+  for example, Domain Admins; such groups are not offered.
 
 ## Mail
 

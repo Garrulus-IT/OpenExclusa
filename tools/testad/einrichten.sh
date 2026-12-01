@@ -77,6 +77,10 @@ st user add anna.berg 'Anna!Test-2026-ad' --given-name=Anna --surname=Berg --use
 st user add otto.zweit 'Otto!Test-2026-ad' --given-name=Otto --surname=Zweit --userou="OU=Zweite"
 st group addmembers "Domain Admins" adm-test
 st group addmembers "Laufwerk Projekte" eva.fuchs
+# Häufige Fehlkonfiguration für die Missbrauchsprobe: eine Gruppe in einer
+# freigegebenen OU, die selbst Mitglied der Domänen-Admins ist.
+st group add "IT-Admins" --groupou="OU=Gruppen"
+st group addmembers "Domain Admins" "IT-Admins"
 
 # max.dachs sperren: lockoutTime direkt setzen (Samba zählt Fehlversuche
 # über LDAP-Binds nicht zuverlässig).
