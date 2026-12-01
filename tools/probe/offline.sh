@@ -29,7 +29,10 @@ cat >"$arbeit/Dockerfile" <<'EOF'
 FROM debian:trixie
 RUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
       systemd systemd-sysv dbus curl ca-certificates iproute2 \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /usr/sbin/policy-rc.d
+# policy-rc.d gibt es nur im Docker-Abbild (verbietet Dienste zu starten), nicht
+# auf einem echten Debian-Server.
 CMD ["/sbin/init"]
 EOF
 docker build -q -t oe-debian13-systemd "$arbeit"
