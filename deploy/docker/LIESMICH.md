@@ -28,9 +28,9 @@ Namen oder Adresse des Docker-Hosts ersetzen (oder vorher `OPENEXCLUSA_NAMEN` se
 öffnen. Der Browser warnt vor dem vorläufigen Zertifikat: nur weiter, wenn er denselben SHA-256-Fingerabdruck zeigt
 wie das Log. Die Einrichtung fragt:
 
-1. **Adresse und HTTPS:** Name des Docker-Hosts, eigene Wurzel (OpenExclusa stellt sich das Zertifikat selbst aus und
+1. **Hauptmandant und ersten Admin** (zugleich Betreiber). Beim ersten Anmelden richtet er den zweiten Faktor ein.
+2. **Adresse und HTTPS:** Name des Docker-Hosts, eigene Wurzel (OpenExclusa stellt sich das Zertifikat selbst aus und
    erneuert es) oder eigenes Zertifikat hochladen.
-2. **Hauptmandant und ersten Admin** (zugleich Betreiber). Beim ersten Anmelden richtet er den zweiten Faktor ein.
 
 Danach startet OpenExclusa mit der neuen Adresse neu (im Container, ohne Zutun). Neuer Link, falls er abgelaufen ist:
 `docker compose restart openexclusa`.
@@ -148,8 +148,8 @@ docker compose logs openexclusa              # one-time setup link
 On first start the database container generates all passwords and the master key itself (volume `geheim`, files with
 mode 0400); they are never in `compose.yaml` or a `.env` file, and the database is not published. Open the link from
 the log, replacing the part in angle brackets with the name or address of the Docker host (or set `OPENEXCLUSA_NAMEN`
-beforehand). Continue only if the browser shows the same SHA-256 fingerprint as the log. Setup asks for the address
-and HTTPS (own root that renews itself, or upload your own certificate), the main tenant and the first admin.
+beforehand). Continue only if the browser shows the same SHA-256 fingerprint as the log. Setup asks for the main
+tenant and the first admin, then the address and HTTPS (own root that renews itself, or upload your own certificate).
 
 Everything else is in Administration › Installation: address and certificate, operating mode (behind a reverse proxy:
 OpenExclusa then listens on port 8080 in the container, published as `OPENEXCLUSA_PROXY_PORT`), network release, mail,
