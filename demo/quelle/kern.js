@@ -20,9 +20,12 @@ export async function starteServer({ db, wasm, schluessel, basis, rolle, debug =
   };
   return new Promise((ok, fehler) => {
     globalThis.ocDemo = {
+      // Erst nach einem leeren Mikrotask an PGlite: So läuft PostgreSQL auf
+      // einem leeren Stapel und nicht oben auf den Aufrufen des Go-Servers.
+      // Auf dem iPhone ist der Stapel im Service Worker knapp.
       pg: (bytes) =>
-        db
-          .execProtocolRaw(bytes, { syncToFs: false })
+        Promise.resolve()
+          .then(() => db.execProtocolRaw(bytes, { syncToFs: false }))
           .finally(sichern)
           .catch((e) => {
             let text = e?.message;
