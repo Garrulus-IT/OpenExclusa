@@ -28,7 +28,7 @@ import (
 var (
 	errNotFound = errors.New("nicht gefunden")
 	uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-	validRoles  = map[string]bool{"admin": true, "verwalter": true, "leser": true, "antrag": true}
+	validRoles  = map[string]bool{"admin": true, "verwalter": true, "leser": true, "personal": true, "antrag": true}
 )
 
 // apiError ist ein Fehler mit fester Meldung für die Antwort.

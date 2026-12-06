@@ -3029,3 +3029,217 @@ input.kurz {
 .akte h4 {
   margin: var(--a3) 0 var(--a1);
 }
+
+/* ---- Eintrittsmeldung und Vorgang (Mitteilungen.tsx, Vorgang.tsx) -- */
+.zst.ad-ok { --zst: var(--ok); }
+.zst.ad-warn { --zst: var(--warn); }
+.zst.ad-krit { --zst: var(--krit); }
+.zst.ad-aus { --zst: var(--leise); }
+.zst.ad-wartung { --zst: var(--wartung); }
+.zst.ad-wartung svg {
+  fill: var(--wartung);
+}
+.zst svg .strich {
+  fill: none;
+  stroke: var(--zst, currentColor);
+}
+.zst.eilig {
+  font-weight: 600;
+  color: var(--text-krit);
+}
+.panel.hervor {
+  border-left: 4px solid var(--marke);
+}
+.zu-erledigen h2 {
+  margin: 0;
+}
+.vorgang .rueckfrage {
+  margin-top: var(--a3);
+  padding: var(--a3);
+  border-left: 4px solid var(--wartung);
+  background: var(--wartung-hauch);
+  border-radius: var(--r);
+}
+.vorgang .rueckfrage p {
+  margin: var(--a1) 0 0;
+}
+.leitung-formular fieldset {
+  margin: var(--a4) 0 0;
+  padding: 0;
+  border: 0;
+}
+.leitung-formular fieldset > legend {
+  display: flex;
+  align-items: center;
+  gap: var(--a2);
+  margin-bottom: var(--a2);
+  font-weight: 600;
+  font-size: var(--s0, 1rem);
+  color: var(--tinte);
+}
+.leitung-formular .fest {
+  padding: var(--a3) var(--a4);
+  border: 1px solid var(--linie-zart);
+  border-radius: var(--r);
+  background: var(--grund);
+}
+.leitung-formular .fest > legend {
+  float: left;
+  width: 100%;
+  margin-bottom: var(--a2);
+  font-weight: 400;
+  font-size: var(--s-1);
+  color: var(--leise);
+}
+.leitung-formular .fest > legend + * {
+  clear: both;
+}
+.schloss {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: var(--leise);
+}
+.schloss .strich {
+  fill: none;
+  stroke: var(--leise);
+}
+.haken-gruppe.senkrecht {
+  flex-direction: column;
+  gap: var(--a1);
+}
+.haken-gruppe.senkrecht .haken-feld {
+  align-items: baseline;
+}
+.haken-gruppe.senkrecht small {
+  font-size: var(--s-1);
+}
+.sonderwunsch {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  margin-bottom: var(--a2);
+}
+@media (max-width: 1020px) {
+  .sonderwunsch {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.zusammenfassung {
+  margin-top: var(--a4);
+  padding: var(--a3) var(--a4);
+  border: 1px solid var(--linie);
+  border-radius: var(--r);
+  background: var(--marke-hauch);
+}
+.zusammenfassung h3 {
+  margin: 0 0 var(--a2);
+}
+.abgabe {
+  margin-top: var(--a3);
+  padding-top: var(--a3);
+  border-top: 1px solid var(--linie-zart);
+}
+.it-bearbeitung .block {
+  margin-top: var(--a4);
+}
+.it-bearbeitung .block h4 {
+  display: flex;
+  align-items: center;
+  gap: var(--a2);
+  margin: 0 0 var(--a2);
+}
+.positionen > li {
+  padding: var(--a2) 0;
+  border-top: 1px solid var(--linie-zart);
+}
+.positionen > li:first-child {
+  border-top: 0;
+}
+.positionen .entscheidung {
+  margin-top: var(--a2);
+}
+.positionen .entscheidung .haken-gruppe {
+  margin: 0;
+}
+.position.e-gestrichen > span:first-child {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.verlauf {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.verlauf > li {
+  padding: var(--a2) 0 var(--a2) var(--a3);
+  border-left: 2px solid var(--linie);
+}
+.verlauf > li.intern {
+  border-left-style: dashed;
+}
+.verlauf p {
+  margin: var(--a1) 0 0;
+}
+.dublette {
+  margin-top: var(--a3);
+  padding: var(--a3);
+  border: 1px dashed var(--warn);
+  border-radius: var(--r);
+}
+details.einklappbar > summary {
+  cursor: pointer;
+  list-style: none;
+}
+details.einklappbar > summary::-webkit-details-marker {
+  display: none;
+}
+details.einklappbar > summary h2 {
+  display: inline;
+}
+details.einklappbar > summary::after {
+  content: " ▸";
+  color: var(--leise);
+}
+details.einklappbar[open] > summary::after {
+  content: " ▾";
+}
+.anleitung {
+  margin: var(--a3) 0;
+  padding-left: var(--a5);
+}
+.katalog-einheit {
+  margin-top: var(--a3);
+}
+.katalog-einheit h4 {
+  margin: 0 0 var(--a1);
+}
+.reihe.zwischen {
+  justify-content: space-between;
+}
+.sonderwunsch > button {
+  justify-self: start;
+  align-self: end;
+  width: auto;
+}
+
+/* ---- „Rechte wie bei“: Vorschläge aus dem Verzeichnis (Antraege.tsx) ---- */
+.vorschlag { position: relative; display: grid; gap: var(--a1); }
+.vorschlag-liste {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: min(28rem, 90vw);
+  z-index: 20;
+  margin: var(--a1) 0 0;
+  padding: var(--a1) 0;
+  list-style: none;
+  max-height: 18rem;
+  overflow-y: auto;
+  background: var(--flaeche);
+  border: 1px solid var(--linie);
+  border-radius: var(--r);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+}
+.vorschlag-liste li { padding: var(--a1) var(--a2); cursor: pointer; }
+.vorschlag-liste li.aktiv,
+.vorschlag-liste li:hover { background: var(--marke-hauch); }

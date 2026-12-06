@@ -86,7 +86,7 @@ done
 if [ -n "$signatur" ] || [ -n "$fertig" ]; then
 	if [ -z "$signatur" ] || [ -z "$fertig" ]; then fehler "-signatur und -paket gehören zusammen"; fi
 	[ -f "$fertig" ] || fehler "$fertig fehlt"
-	[ "$(sed -n 1p "$signatur")" = "openexclusa-signatur 1" ] || fehler "$signatur ist keine Signatur von SHA256SUMS"
+	[ "$(sed -n 1p "$signatur")" = "openexclusa-signatur 2" ] || fehler "$signatur ist keine Signatur von SHA256SUMS"
 	name=$(basename "$fertig" .tar)
 	arbeit=$(mktemp -d)
 	trap 'rm -rf "$arbeit"' EXIT INT TERM

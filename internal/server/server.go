@@ -251,6 +251,10 @@ func (s *Server) Handler() http.Handler {
 	// Active Directory: Konten, Organisation, Freigaben, Rechteprüfung
 	s.adRoutes(mux, protected)
 	s.antragRoutes(mux, protected)
+	s.katalogRoutes(mux, protected)
+	s.mitteilungRoutes(mux, protected)
+	s.antragAblaufRoutes(mux, protected)
+	s.antragAuswahlRoutes(mux, protected)
 	s.mailRoutes(mux, protected)
 	s.brandRoutes(mux, protected)
 	s.orderRoutes(mux, protected)

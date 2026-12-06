@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { api, ApiError } from "./api";
 import { navigiere } from "./App";
 import type { Antrag } from "./Antraege";
+import { HeuteMitteilungen } from "./Mitteilungen";
 import { adresse } from "./basis";
 import { datum, useT, useTexte, type T } from "./texte";
 import { OUDetail } from "./Struktur";
@@ -266,6 +267,7 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
           )}
         </div>
       )}
+      {(status.rolle === "admin" || status.rolle === "verwalter") && <HeuteMitteilungen mandant={mandant} t={t} />}
       {bericht?.schreiben_gesperrt && (
         <p className="meldung fehler" role="alert">
           {t("ad.schreiben_gesperrt")}
@@ -857,7 +859,17 @@ export interface Abgleich {
   art: string;
   ou?: string;
   gleich?: number;
-  zeilen: { zeichen: "=" | "+" | "!"; feld: string; antrag?: string; vorlage?: string; herkunft?: string; gruppe_id?: string; hinweis?: string }[];
+  zeilen: {
+    zeichen: "=" | "+" | "!";
+    feld: string;
+    antrag?: string;
+    vorlage?: string;
+    herkunft?: string;
+    gruppe_id?: string;
+    hinweis?: string;
+    position_id?: string;
+    entscheidung?: string;
+  }[];
 }
 
 /** Abweichungen eines Antrags von der Vorlage (= + !). */
@@ -920,7 +932,10 @@ export function Eintritt({ mandant }: { mandant: string }) {
     zugang_an_person: false,
     nummer: null as number | null,
   };
-  const [angewendet, setAngewendet] = useState("");
+  // Schlüssel der zuletzt angewendeten Vorlage. Ein Ref, kein Zustand: Als
+  // Abhängigkeit des Effekts verwarf das Setzen den eigenen Ladevorgang
+  // (Aufräumen setzt „aktiv“ auf false), und die Vorlage kam nie an.
+  const angewendet = useRef("");
   const [f, setF] = useState(leer);
   const [loginHand, setLoginHand] = useState(false);
   const loginHandRef = useRef(false);
@@ -961,9 +976,10 @@ export function Eintritt({ mandant }: { mandant: string }) {
     if (!ou) return;
     const tag = (antrag && typeof antrag.daten.beginn === "string" && antrag.daten.beginn) || heute();
     const key = ou.id + tag + (antrag?.id ?? "");
-    if (key === angewendet) return;
-    setAngewendet(key);
+    if (key === angewendet.current) return;
+    angewendet.current = key;
     let aktiv = true;
+    let fertig = false;
     (async () => {
       const v = await api<WirksameVorlage>("GET", `/api/v1/ad/${mandant}/vorlagen/wirksam?ou_id=${ou.id}&stichtag=${tag}`);
       let extra: string[] = [];
@@ -971,10 +987,14 @@ export function Eintritt({ mandant }: { mandant: string }) {
         const a = await api<Abgleich>("GET", `/api/v1/antraege/${mandant}/${antrag.id}/abgleich`).catch(() => null);
         if (a) {
           setAbgleich(a);
-          extra = a.zeilen.filter((z) => z.zeichen === "+" && z.gruppe_id).map((z) => z.gruppe_id!);
+          // Positionen nur, wenn die IT sie angenommen hat.
+          extra = a.zeilen
+            .filter((z) => z.zeichen !== "!" && z.gruppe_id && (z.feld !== "position" || z.entscheidung === "angenommen"))
+            .map((z) => z.gruppe_id!);
         }
       }
       if (!aktiv) return;
+      fertig = true;
       setAktiveVorlage(v.vorhanden ? v : null);
       setF((x) => ({
         ...x,
@@ -989,8 +1009,10 @@ export function Eintritt({ mandant }: { mandant: string }) {
     })().catch(() => undefined);
     return () => {
       aktiv = false;
+      // Abgebrochen, bevor die Vorlage ankam: beim nächsten Lauf neu laden.
+      if (!fertig) angewendet.current = "";
     };
-  }, [f.ou_id, ous, angewendet, antrag, mandant]);
+  }, [f.ou_id, ous, antrag, mandant]);
   // Anmeldename nach der Namensregel des Mandanten (frei im Verzeichnis),
   // solange er nicht von Hand geändert wurde.
   useEffect(() => {
@@ -1070,22 +1092,18 @@ export function Eintritt({ mandant }: { mandant: string }) {
           onSubmit={(e) => {
             e.preventDefault();
             ausfuehren(async () => {
-              const ausAntrag = antrag?.status === "offen";
+              // Ein Eintritt wird erst angenommen, dann angelegt; der Server
+              // schließt den Antrag mit dem Konto ab (auch unter Vier-Augen).
+              const ausAntrag = antrag?.status === "angenommen";
               const r = await api<{ konto: AdKonto; kennwort?: string; bestaetigung?: string }>("POST", `/api/v1/ad/${mandant}/konten`, {
                 ...f,
-                zugang_an_person: ausAntrag ? false : f.zugang_an_person,
+                antrag_id: ausAntrag ? antrag!.id : undefined,
               });
               if (r.bestaetigung) return t("sicher.wartet");
               if (antrag && ausAntrag) {
                 const bis = antrag.daten.befristet_bis;
                 if (typeof bis === "string" && bis)
                   await api("POST", `/api/v1/ad/${mandant}/konten/${r.konto.id}/ablauf`, { datum: bis, grund: f.grund }).catch(() => undefined);
-                await api("POST", `/api/v1/antraege/${mandant}/${antrag.id}/entscheiden`, {
-                  status: "erledigt",
-                  antwort: t("antrag.antwort_angelegt", r.konto.anmeldename),
-                  konto_id: r.konto.id,
-                  zugang_an_person: f.zugang_an_person,
-                }).catch(() => undefined);
                 setAntrag({ ...antrag, status: "erledigt" });
               }
               setErgebnis(r);
@@ -1097,7 +1115,7 @@ export function Eintritt({ mandant }: { mandant: string }) {
           {vorbild && vorbild !== "-" && <p className="hinweis-text">{t("ad.wie_hinweis", vorbild)}</p>}
           {antrag && (
             <p className="hinweis-text">
-              {t("antrag.eintritt_hinweis", antrag.nummer, antrag.von || "–")}
+              {t("antrag.eintritt_hinweis", antrag.nummer, antrag.eingereicht_von || antrag.von || "–")}
               {typeof antrag.daten.beginn === "string" && " " + t("antrag.beginn_hinweis", antrag.daten.beginn)}
               {typeof antrag.daten.bemerkung === "string" && " " + antrag.daten.bemerkung}
             </p>

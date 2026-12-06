@@ -1,4 +1,4 @@
-# Installation (Stand 0.9.1)
+# Installation (Stand 0.10.0)
 
 Von einem leeren Server bis zur ersten Anmeldung, so wie ein Kunde installiert: PostgreSQL und das Debian-Paket
 installieren, den Link öffnen, den das Paket ausgibt, und im Browser einrichten. HTTPS macht OpenExclusa selbst;
@@ -27,14 +27,14 @@ Vorher die Herkunft des Pakets prüfen (Signatur über `SHA256SUMS`, betrieb.md,
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
-chmod +x openexclusa_linux_amd64 && ./openexclusa_linux_amd64 paket-pruefen -paket ./openexclusa_0.9.1_amd64.deb -gleiche-version
+chmod +x openexclusa_linux_amd64 && ./openexclusa_linux_amd64 paket-pruefen -paket ./openexclusa_0.10.0_amd64.deb -gleiche-version
 ```
 
 Dann:
 
 ```sh
 apt install postgresql
-apt install ./openexclusa_0.9.1_amd64.deb
+apt install ./openexclusa_0.10.0_amd64.deb
 ```
 
 Das Paket richtet sich mit `openexclusa installieren` selbst ein und meldet jeden Schritt:
@@ -160,20 +160,20 @@ Abhängigkeiten aus dem Debian-Spiegel, signiert wie die Pakete. Gebaut wird es 
 (betrieb.md, „Ohne Internet“). Auf dem Server:
 
 ```sh
-sha256sum -c openexclusa-offline_0.9.1_debian-13_amd64.tar.sha256
-tar -xf openexclusa-offline_0.9.1_debian-13_amd64.tar
-cd openexclusa-offline_0.9.1_debian-13_amd64
+sha256sum -c openexclusa-offline_0.10.0_debian-13_amd64.tar.sha256
+tar -xf openexclusa-offline_0.10.0_debian-13_amd64.tar
+cd openexclusa-offline_0.10.0_debian-13_amd64
 sh installieren.sh -pruefen -abdruck <kennung>      # nur prüfen, ändert nichts
 sh installieren.sh -abdruck <kennung>
 ```
 
 Das Offline-Paket für Debian 13 (amd64) baut die CI bei jedem Stand auf `main` mit (Artefakt
 `openexclusa-offline-debian-13-<commit>`) und installiert es zur Probe in einem Debian-13-Container mit systemd und
-ohne Netz (`tools/probe/offline.sh`). Solange es noch keinen Signaturschlüssel gibt, ist es unsigniert: dann
-`sh installieren.sh -unsigniert` und die Prüfsumme der `.tar` über einen zweiten Weg vergleichen (etwa die Zeile aus
-dem CI-Protokoll).
+ohne Netz (`tools/probe/offline.sh`). Das Artefakt der CI ist unsigniert; signiert
+wird es danach offline bei Garrulus IT (betrieb.md, „Pakete prüfen“). Ein unsigniertes Paket nur mit
+`sh installieren.sh -unsigniert` und nur, wenn die Prüfsumme der `.tar` über einen zweiten Weg verglichen ist.
 
-`<kennung>` ist die Kennung des Signaturschlüssels (16 Hexziffern) aus einer **zweiten Quelle** (Website, Brief,
+`<kennung>` ist die Kennung des Signaturschlüssels (16 Hexziffern, derzeit `b7ba49cf02e0fb6d`) aus einer **zweiten Quelle** (Website, Brief,
 Telefon), nie aus dem Paket selbst. `installieren.sh` prüft Signatur und alle Prüfsummen, ob System und Architektur
 passen, und installiert dann PostgreSQL und OpenExclusa mit apt aus einer Paketliste, die nur das Paket kennt; die
 Paketquellen des Systems werden nicht gefragt. Danach steht wie oben der Link zur Einrichtung. Updates: neues

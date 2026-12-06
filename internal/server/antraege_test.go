@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestAntraege(t *testing.T) {
@@ -66,6 +68,17 @@ func TestAntraege(t *testing.T) {
 	}
 	if code, _ := chef.do(http.MethodPost, base+"/"+neu.ID+"/entscheiden", map[string]any{"status": "erledigt"}); code != http.StatusForbidden {
 		t.Fatalf("Antragsteller entscheidet: %d", code)
+	}
+	// Ein Eintritt wird erst angenommen, dann erledigt (0.10.0).
+	if code, _ := verw.do(http.MethodPost, base+"/"+neu.ID+"/entscheiden", map[string]any{"status": "erledigt", "antwort": "angelegt",
+		"konto_id": "01234567-89ab-cdef-0123-456789abcdef"}); code != http.StatusBadRequest {
+		t.Fatalf("Eintritt erledigt ohne Annahme: %d", code)
+	}
+	if err := f.asUser(ctx, "V", func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `SELECT openexclusa.ad_antrag_annehmen($1, '[]', '')`, neu.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
 	}
 	if code, body := verw.do(http.MethodPost, base+"/"+neu.ID+"/entscheiden", map[string]any{"status": "erledigt", "antwort": "angelegt",
 		"konto_id": "01234567-89ab-cdef-0123-456789abcdef"}); code != http.StatusOK {

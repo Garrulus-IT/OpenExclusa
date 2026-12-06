@@ -64,7 +64,12 @@ func Migrations() ([]Migration, error) {
 // replacedChecksums: frühere Prüfsummen von Migrationen, deren Text sich nur
 // in Kommentaren geändert hat. Eine Datenbank mit dem alten Stand wird auf die
 // neue Prüfsumme umgestellt; jede andere Abweichung bleibt ein Fehler.
-var replacedChecksums = map[int][]string{}
+var replacedChecksums = map[int][]string{
+	// 0.10.0: Beispiele und Produktnamen in Kommentaren neutral gefasst.
+	13: {"5c02bf092ab84f26f579b25a9e78297a40b11d414cf44b377893679d4a9033da"},
+	16: {"7a431ececa629d242080f8aa60d587471b76d0b8875220a940ce0b17b51e4249"},
+	17: {"4c5a1811c97795c7a2965765336fede76d4763ea85ca0635d353d5f2efb63886"},
+}
 
 func replacedChecksum(version int, sum []byte) bool {
 	h := hex.EncodeToString(sum)

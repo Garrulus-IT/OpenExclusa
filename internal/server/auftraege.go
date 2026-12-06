@@ -346,6 +346,7 @@ type postfach struct {
 	Adresse string `json:"adresse"`
 	Gruppe  string `json:"gruppe_id"`
 	DN      string `json:"gruppe_dn"`
+	Einheit string `json:"einheit_dn"`
 }
 
 func (s *Server) handleMailboxList(w http.ResponseWriter, r *http.Request) {
@@ -355,7 +356,7 @@ func (s *Server) handleMailboxList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.handle(w, r, "postfaecher", func(ctx context.Context, tx pgx.Tx) (int, any, error) {
-		rows, err := tx.Query(ctx, `SELECT id::text, name, adresse, gruppe_guid, gruppe_dn FROM openexclusa.ad_postfaecher
+		rows, err := tx.Query(ctx, `SELECT id::text, name, adresse, gruppe_guid, gruppe_dn, einheit_dn FROM openexclusa.ad_postfaecher
 			WHERE tenant_id = $1 ORDER BY name`, tenant)
 		if err != nil {
 			return 0, nil, err
@@ -365,7 +366,7 @@ func (s *Server) handleMailboxList(w http.ResponseWriter, r *http.Request) {
 		for rows.Next() {
 			var p postfach
 			var g []byte
-			if err := rows.Scan(&p.ID, &p.Name, &p.Adresse, &g, &p.DN); err != nil {
+			if err := rows.Scan(&p.ID, &p.Name, &p.Adresse, &g, &p.DN, &p.Einheit); err != nil {
 				return 0, nil, err
 			}
 			p.Gruppe = ad.GUIDString(g)

@@ -49,13 +49,14 @@ func (s *Server) handleTenantMailGet(w http.ResponseWriter, r *http.Request) {
 		if role != "admin" && role != "verwalter" {
 			return 0, nil, errNotFound
 		}
-		out := map[string]any{"postfach": "", "bei_antrag": true, "bei_entscheidung": true, "bei_zugang": true, "darf_aendern": role == "admin"}
+		out := map[string]any{"postfach": "", "bei_antrag": true, "bei_entscheidung": true, "bei_zugang": true, "bei_mitteilung": true,
+			"darf_aendern": role == "admin"}
 		var inbox string
-		var a, d, z bool
-		err := tx.QueryRow(ctx, `SELECT request_inbox, on_request, on_decision, on_access FROM openexclusa.tenant_mail WHERE tenant_id = $1`, tenant).
-			Scan(&inbox, &a, &d, &z)
+		var a, d, z, m bool
+		err := tx.QueryRow(ctx, `SELECT request_inbox, on_request, on_decision, on_access, on_mitteilung FROM openexclusa.tenant_mail WHERE tenant_id = $1`, tenant).
+			Scan(&inbox, &a, &d, &z, &m)
 		if err == nil {
-			out["postfach"], out["bei_antrag"], out["bei_entscheidung"], out["bei_zugang"] = inbox, a, d, z
+			out["postfach"], out["bei_antrag"], out["bei_entscheidung"], out["bei_zugang"], out["bei_mitteilung"] = inbox, a, d, z, m
 		} else if err != pgx.ErrNoRows {
 			return 0, nil, err
 		}
@@ -79,7 +80,8 @@ func (s *Server) handleTenantMailGet(w http.ResponseWriter, r *http.Request) {
 		}
 		rows.Close()
 		templates := []tenantMailTemplate{}
-		for _, kind := range []string{"antrag.neu", "antrag.erledigt", "antrag.abgelehnt", "konto.zugang"} {
+		for _, kind := range []string{"antrag.neu", "antrag.erledigt", "antrag.abgelehnt", "konto.zugang", "mitteilung.leitung",
+			"mitteilung.erinnerung", "mitteilung.eskalation", "mitteilung.klaeren", "antrag.rueckfrage", "antrag.angenommen"} {
 			for _, lang := range []string{"de", "en"} {
 				t := tenantMailTemplate{Art: kind, Sprache: lang, Betreff: mailDefaults[kind][lang].Subject, Text: mailDefaults[kind][lang].Body,
 					Felder: append([]string{"produkt", "link"}, mailKinds[kind]...)}
@@ -101,6 +103,8 @@ func (s *Server) handleTenantMailPut(w http.ResponseWriter, r *http.Request) {
 		BeiAntrag       bool   `json:"bei_antrag"`
 		BeiEntscheidung bool   `json:"bei_entscheidung"`
 		BeiZugang       bool   `json:"bei_zugang"`
+		// Fehlt das Feld (ältere Oberfläche), bleibt die Einstellung, wie sie ist.
+		BeiMitteilung *bool `json:"bei_mitteilung"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -114,10 +118,11 @@ func (s *Server) handleTenantMailPut(w http.ResponseWriter, r *http.Request) {
 		if err := requireAdmin(ctx, tx, tenant); err != nil {
 			return 0, nil, err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO openexclusa.tenant_mail (tenant_id, request_inbox, on_request, on_decision, on_access)
-			VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id) DO UPDATE SET request_inbox = EXCLUDED.request_inbox,
-			on_request = EXCLUDED.on_request, on_decision = EXCLUDED.on_decision, on_access = EXCLUDED.on_access`,
-			tenant, in.Postfach, in.BeiAntrag, in.BeiEntscheidung, in.BeiZugang)
+		_, err := tx.Exec(ctx, `INSERT INTO openexclusa.tenant_mail (tenant_id, request_inbox, on_request, on_decision, on_access, on_mitteilung)
+			VALUES ($1, $2, $3, $4, $5, coalesce($6, true)) ON CONFLICT (tenant_id) DO UPDATE SET request_inbox = EXCLUDED.request_inbox,
+			on_request = EXCLUDED.on_request, on_decision = EXCLUDED.on_decision, on_access = EXCLUDED.on_access,
+			on_mitteilung = coalesce($6, openexclusa.tenant_mail.on_mitteilung)`,
+			tenant, in.Postfach, in.BeiAntrag, in.BeiEntscheidung, in.BeiZugang, in.BeiMitteilung)
 		if err != nil {
 			return 0, nil, err
 		}

@@ -30,7 +30,18 @@ import (
 var eingebaut []byte
 
 // Kopf der Signaturdatei.
-const kopf = "openexclusa-signatur 1"
+const kopf = "openexclusa-signatur 2"
+
+// Kontext steht vor SHA256SUMS, bevor signiert wird. Garrulus IT nutzt
+// denselben Schlüssel für mehrere Produkte; mit dem Kontext gilt eine
+// Signatur nur für OpenExclusa und nie für die SHA256SUMS eines anderen
+// Produkts.
+const Kontext = "openexclusa-sha256sums v1\n"
+
+// Nachricht ist das, was tatsächlich signiert wird.
+func Nachricht(sums []byte) []byte {
+	return append([]byte(Kontext), sums...)
+}
 
 // Schluessel ist ein vertrauter öffentlicher Schlüssel.
 type Schluessel struct {
@@ -76,7 +87,7 @@ func Eingebaut() ([]Schluessel, error) { return LiesSchluessel(eingebaut) }
 // Signiere erzeugt den Inhalt von SHA256SUMS.sig.
 func Signiere(sums []byte, priv ed25519.PrivateKey) []byte {
 	pub := priv.Public().(ed25519.PublicKey)
-	sig := ed25519.Sign(priv, sums)
+	sig := ed25519.Sign(priv, Nachricht(sums))
 	return []byte(kopf + "\nschluessel " + KennungVon(pub) + "\nsignatur " + base64.StdEncoding.EncodeToString(sig) + "\n")
 }
 
@@ -105,7 +116,7 @@ func PruefeSignatur(sums, sigDatei []byte, vertraut []Schluessel) (string, error
 		return "", errors.New("Signatur nicht lesbar")
 	}
 	for _, k := range vertraut {
-		if k.ID == id && ed25519.Verify(k.Key, sums, sig) {
+		if k.ID == id && ed25519.Verify(k.Key, Nachricht(sums), sig) {
 			return k.ID, nil
 		}
 	}

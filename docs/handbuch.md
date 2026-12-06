@@ -1,4 +1,4 @@
-# Handbuch (0.9.1)
+# Handbuch (0.10.0)
 
 OpenExclusa ist die Benutzerverwaltung im Active Directory für den First Level: Konten suchen, entsperren, Kennwort
 setzen, anlegen, wechseln lassen und austreten lassen, nur in freigegebenen Organisationseinheiten (OUs) und mit einem
@@ -9,7 +9,8 @@ in `installation.md` und `betrieb.md`.
 
 | Rolle | darf |
 | --- | --- |
-| Antragsteller (Vorgesetzte) | Anträge stellen (Eintritt, Austritt, Änderung) und den eigenen Stand sehen; kein Zugriff aufs Verzeichnis |
+| Antragsteller (Vorgesetzte) | Anträge stellen (Eintritt, Austritt, Änderung) und den eigenen Stand sehen; als Leitung einer Einheit Berechtigungen zu Eintrittsmeldungen beantragen; kein Zugriff aufs Verzeichnis |
+| HR | Eintrittsmeldungen erfassen, berichtigen (bis die Leitung eingereicht hat) und stornieren, den Stand sehen; keine Anträge, Positionen oder Verzeichnisdaten |
 | Leser | Konten, OUs, Vorgänge und Aufträge ansehen |
 | Verwalter (First Level) | dazu entsperren, Kennwort setzen, deaktivieren, aktivieren, Konten anlegen, pflegen, wechseln lassen, Austritte, nur in OUs mit Freigabe „Ändern“; Anträge bearbeiten, Aufträge abhaken, Anfragen anderer bestätigen (Vier-Augen) |
 | Admin | dazu Anbindung, Freigaben, Vorlagen, Leitungen, Namensregel, Vier-Augen und Drosselung, Dienstleister, Funktionspostfächer, Mail des Mandanten, Erscheinungsbild, Konten und Rollen von OpenExclusa, Audit-Log |
@@ -86,9 +87,13 @@ und Schlüssel erzeugt es selbst. Einzelheiten und Betrieb ohne Internet in `dep
   wird im Namen der bestätigenden Person, mit allen Prüfungen. Ein Kennwort wird nicht gespeichert: Die zweite
   Person bekommt ein neues, einmal angezeigt. Anfragen verfallen nach sieben Tagen.
 - **Anträge:** Vorgesetzte melden Eintritt, Austritt oder Änderung und sehen nur ihre eigenen Anträge. Verwalter
-  sehen unter „Anträge“ die offenen. Bei einem Eintritt führt „Konto anlegen“ zu „Neues Konto“, vorbelegt aus dem
-  Antrag; nach dem Anlegen ist der Antrag erledigt. Ablehnen nur mit Begründung. Antragsteller bekommen bei
-  Erledigung oder Ablehnung eine Mail.
+  sehen unter „Anträge“ die eingereichten. Ein Eintritt wird zuerst **angenommen**, erst dann führt „Konto anlegen“ zu
+  „Neues Konto“, vorbelegt aus dem Antrag; nach dem Anlegen ist der Antrag erledigt. Rückfrage und Ablehnen nur mit
+  Text. Antragsteller bekommen bei Erledigung oder Ablehnung eine Mail. Beim Eintritt kreuzt die Leitung an, was ihre
+  Einheit vergibt (Katalog und Funktionspostfächer, wie bei der Eintrittsmeldung); Weiteres steht im Freitext darunter.
+  „Rechte wie bei“ schlägt beim Tippen Konten vor (ab zwei Zeichen, nur unter den Einheiten, die die Leitung heute
+  leitet; die IT sucht in allen freigegebenen OUs). Mit angekreuzten Positionen öffnet die IT den Vorgang und
+  entscheidet je Position. Eintritte aus einer Eintrittsmeldung: siehe unten.
 - **Konten ohne Antrag:** in den letzten 90 Tagen angelegte Konten ohne erledigten Eintritt, mit der zuständigen
   Leitung zum Nachfragen.
 - **Aufträge:** Was an Dienstleister ging, steht unter „Heute“ und im Konto; abhaken, wenn es erledigt ist.
@@ -101,6 +106,60 @@ und Schlüssel erzeugt es selbst. Einzelheiten und Betrieb ohne Internet in `dep
   könnte ein Verwalter das Kennwort eines Admins setzen und sich als Admin anmelden).
 - **Privilegierte Gruppen** vergibt OpenExclusa nie, auch nicht, wenn eine Gruppe in einer freigegebenen OU selbst
   (verschachtelt) Mitglied etwa der Domänen-Admins ist; solche Gruppen erscheinen nicht in der Auswahl.
+
+## Eintrittsmeldung
+
+HR meldet neue Beschäftigte; OpenExclusa gibt die Meldung an die zuständige Leitung, die Leitung kreuzt
+die Berechtigungen an, und die IT nimmt jeden Antrag ausdrücklich an, bevor ein Konto entsteht. Aus einer Mitteilung
+allein entsteht nie ein Recht.
+
+**Ablauf**
+
+1. **Erfassen** (Mitteilungen › Neue Mitteilung): Name, erster Arbeitstag, Befristung, Stellenbezeichnung,
+   Personalnummer, Einheit. Die IT kann im Auftrag erfassen (etwa aus einer Mail) und vermerkt die Quelle.
+2. **Prüfen:** Pflichtfelder, Datumsregeln (erster Tag höchstens 60 Tage zurück, zwei Jahre voraus; Befristung danach),
+   keine Adressen in Namen. Mögliche **Dubletten** (gleiche Personalnummer, oder gleicher Name mit Beginn höchstens
+   31 Tage auseinander) halten an.
+3. **Zuordnen:** Von der Einheit aufwärts ist die erste Ebene zuständig, die heute eine Leitung mit aktivem Konto hat
+   (gibt es heute keine, die zum ersten Arbeitstag). Alle Leitungen dieser Ebene bekommen eine Mail mit Link.
+4. **Formular der Leitung** (Anträge › Berechtigungen wählen): Die Angaben von HR stehen fest. Darunter die
+   Grundausstattung der Vorlage und die **wählbaren Berechtigungen** der eigenen Einheiten als Kästchen, dazu
+   **Sonderwünsche** mit Begründung. Die Personalnummer sieht die Leitung nicht. Einreichen, nach oben abgeben oder an
+   die IT zurückgeben („nicht zuständig“, „Daten falsch“).
+5. **IT** (Anträge › Vorgang): je Position `=` schon in der Vorlage, `+` darüber hinaus, `!` Sonderwunsch oder Problem
+   (Gruppe fehlt, außerhalb der Freigaben, privilegiert). Jede Position annehmen oder mit Notiz streichen;
+   Sonderwünsche brauchen den Vermerk der Zustimmung und können eine Gruppe bekommen. Dann **Annehmen**,
+   **Rückfrage** oder **Ablehnen**; interne Notizen sieht nur die IT.
+6. **Konto anlegen:** aus einem angenommenen Antrag, vorbelegt mit Vorlage und angenommenen Positionen. Der Antrag
+   schließt sich mit dem Konto, auch wenn das Anlegen auf eine zweite Person wartet (Vier-Augen). Das
+   Eintrittsprotokoll nennt Mitteilung, Quelle, wer erfasst, eingereicht und angenommen hat, angenommene und
+   gestrichene Positionen und die Personalnummer.
+
+**Zu klären** (Mitteilungen, Stapel der IT): Einheit unbekannt, keine Leitung eingetragen, mögliche Dublette (beide
+nebeneinander: „dieselbe Person, verwerfen“ oder „andere Person, zuordnen“), Freigabe durch die IT eingestellt, von
+der Leitung zurückgegeben. Zuordnen, verwerfen (mit Grund) oder stornieren.
+
+**Fristen:** Die Leitung hat ab Zuordnung fünf Tage, höchstens bis sieben Tage vor dem ersten Arbeitstag (sonst bis
+morgen, „eilig“). Danach höchstens zwei Erinnerungen im Abstand von drei Tagen, dann geht der Vorgang einmal je Ebene
+an die nächsthöhere Leitung (Kopie an die IT). Ohne höhere Leitung bleibt er überfällig auf „Heute“.
+
+**Einrichten (Admin):** HR-Gruppe der Rolle „HR“ zuordnen; Leitungen der Einheiten eintragen
+(Stellvertretung als zweite Leitung mit Zeitraum); unter Mitteilungen die **wählbaren Berechtigungen je Einheit**
+anlegen (je Eintrag eine Gruppe aus einer OU mit Freigabe „Ändern“, nie privilegiert) und Funktionspostfächern eine
+Einheit geben; die **Einstellungen** prüfen: Freigabe jeder Mitteilung durch die IT, Eintritte ohne Mitteilung, Fristen,
+Weitergabe, Löschfristen. Mails an Leitungen lassen sich unter Verwaltung › Mail abschalten.
+
+**Link in der Mail:** führt zum Vorgang im richtigen Mandanten und verlangt die normale Anmeldung; er ist kein
+Schlüssel. Wer nicht zuständig ist, sieht „nicht gefunden“.
+
+**Löschfrist:** Mitteilungen verlieren 90 Tage nach Abschluss ihren Inhalt (verworfene und stornierte nach 30), Anträge
+nach 12 Monaten Namen und Freitexte; Nummer, Zustand, Einheit und Konto-ID bleiben, der Nachweis liegt im Protokoll.
+Die Frist gilt auch für Anträge aus der Zeit vor 0.10.0.
+
+**Grenzen in 0.10.0:** Eingang nur über die Maske (kein Datei-Import, kein Postfach-Abruf, keine Schnittstelle für
+das DMS); Zustimmung fremder Einheiten nur als Vermerk der IT; Vertretung pflegt der Admin; „Leitung aus dem Verzeichnis
+aufnehmen“ fehlt noch; zuständige Ebenen hängen an gespeicherten DNs (nach einer Umbenennung im AD die Leitung neu
+speichern).
 
 ## Protokolle, DMS und Ticketsystem
 
@@ -203,7 +262,8 @@ nicht; dort sichert man wie in `installation.md`, Schritt 4.
 `ad.konto.wechsel`, `ad.konto.austritt` (auch automatisch, im Namen der planenden Person), `ad.vorgang.geplant|abgebrochen`,
 `ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`, `ad.drosselung`, `ad.sicherheit.geaendert`,
 `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`, `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`,
-`ad.konten.export`, `antrag.gestellt|erledigt|abgelehnt|zurueckgezogen`, `mail.*`, `erscheinungsbild.*`,
+`ad.konten.export`, `antrag.gestellt|bei_leitung|offen|rueckfrage|angenommen|erledigt|abgelehnt|zurueckgezogen|weitergeleitet|eskaliert`,
+`mitteilung.erfasst|zu_klaeren|zugeordnet|berichtigt|verworfen|storniert|anonymisiert|einstellungen`, `ad.katalog.*`, `mail.*`, `erscheinungsbild.*`,
 `ad.konto.fehlgeschlagen.<aktion>` (mit Fehler), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`,
 `ad.anbindung.geaendert` (DMS und Ticketsystem, ohne Schlüssel), `ad.protokoll.angelegt|dms|ticket|anonymisiert`, `ad.personenakte.angesehen`;
 jeweils mit Person, Konto (DN, Anmeldename, objectGUID) und Grund. Kennwörter stehen nie darin.

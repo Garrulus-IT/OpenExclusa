@@ -123,7 +123,13 @@ if (process.env.OE_AD) {
 }
 
 const kontoEva = process.env.OE_AD ? (JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=eva.fuchs`)).text).konten ?? [])[0]?.id : "";
-const seiten = (process.env.OE_SEITEN ?? "/,/konten," + (kontoEva ? "/konten/" + kontoEva + "," : "") + "/eintritt,/organisation,/antraege,/protokolle,/verwaltung/ad,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber")
+// Ein Vorgang aus einer Eintrittsmeldung, wenn es einen gibt (Klick-Demo).
+const vorgang = (JSON.parse((await api("GET", `/api/v1/antraege/${mandant}`)).text).antraege ?? []).find((a) => a.mitteilung_id)?.id;
+const seiten = (
+  (process.env.OE_SEITEN ??
+    "/,/konten," + (kontoEva ? "/konten/" + kontoEva + "," : "") + "/eintritt,/organisation,/mitteilungen,/antraege,/protokolle,/verwaltung/ad,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber") +
+  (vorgang ? ",/antraege/" + vorgang : "")
+)
   .split(",")
   .filter(Boolean);
 const befunde = [];

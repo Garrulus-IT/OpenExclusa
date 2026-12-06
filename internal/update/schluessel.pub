@@ -1,4 +1,7 @@
 # Vertraute Schlüssel für Pakete von OpenExclusa (SHA256SUMS.sig).
 # Format: ed25519:<öffentlicher Schlüssel, Base64>  # Kennung, Zweck
-# Noch leer: Den echten Schlüssel erzeugt Garrulus IT offline (docs/betrieb.md,
-# „Pakete prüfen“); erst dann kommt hier die öffentliche Zeile hinein.
+# Dieselben Schlüssel wie bei OpenWacht und OpenKartei (Garrulus IT, offline
+# gehalten). Die Signatur gilt trotzdem nur für OpenExclusa: signiert wird
+# „openexclusa-sha256sums v1“ und dann SHA256SUMS (update.Nachricht).
+ed25519:e1PWfPr2ziPRId0V8zvWQpyhS+1QDeJFjgDy7aH49OE=  # b7ba49cf02e0fb6d, aktiv
+ed25519:d+Qm86x63o4BxRkwQgF/oiy6pEKTU+xI2kjfAQ0W+Ks=  # dbeb1adf2c56942f, Reserve

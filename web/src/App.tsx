@@ -15,6 +15,8 @@ import { Konto } from "./Konto";
 import { Verwaltung } from "./Verwaltung";
 import { Eintritt, Heute, KontenSeite, Organisation } from "./Verzeichnis";
 import { Antraege } from "./Antraege";
+import { Mitteilungen } from "./Mitteilungen";
+import { Vorgang } from "./Vorgang";
 import { ProtokollSeite } from "./Protokolle";
 import { ladeTexte, TexteKontext, useT, useTexte, type Texte } from "./texte";
 import { aktuellesThema, wechsleThema } from "./thema";
@@ -23,6 +25,12 @@ import { adresse, innerhalb, sicheresZiel } from "./basis";
 // Nach der Anmeldung zurück dorthin, wo man herkam, aber nur auf eigene Pfade.
 function weiterZiel(): string {
   return sicheresZiel(new URLSearchParams(window.location.search).get("weiter"));
+}
+
+// Mandant aus der Adresse (Link aus einer Mail: ?mandant=…), sonst der gemerkte.
+function mandantAusAdresse(): string {
+  const m = new URLSearchParams(window.location.search).get("mandant") ?? "";
+  return /^[0-9a-f-]{36}$/i.test(m) ? m : "";
 }
 
 export function navigiere(pfad: string) {
@@ -35,13 +43,23 @@ const BEREICHE = [
   { pfad: "/konten", symbol: "s-konten", text: "rahmen.konten" },
   { pfad: "/eintritt", symbol: "s-eintritt", text: "rahmen.eintritt" },
   { pfad: "/organisation", symbol: "s-organisation", text: "rahmen.organisation" },
+  { pfad: "/mitteilungen", symbol: "s-mitteilung", text: "rahmen.mitteilungen" },
   { pfad: "/antraege", symbol: "s-antraege", text: "rahmen.antraege" },
   { pfad: "/protokolle", symbol: "s-protokolle", text: "rahmen.protokolle" },
 ] as const;
 
-// Antragsteller sehen nur ihre Anträge.
+// Antragsteller sehen nur ihre Anträge, HR Mitteilungen und
+// Anträge (wenn es selbst eine Einheit leitet), Leser keine Mitteilungen.
 function bereicheFuer(rolle: string | undefined) {
-  return rolle === "antrag" ? BEREICHE.filter((b) => b.pfad === "/antraege") : BEREICHE;
+  if (rolle === "antrag") return BEREICHE.filter((b) => b.pfad === "/antraege");
+  if (rolle === "personal") return BEREICHE.filter((b) => b.pfad === "/mitteilungen" || b.pfad === "/antraege");
+  if (rolle === "leser") return BEREICHE.filter((b) => b.pfad !== "/mitteilungen");
+  return BEREICHE;
+}
+
+// Rollen ohne Zugriff aufs Verzeichnis (keine Übersicht, keine Suche).
+function ohneVerzeichnis(rolle: string | undefined) {
+  return rolle === "antrag" || rolle === "personal";
 }
 
 function Symbole() {
@@ -64,6 +82,10 @@ function Symbole() {
           <rect x="3" y="16" width="6" height="5" rx="1" />
           <rect x="15" y="16" width="6" height="5" rx="1" />
           <path d="M12 8v4M6 16v-4h12v4" />
+        </symbol>
+        <symbol id="s-mitteilung" viewBox="0 0 24 24">
+          <path d="M3 6h18v12H3z" />
+          <path d="M3 7l9 6 9-6M15 3v3M9 3v3" />
         </symbol>
         <symbol id="s-antraege" viewBox="0 0 24 24">
           <path d="M6 3h9l4 4v14H6z" />
@@ -215,7 +237,7 @@ function Rahmen({
               </span>
             </label>
           )}
-          {mandant?.rolle !== "antrag" && punkt("/", "s-uebersicht", t("rahmen.uebersicht"), pfad === "/")}
+          {!ohneVerzeichnis(mandant?.rolle) && punkt("/", "s-uebersicht", t("rahmen.uebersicht"), pfad === "/")}
           {bereicheFuer(mandant?.rolle).map((b) => (
             <span key={b.pfad} className="nav-rahmen">
               {punkt(b.pfad, b.symbol, t(b.text), pfad.startsWith(b.pfad))}
@@ -250,8 +272,14 @@ function Rahmen({
               <Symbol id="s-menue" />
               <span>{t("rahmen.menue")}</span>
             </button>
-            <h1 className="pfad">{mandant?.rolle === "antrag" && !pfad.startsWith("/konto") ? t("rahmen.antraege") : titelFuer(pfad, t)}</h1>
-            {mandant && mandant.rolle !== "antrag" && <Suche />}
+            <h1 className="pfad">
+              {mandant?.rolle === "antrag" && !pfad.startsWith("/konto")
+                ? t("rahmen.antraege")
+                : mandant?.rolle === "personal" && pfad === "/"
+                  ? t("rahmen.mitteilungen")
+                  : titelFuer(pfad, t)}
+            </h1>
+            {mandant && !ohneVerzeichnis(mandant.rolle) && <Suche />}
             {mandant && <span className="mandant-hinweis">{mandant.name}</span>}
           </header>
           <main className="inhalt" id="inhalt" tabIndex={-1}>
@@ -353,6 +381,8 @@ export function App() {
   const [ich, setIch] = useState<Ich | null | "aus">(null);
   const [pfad, setPfad] = useState(innerhalb());
   const [mandantId, setMandantId] = useState(() => {
+    const ausAdresse = mandantAusAdresse();
+    if (ausAdresse) return ausAdresse;
     try {
       return window.localStorage.getItem(MANDANT_KEKS) ?? "";
     } catch {
@@ -453,7 +483,7 @@ export function App() {
         onAngemeldet={async () => {
           const i = await ladeIch();
           if (i && !i.zwei_faktor_einrichten) {
-            const ziel = pfad === "/anmelden" ? weiterZiel() : pfad;
+            const ziel = pfad === "/anmelden" ? weiterZiel() : pfad + window.location.search;
             window.location.assign(adresse(ziel));
           }
         }}
@@ -465,8 +495,11 @@ export function App() {
     else if (pfad.startsWith("/verwaltung")) seite = <Verwaltung ich={ich} pfad={pfad} mandant={mandant?.id ?? ""} onMandant={waehle} />;
     else if (pfad.startsWith("/konto")) seite = <Konto ich={ich} onGeaendert={ladeIch} />;
     else if (!mandant) seite = <KeinMandant />;
+    else if (/^\/antraege\/[0-9a-f-]{36}$/i.test(pfad)) seite = <Vorgang key={mandant.id + pfad} mandant={mandant.id} id={pfad.slice(10)} />;
     else if (pfad.startsWith("/antraege") || mandant.rolle === "antrag")
-      seite = <Antraege key={mandant.id} mandant={mandant.id} rolle={mandant.rolle ?? ""} />;
+      seite = <Antraege key={mandant.id + window.location.search} mandant={mandant.id} rolle={mandant.rolle ?? ""} />;
+    else if (pfad.startsWith("/mitteilungen") || mandant.rolle === "personal")
+      seite = <Mitteilungen key={mandant.id + pfad} mandant={mandant.id} rolle={mandant.rolle ?? ""} />;
     else if (pfad === "/") seite = <Heute key={mandant.id} mandant={mandant.id} name={mandant.name} />;
     else if (pfad.startsWith("/konten")) seite = <KontenSeite key={mandant.id + window.location.search} mandant={mandant.id} pfad={pfad} />;
     else if (pfad.startsWith("/eintritt")) seite = <Eintritt key={mandant.id} mandant={mandant.id} />;

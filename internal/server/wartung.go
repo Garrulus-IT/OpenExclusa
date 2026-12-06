@@ -48,6 +48,8 @@ func (s *Server) maintenanceJobs() []maintenanceJob {
 			return err
 		}},
 		{"löschfrist protokolle", s.ExpireProtocols},
+		{"fristen mitteilungen", s.RunNoticeDeadlines},
+		{"löschfrist mitteilungen", s.ExpireNotices},
 	}
 }
 

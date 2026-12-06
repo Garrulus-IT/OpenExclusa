@@ -18,13 +18,13 @@ import (
 
 // Nachgebautes DMS (DMS-App-API) und OpenPforte für die Protokolle.
 type fakeGegenstellen struct {
-	mu       sync.Mutex
-	dmsSrv   *httptest.Server
-	pforte   *httptest.Server
-	blobs    [][]byte
-	o2m      []map[string]any
-	tickets  []map[string]string
-	d3Kaputt bool
+	mu        sync.Mutex
+	dmsSrv    *httptest.Server
+	pforte    *httptest.Server
+	blobs     [][]byte
+	o2m       []map[string]any
+	tickets   []map[string]string
+	dmsKaputt bool
 }
 
 func newFakeGegenstellen(t *testing.T) *fakeGegenstellen {
@@ -48,7 +48,7 @@ func newFakeGegenstellen(t *testing.T) *fakeGegenstellen {
 		}
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		if g.dmsSrvKaputt {
+		if g.dmsKaputt {
 			w.WriteHeader(http.StatusInternalServerError)
 			w.Write([]byte(`{"reason":"Speicher voll"}`))
 			return
@@ -308,7 +308,7 @@ func TestProtokolleAD(t *testing.T) {
 
 	// Austritt heute → Protokoll; DMS kaputt → Fehler mit Wiederholung.
 	g.mu.Lock()
-	g.dmsSrvKaputt = true
+	g.dmsKaputt = true
 	g.mu.Unlock()
 	today := time.Now().In(berlin()).Format(dayFormat)
 	if code, b := verw.do(http.MethodPost, base+"/konten/"+neu.Konto.ID+"/austritt", map[string]any{"datum": today, "grund": "Ende der Befristung"}); code != http.StatusOK {

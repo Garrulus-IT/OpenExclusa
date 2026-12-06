@@ -68,3 +68,27 @@ func TestEingebautLeerOderGueltig(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestKontext: Eine Signatur über SHA256SUMS ohne den Kontext (etwa von
+// einem anderen Produkt mit demselben Schlüssel) gilt nicht.
+func TestKontext(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	sums := []byte("abc  openexclusa_9.9.9_amd64.deb\n")
+	vertraut := []Schluessel{{ID: KennungVon(pub), Key: pub}}
+	roh := kopf + "\nschluessel " + KennungVon(pub) + "\nsignatur " + base64.StdEncoding.EncodeToString(ed25519.Sign(priv, sums)) + "\n"
+	if _, err := PruefeSignatur(sums, []byte(roh), vertraut); !errors.Is(err, ErrSignatur) {
+		t.Fatalf("Signatur ohne Kontext angenommen: %v", err)
+	}
+	if !ed25519.Verify(pub, append([]byte("openexclusa-sha256sums v1\n"), sums...), signaturAus(t, Signiere(sums, priv))) {
+		t.Fatal("Signiere nutzt nicht den festen Kontext")
+	}
+}
+
+func signaturAus(t *testing.T, datei []byte) []byte {
+	z := strings.Split(strings.TrimSpace(string(datei)), "\n")
+	b, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(z[2], "signatur "))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

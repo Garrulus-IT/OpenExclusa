@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/pem"
 	"os"
 	"os/exec"
@@ -160,7 +162,7 @@ func TestSignChecksums(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "SHA256SUMS"), sums, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := signChecksums(dir, keyFile); err != nil {
+	if err := signChecksums(dir, keyFile, true); err != nil {
 		t.Fatal(err)
 	}
 	sig, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS.sig"))
@@ -176,7 +178,7 @@ func TestSignChecksums(t *testing.T) {
 	os.WriteFile(bad, []byte("kein schluessel"), 0o600)
 	dir2 := t.TempDir()
 	os.WriteFile(filepath.Join(dir2, "SHA256SUMS"), sums, 0o644)
-	if err := signChecksums(dir2, bad); err == nil {
+	if err := signChecksums(dir2, bad, true); err == nil {
 		t.Fatal("kaputter Schlüssel angenommen")
 	}
 	if _, err := os.Stat(filepath.Join(dir2, "SHA256SUMS.sig")); err == nil {
@@ -185,3 +187,58 @@ func TestSignChecksums(t *testing.T) {
 }
 
 func init() { docsDir = "../../docs" }
+
+// TestSchluesselFormate: PEM, Base64 und Hex mit 32 oder 64 Byte ergeben
+// denselben Schlüssel; Unsinn und ein 64-Byte-Schlüssel mit fremdem
+// öffentlichem Teil werden abgelehnt; ohne -fremder-schluessel nur Schlüssel
+// aus schluessel.pub.
+func TestSchluesselFormate(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	der, _ := x509.MarshalPKCS8PrivateKey(priv)
+	seed := priv.Seed()
+	formen := map[string]string{
+		"pem":      string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
+		"seed-b64": base64.StdEncoding.EncodeToString(seed) + "\r\n",
+		"voll-b64": "ed25519:" + base64.StdEncoding.EncodeToString(priv),
+		"seed-hex": hex.EncodeToString(seed),
+		"voll-hex": hex.EncodeToString(priv) + "\n",
+		"seed-url": base64.RawURLEncoding.EncodeToString(seed),
+		"bom-b64":  "\ufeff" + base64.StdEncoding.EncodeToString(seed),
+	}
+	for name, inhalt := range formen {
+		f := filepath.Join(t.TempDir(), name)
+		os.WriteFile(f, []byte(inhalt), 0o600)
+		k, err := loadSigningKey(f, true)
+		if err != nil || !k.Public().(ed25519.PublicKey).Equal(pub) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, err := loadSigningKey(f, false); err == nil {
+			t.Fatalf("%s: Probe-Schlüssel ohne -fremder-schluessel angenommen", name)
+		}
+	}
+	_, anders, _ := ed25519.GenerateKey(nil)
+	falsch := append(append([]byte{}, seed...), anders.Public().(ed25519.PublicKey)...)
+	for name, inhalt := range map[string]string{
+		"unsinn":   "kein schluessel",
+		"kurz":     base64.StdEncoding.EncodeToString(seed[:16]),
+		"gemischt": base64.StdEncoding.EncodeToString(falsch),
+		"zwei":     base64.StdEncoding.EncodeToString(seed) + "\n" + base64.StdEncoding.EncodeToString(seed),
+	} {
+		f := filepath.Join(t.TempDir(), name)
+		os.WriteFile(f, []byte(inhalt), 0o600)
+		if _, err := loadSigningKey(f, true); err == nil {
+			t.Fatalf("%s angenommen", name)
+		}
+	}
+	// Die eingebauten Schlüssel sind die von OpenWacht.
+	keys, err := update.Eingebaut()
+	if err != nil || len(keys) != 2 || keys[0].ID != "b7ba49cf02e0fb6d" || keys[1].ID != "dbeb1adf2c56942f" {
+		t.Fatalf("eingebaute Schlüssel: %v %v", keys, err)
+	}
+	var out bytes.Buffer
+	f := filepath.Join(t.TempDir(), "k")
+	os.WriteFile(f, []byte(formen["seed-b64"]), 0o600)
+	if err := showSigningKey(&out, f); err != nil || !strings.Contains(out.String(), update.KennungVon(pub)) || !strings.Contains(out.String(), "NEIN") {
+		t.Fatalf("zeigen: %q %v", out.String(), err)
+	}
+}

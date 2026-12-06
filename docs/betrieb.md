@@ -1,4 +1,4 @@
-# Betrieb (Stand 0.9.1)
+# Betrieb (Stand 0.10.0)
 
 Eine neue Installation Schritt für Schritt (Paket, Datenbank, Proxy, Sicherung): [installation.md](installation.md).
 Hier stehen die Einzelheiten dazu. `openexclusa pruefen` prüft eine Installation mit denselben Einstellungen wie der
@@ -140,6 +140,15 @@ ein (Authorization Code mit PKCE, vertraulicher Client).
   Dienstkonto selbst). Jede Änderung steht im Audit-Log des Mandanten, auch fehlgeschlagene.
 - **Kennwörter** sieht nur, wer sie gerade setzt, einmal; gespeichert wird keins.
 
+## Update auf 0.10.0 (Eintrittsmeldung)
+
+- Neue Migrationen 0016 bis 0018; vorher sichern (unter Docker geschieht das von selbst).
+- **Offene Eintritte** aus der Zeit vor 0.10.0 muss die IT einmal **annehmen**, bevor „Konto anlegen“ erscheint.
+- Die **Löschfrist** gilt auch für alte Anträge: 12 Monate nach Abschluss verlieren sie Namen und Freitexte (unter
+  Mitteilungen › Einstellungen änderbar). Nummer, Zustand und Konto-ID bleiben, der Nachweis liegt im Protokoll.
+- Neue Rolle **HR**: einer Gruppe im Verzeichnis oder Konten unter Verwaltung › Konten zuordnen.
+- Neue Hintergrundläufe (stündlich): Fristen der Leitungen (Erinnerung, Weitergabe) und Löschfrist der Mitteilungen.
+
 ## Container
 
 Jede Ausgabe enthält ein Container-Abbild `openexclusa_<version>_<arch>.oci.tar` (OCI, ohne Betriebssystem, nur das
@@ -156,17 +165,17 @@ Sicherung läuft im Datenbank-Container (`deploy/docker/db/sicherung.sh`); beide
 Wer eine vorhandene PostgreSQL außerhalb nutzt, startet das Abbild mit `starten` wie unter systemd:
 
 ```sh
-docker load -i openexclusa_0.9.1_amd64.oci.tar
-docker run --rm localhost/openexclusa:0.9.1 schluessel > schluessel
+docker load -i openexclusa_0.10.0_amd64.oci.tar
+docker run --rm localhost/openexclusa:0.10.0 schluessel > schluessel
 chown 65532:65532 schluessel && chmod 400 schluessel
 docker run --rm -e OPENEXCLUSA_DB_EIGENTUEMER='host=db.example.com user=openexclusa_owner password=… dbname=openexclusa sslmode=verify-full' \
-  localhost/openexclusa:0.9.1 migrieren
+  localhost/openexclusa:0.10.0 migrieren
 docker run -d --name openexclusa --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8080:8080 \
   -v "$PWD/schluessel:/etc/openexclusa/schluessel:ro" \
   -e OPENEXCLUSA_DB='host=db.example.com user=openexclusa_server password=… dbname=openexclusa sslmode=verify-full' \
   -e OPENEXCLUSA_DB_DIENST='host=db.example.com user=openexclusa_service password=… dbname=openexclusa sslmode=verify-full' \
   -e OPENEXCLUSA_BASIS_URL=https://exclusa.example.com -e OPENEXCLUSA_ADRESSE=:8080 -e OPENEXCLUSA_VERTRAUTE_PROXIES=10.88.0.0/16 \
-  localhost/openexclusa:0.9.1 starten
+  localhost/openexclusa:0.10.0 starten
 ```
 
 Im Container geht `peer` nicht; die Rollen brauchen Passwörter und `hostssl … scram-sha-256` (installation.md,
@@ -183,20 +192,25 @@ openexclusa paket-pruefen -paket ./openexclusa_0.9.0_amd64.deb
 
 Der Befehl prüft die Signatur mit den eingebauten öffentlichen Schlüsseln von Garrulus IT, die Prüfsumme des Pakets
 und dass die Version neuer ist als die laufende; er ändert nichts. Danach wie in installation.md, „Aktualisieren“.
-Solange `internal/update/schluessel.pub` leer ist (bis Garrulus IT den Schlüssel offline erzeugt hat), lehnt der
-Befehl jedes Paket ab; zum Ausprobieren gibt es `-schluessel <datei>`. Ein Schlüssel aus derselben Quelle wie das
-Paket beweist nichts; `-schluessel` ist nur für Proben gedacht.
+Eingebaut sind seit 0.10.0 die Schlüssel von Garrulus IT, dieselben wie bei OpenWacht: `b7ba49cf02e0fb6d` (aktiv)
+und `dbeb1adf2c56942f` (Reserve). Signiert ist die Zeile `openexclusa-sha256sums v1` und danach `SHA256SUMS`; eine
+Signatur für ein anderes Produkt gilt hier also nicht. Zum Ausprobieren gibt es `-schluessel <datei>`. Ein Schlüssel
+aus derselben Quelle wie das Paket beweist nichts; `-schluessel` ist nur für Proben gedacht.
 
 Grenzen der Prüfung: Bei der **Erstinstallation** gibt es noch kein vertrautes Programm; dann die Prüfsumme des
 Pakets mit einer zweiten Quelle vergleichen (z. B. der Download-Seite über einen anderen Weg). Verglichen wird mit der
 Version des prüfenden Programms, also das Paket mit dem installierten Programm prüfen. Das Paket in einem Ordner
 ablegen, in den nur root schreiben darf, damit es zwischen Prüfung und Installation niemand austauscht.
 
-Signieren beim Bauen (nur auf dem Rechner mit dem privaten Schlüssel, nie im Repository):
+Signieren (nur auf dem Rechner mit dem privaten Schlüssel, ohne Netz, nie im Repository). Der Schlüssel darf PEM
+(PKCS#8) sein oder eine Zeile Base64 bzw. Hex mit 32 Byte (Seed) oder 64 Byte. Zuerst prüfen, ob es der richtige ist:
 
 ```sh
-go run ./tools/build -signatur-schluessel /pfad/zum/schluessel.pem    # PEM, PKCS#8, Ed25519
+go run ./tools/build -schluessel-zeigen -signatur-schluessel /pfad/zum/schluessel    # erwartet b7ba49cf02e0fb6d, „ja“
+go run ./tools/build -signatur-schluessel /pfad/zum/schluessel                       # bauen und signieren
+go run ./tools/build -nur-signieren dist -signatur-schluessel /pfad/zum/schluessel   # oder: fertigen Bau (CI-Artefakt) signieren
 ```
 
-Den öffentlichen Teil als Zeile `ed25519:<base64>  # Kommentar` in `internal/update/schluessel.pub` eintragen.
+Ein Schlüssel, der nicht in `internal/update/schluessel.pub` steht, wird abgelehnt (`-fremder-schluessel` nur für
+Proben). Neue Schlüssel als Zeile `ed25519:<base64>  # Kommentar` dort eintragen.
 Ein Schlüsselwechsel: neuen Schlüssel zusätzlich eintragen, eine Version ausliefern, danach den alten entfernen.

@@ -33,10 +33,13 @@ func (s *Server) antragRoutes(mux *http.ServeMux, protected func(http.HandlerFun
 
 var dayPattern = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 
+var requestStatuses = map[string]bool{"bei_leitung": true, "offen": true, "rueckfrage": true, "angenommen": true, "erledigt": true,
+	"abgelehnt": true, "zurueckgezogen": true}
+
 // Erlaubte Felder je Art: Name → größte Länge (0 = Datum, -1 = ja/nein).
 var requestFields = map[string]map[string]int{
 	"eintritt": {"vorname": 64, "nachname": 64, "ou_id": 36, "ou": 1000, "beginn": 0, "befristet_bis": 0, "titel": 128,
-		"abteilung": 128, "telefon": 64, "wie_konto": 128, "gruppen": 500, "bemerkung": 1000},
+		"abteilung": 128, "telefon": 64, "wie_konto": 128, "wie_name": 200, "gruppen": 500, "bemerkung": 1000},
 	"austritt":  {"name": 128, "anmeldename": 64, "letzter_tag": 0, "gruppen_entfernen": -1, "bemerkung": 1000},
 	"aenderung": {"name": 128, "anmeldename": 64, "ab": 0, "text": 1000},
 }
@@ -92,28 +95,50 @@ func validateRequest(art string, daten map[string]any) error {
 }
 
 type requestRow struct {
-	ID         string         `json:"id"`
-	Nummer     int64          `json:"nummer"`
-	Art        string         `json:"art"`
-	Status     string         `json:"status"`
-	Daten      map[string]any `json:"daten"`
-	Erstellt   time.Time      `json:"erstellt_am"`
-	Von        string         `json:"von"`
-	VonMail    string         `json:"von_mail"`
-	Eigener    bool           `json:"eigener"`
-	Bearbeitet *time.Time     `json:"bearbeitet_am,omitempty"`
-	Bearbeiter string         `json:"bearbeiter,omitempty"`
-	Antwort    string         `json:"antwort,omitempty"`
-	Konto      string         `json:"konto_id,omitempty"`
+	ID          string         `json:"id"`
+	Nummer      int64          `json:"nummer"`
+	Art         string         `json:"art"`
+	Status      string         `json:"status"`
+	Daten       map[string]any `json:"daten"`
+	Erstellt    time.Time      `json:"erstellt_am"`
+	Von         string         `json:"von"`
+	VonMail     string         `json:"von_mail"`
+	Eigener     bool           `json:"eigener"`
+	Bearbeitet  *time.Time     `json:"bearbeitet_am,omitempty"`
+	Bearbeiter  string         `json:"bearbeiter,omitempty"`
+	Antwort     string         `json:"antwort,omitempty"`
+	Konto       string         `json:"konto_id,omitempty"`
+	Mitteilung  string         `json:"mitteilung_id,omitempty"`
+	Zustaendig  string         `json:"zustaendig,omitempty"`
+	ZustPerson  string         `json:"zustaendig_person,omitempty"`
+	Faellig     *time.Time     `json:"faellig_am,omitempty"`
+	Eingereicht *time.Time     `json:"eingereicht_am,omitempty"`
+	EingVon     string         `json:"eingereicht_von,omitempty"`
+	Angenommen  *time.Time     `json:"angenommen_am,omitempty"`
+	AngVon      string         `json:"angenommen_von,omitempty"`
+	Stufe       int            `json:"stufe,omitempty"`
+	Handeln     bool           `json:"handeln"`
+	Positionen  int            `json:"positionen"`
 }
 
 const requestCols = `a.id::text, a.nummer, a.art, a.status, a.daten, a.erstellt_am, coalesce(n.von, ''), coalesce(n.von_mail, ''),
-	a.erstellt_von = openexclusa.current_user_id(), a.bearbeitet_am, coalesce(n.bearbeiter, ''), a.antwort, a.konto_id`
+	a.erstellt_von = openexclusa.current_user_id() AND a.mitteilung_id IS NULL, a.bearbeitet_am, coalesce(n.bearbeiter, ''), a.antwort, a.konto_id,
+	coalesce(a.mitteilung_id::text, ''), a.zustaendig_ou_dn, coalesce(n.zustaendig, ''), a.faellig_am, a.eingereicht_am, coalesce(n.eingereicht, ''),
+	a.angenommen_am, coalesce(n.angenommen, ''), a.stufe,
+	a.mitteilung_id IS NOT NULL AND a.status IN ('bei_leitung', 'rueckfrage')
+	  AND openexclusa.ad_darf_handeln(a.tenant_id, a.ou_dn, a.zustaendig_ou_dn, a.zustaendig_user, a.daten->>'beginn'),
+	(SELECT count(*) FROM openexclusa.ad_antrag_positionen p WHERE p.antrag_id = a.id)`
 
 func scanRequest(row pgx.Row) (requestRow, error) {
 	var r requestRow
 	err := row.Scan(&r.ID, &r.Nummer, &r.Art, &r.Status, &r.Daten, &r.Erstellt, &r.Von, &r.VonMail, &r.Eigener, &r.Bearbeitet,
-		&r.Bearbeiter, &r.Antwort, &r.Konto)
+		&r.Bearbeiter, &r.Antwort, &r.Konto, &r.Mitteilung, &r.Zustaendig, &r.ZustPerson, &r.Faellig, &r.Eingereicht, &r.EingVon,
+		&r.Angenommen, &r.AngVon, &r.Stufe, &r.Handeln, &r.Positionen)
+	if r.Mitteilung != "" {
+		// Wer einen Antrag aus einer Mitteilung nur sieht, weil er handeln darf,
+		// braucht die Adresse der zuordnenden Person nicht.
+		r.VonMail = ""
+	}
 	return r, err
 }
 
@@ -125,7 +150,7 @@ func (s *Server) handleRequestList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := r.URL.Query().Get("status")
-	if status != "" && status != "offen" && status != "erledigt" && status != "abgelehnt" && status != "zurueckgezogen" {
+	if status != "" && !requestStatuses[status] {
 		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
 		return
 	}
@@ -134,7 +159,7 @@ func (s *Server) handleRequestList(w http.ResponseWriter, r *http.Request) {
 		rows, err := tx.Query(r.Context(), `SELECT `+requestCols+` FROM openexclusa.ad_antraege a
 			LEFT JOIN openexclusa.ad_antrag_namen($1) n ON n.id = a.id
 			WHERE a.tenant_id = $1 AND ($2 = '' OR a.status = $2)
-			ORDER BY (a.status = 'offen') DESC, a.erstellt_am DESC LIMIT 300`, tenant, status)
+			ORDER BY (a.status IN ('bei_leitung', 'offen', 'rueckfrage', 'angenommen')) DESC, a.erstellt_am DESC LIMIT 300`, tenant, status)
 		if err != nil {
 			return err
 		}
@@ -180,8 +205,9 @@ func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	tenant := r.PathValue("mandant")
 	var in struct {
-		Art   string         `json:"art"`
-		Daten map[string]any `json:"daten"`
+		Art        string         `json:"art"`
+		Daten      map[string]any `json:"daten"`
+		Positionen []string       `json:"positionen"`
 	}
 	if !s.writes.allow(sess.UserID+"|antrag", 10, 100, s.now()) {
 		writeError(w, http.StatusTooManyRequests, "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.")
@@ -201,6 +227,16 @@ func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
 		writeDBError(w, "antrag", err)
 		return
 	}
+	if len(in.Positionen) > 0 && in.Art != "eintritt" || len(in.Positionen) > 200 {
+		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
+		return
+	}
+	for _, p := range in.Positionen {
+		if !uuidPattern.MatchString(p) {
+			writeError(w, http.StatusBadRequest, "Ungültige ID.")
+			return
+		}
+	}
 	if ou, _ := in.Daten["ou_id"].(string); ou != "" {
 		if _, err := ad.ParseGUID(ou); err != nil {
 			writeError(w, http.StatusBadRequest, "Ungültige ID.")
@@ -214,6 +250,15 @@ func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
 		role, mine, has, err := s.leadershipFilter(r.Context(), tx, tenant)
 		if err != nil {
 			return err
+		}
+		if role == "antrag" && in.Art == "eintritt" {
+			var free bool
+			if err := tx.QueryRow(r.Context(), `SELECT eintritt_ohne_mitteilung FROM openexclusa.ad_mitteilung_einstellung($1)`, tenant).Scan(&free); err != nil {
+				return err
+			}
+			if !free {
+				return &apiError{http.StatusForbidden, "Eintritte meldet hier HR; Sie bekommen dann eine Mail."}
+			}
 		}
 		if role == "antrag" && has && in.Art == "eintritt" {
 			ou, _ := in.Daten["ou_id"].(string)
@@ -233,8 +278,16 @@ func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
 				return &apiError{http.StatusForbidden, "Für diese Einheit darfst du keine Anträge stellen."}
 			}
 		}
-		return tx.QueryRow(r.Context(), `INSERT INTO openexclusa.ad_antraege (tenant_id, art, daten, erstellt_von)
-			VALUES ($1, $2, $3, openexclusa.current_user_id()) RETURNING id::text, nummer`, tenant, in.Art, raw).Scan(&id, &nummer)
+		if err := tx.QueryRow(r.Context(), `INSERT INTO openexclusa.ad_antraege (tenant_id, art, daten, erstellt_von)
+			VALUES ($1, $2, $3, openexclusa.current_user_id()) RETURNING id::text, nummer`, tenant, in.Art, raw).Scan(&id, &nummer); err != nil {
+			return err
+		}
+		if len(in.Positionen) == 0 {
+			return nil
+		}
+		ids, _ := json.Marshal(in.Positionen)
+		_, err = tx.Exec(r.Context(), `SELECT openexclusa.ad_antrag_auswahl($1, $2)`, id, ids)
+		return err
 	})
 	if err != nil {
 		writeDBError(w, "antrag", err)
@@ -274,7 +327,7 @@ func (s *Server) handleRequestDecide(w http.ResponseWriter, r *http.Request) {
 	var daten map[string]any
 	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
 		var t string
-		if err := tx.QueryRow(r.Context(), `SELECT tenant_id::text, erstellt_von::text, nummer, art, daten FROM openexclusa.ad_antraege WHERE id = $1`, id).
+		if err := tx.QueryRow(r.Context(), `SELECT tenant_id::text, coalesce(eingereicht_von, erstellt_von)::text, nummer, art, daten FROM openexclusa.ad_antraege WHERE id = $1`, id).
 			Scan(&t, &requester, &nummer, &art, &daten); err != nil {
 			return err
 		}

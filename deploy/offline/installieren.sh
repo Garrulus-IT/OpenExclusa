@@ -104,12 +104,14 @@ pruefe_mit_openssl() {
 		echo "-----END PUBLIC KEY-----"
 	} >"$arbeit/schluessel.pem"
 	sed -n 's/^signatur //p' SHA256SUMS.sig | base64 -d >"$arbeit/sig.bin"
-	openssl pkeyutl -verify -pubin -inkey "$arbeit/schluessel.pem" -rawin -in SHA256SUMS \
+	# Signiert ist der Kontext (eine Zeile) und dann SHA256SUMS (update.Nachricht).
+	{ printf 'openexclusa-sha256sums v1\n'; cat SHA256SUMS; } >"$arbeit/nachricht"
+	openssl pkeyutl -verify -pubin -inkey "$arbeit/schluessel.pem" -rawin -in "$arbeit/nachricht" \
 		-sigfile "$arbeit/sig.bin" >/dev/null 2>&1 || fehler "Signatur von SHA256SUMS ungültig: Paket verändert"
 	echo "Signatur in Ordnung (Schlüssel $abdruck, geprüft mit openssl)."
 }
 if [ -f SHA256SUMS.sig ]; then
-	[ "$(sed -n 1p SHA256SUMS.sig)" = "openexclusa-signatur 1" ] || fehler "SHA256SUMS.sig unlesbar"
+	[ "$(sed -n 1p SHA256SUMS.sig)" = "openexclusa-signatur 2" ] || fehler "SHA256SUMS.sig unlesbar"
 	if [ -z "$pruefer" ] && [ -x /usr/bin/openexclusa ] && [ -z "$abdruck" ]; then
 		pruefer=/usr/bin/openexclusa
 	fi

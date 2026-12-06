@@ -13,8 +13,7 @@ import (
 	"strings"
 )
 
-// DMSApp ist die Anbindung an ein DMS über die DMS-App-API (
-// DMS, on-premises über das DMS http gateway).
+// DMSApp ist die Anbindung an ein Dokumentenmanagement über die DMS-App-API.
 //
 // Ablage ohne Benutzer (laut Doku der DMS-App, „Speichern eines neuen
 // DMS-Objekts ohne Benutzerinteraktion“):

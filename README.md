@@ -8,15 +8,24 @@ PostgreSQL, ein Browser; läuft ohne Internet, auf Deutsch und Englisch, hell un
 Der Name kommt vom lateinischen *exclusa*, dem Ursprung des Worts „Schleuse“: ein kontrollierter Durchgang für Ein-
 und Austritte.
 
-Lizenz: GNU AGPL v3 (`AGPL-3.0-only`). Stand: **0.9.1**, Kandidat für 1.0.
+Lizenz: GNU AGPL v3 (`AGPL-3.0-only`). Stand: **0.10.0**.
 
 Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md), als Debian-Paket
 [`docs/installation.md`](docs/installation.md). Betrieb: [`docs/betrieb.md`](docs/betrieb.md). Handbuch:
 [`docs/handbuch.md`](docs/handbuch.md) (als HTML: `docs/handbuch.html`), englisch [`docs/handbook.md`](docs/handbook.md)
 (`docs/handbook.html`). Klick-Demo im Browser: [`demo/LIESMICH.md`](demo/LIESMICH.md).
 
-## Was 0.9.1 kann
+## Was 0.10.0 kann
 
+- **Eintrittsmeldung (neu in 0.10.0):** HR (neue Rolle) erfasst einen Eintritt; OpenExclusa ordnet
+  ihn über die Struktur der zuständigen Leitung zu und schickt ihr eine Mail mit Link. Die Leitung kreuzt in einem
+  vorausgefüllten Formular die **wählbaren Berechtigungen ihrer Einheit** an (Katalog je Einheit, Funktionspostfächer
+  mit Einheit) und nennt Sonderwünsche. Die IT entscheidet je Position, fragt zurück, nimmt ausdrücklich an oder lehnt
+  ab; erst dann gibt es das Konto. Stapel „zu klären“ (Einheit unbekannt, keine Leitung, Dublette), Fristen mit
+  Erinnerung und Weitergabe nach oben, Verlauf, Löschfrist, alles im Audit-Log und im Eintrittsprotokoll.
+
+- **Eintritt melden mit Häkchen (neu in 0.10.0):** Die Leitung kreuzt die Berechtigungen und Funktionspostfächer
+  ihrer Einheit an; „Rechte wie bei“ schlägt beim Tippen Konten aus den eigenen Einheiten vor.
 - **Konten** in freigegebenen OUs suchen und ansehen; **entsperren, Kennwort setzen** (eigenes oder Vorschlag aus drei
   Wörtern, einmal angezeigt), **deaktivieren, aktivieren**; Angaben, Ablaufdatum und Gruppen pflegen; Verlauf je
   Konto, Export als CSV. Geändert wird nur das eine Attribut.
@@ -63,7 +72,11 @@ Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md
   Prüfsummen, reproduzierbarer Bau, Stückliste (CycloneDX), Klick-Demo (echter Server als WebAssembly mit einem
   Beispiel-AD im Speicher).
 
-## Nicht in 0.9.1
+## Nicht in 0.10.0
+
+Eintrittsmeldungen kommen nur über die Maske: kein Datei-Import aus der Personalsoftware, kein Abruf aus einem
+Postfach, keine Schnittstelle für das DMS (geplant 0.11 und 0.12). Zustimmung fremder Einheiten nur als Vermerk der IT;
+Vertretung pflegt der Admin; „Leitung aus dem Verzeichnis aufnehmen“ fehlt.
 
 Postfächer in Exchange selbst anlegen (OpenExclusa vergibt nur Zugriff über Gruppen und beauftragt den Dienstleister).
 Die Rechteprüfung kann das erweiterte Recht „Kennwort zurücksetzen“ nicht ablesen; es zeigt sich beim ersten
@@ -77,6 +90,10 @@ Zurücksetzen.
   Aufträge, Mail, über die API mit allen Rollen und dem Audit-Log. **Gegen ein Windows-AD ungeprüft.**
 - Oberfläche im Browser (Chrome) hell und dunkel, 1360 und 390 px, ohne Querscrollen, mit axe; auch gegen die
   Klick-Demo. **Firefox, Safari und Edge ungeprüft.**
+- Eintrittsmeldung (0.10.0): Datenbank- und API-Tests mit PostgreSQL 16 (Übergänge, Rechte je Rolle, Mandanten,
+  Dubletten, Fristen, Löschfrist, Mails), ganzer Weg im Browser gegen die Klick-Demo (HR erfasst, Leitung
+  reicht ein, Rückfrage, Annahme mit Streichung, Konto angelegt, Protokoll), axe als Admin, HR und Leitung.
+  **Ungeprüft:** Windows-AD, echter Mail-Server, Link aus Webmail, Samba-Tests der neuen Wege.
 - Neuinstallation mit Einrichtung über die Schnittstelle der Browser-Einrichtung (eigene Wurzel, Abruf mit
   Zertifikatsprüfung), Update von 0.1.0 auf 0.9.0 und Sichern/Zurückspielen mit `tools/probe/installation.sh`
   (Ubuntu 24.04, PostgreSQL 16, ohne systemd), Paket mit Probe-Schlüssel signiert und geprüft. **Mit systemd (Socket

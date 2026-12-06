@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Handbook (0.9.1) · OpenExclusa</title>
+<title>Handbook (0.10.0) · OpenExclusa</title>
 <style>
 :root { --grund: #eef2f6; --flaeche: #ffffff; --text: #14202e; --leise: #526172; --marke: #0b6a8a; --linie: #d4dce5; --code: #e6edf3; color-scheme: light dark; }
 @media (prefers-color-scheme: dark) { :root { --grund: #0e1621; --flaeche: #16212e; --text: #e4ebf2; --leise: #94a6ba; --marke: #5cc3e4; --linie: #2a3a4c; --code: #1f2d3c; } }
@@ -30,12 +30,13 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <body>
 <header><b>Open</b><span>Exclusa</span></header>
 <main>
-<h1>Handbook (0.9.1)</h1>
+<h1>Handbook (0.10.0)</h1>
 <nav aria-label="Contents"><p>Contents</p><ul>
 <li><a href="#roles">Roles</a></li>
 <li><a href="#installing">Installing</a></li>
 <li><a href="#setting-up-admin">Setting up (admin)</a></li>
 <li><a href="#everyday-work">Everyday work</a></li>
+<li><a href="#new-employee-notice">New employee notice</a></li>
 <li><a href="#records-dms-and-ticket-system">Records, DMS and ticket system</a></li>
 <li><a href="#person-record">Person record</a></li>
 <li><a href="#mail">Mail</a></li>
@@ -48,7 +49,8 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <h2 id="roles">Roles</h2>
 <div class="tabelle" tabindex="0"><table>
 <tr><th>Role</th><th>may</th></tr>
-<tr><td>Requester (managers)</td><td>file requests (joiner, leaver, change) and see their own requests; no access to the directory</td></tr>
+<tr><td>Requester (managers)</td><td>file requests (joiner, leaver, change) and see their own requests; as head of a unit request permissions for new employee notices; no access to the directory</td></tr>
+<tr><td>HR</td><td>enter, correct (until the manager has submitted) and cancel new employee notices and see their status; no requests, items or directory data</td></tr>
 <tr><td>Reader</td><td>view accounts, OUs, operations and orders</td></tr>
 <tr><td>Manager (first level)</td><td>also unlock, set passwords, disable, enable, create and maintain accounts, move accounts, handle leavers, only in OUs released for &#34;change&#34;; handle requests, tick off orders, confirm other people&#39;s requests (four eyes)</td></tr>
 <tr><td>Admin</td><td>also directory connection, releases, templates, unit heads, logon name rule, four eyes and throttling, service providers, shared mailboxes, mail of the tenant, branding, OpenExclusa accounts and roles, audit log</td></tr>
@@ -84,7 +86,7 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <li><strong>Leaver:</strong> last working day, optionally remove groups. OpenExclusa sets the expiry date and the note &#34;Austritt DD.MM.YYYY&#34; at once; if the day is in the future, the background job removes the groups and disables the account on that day. Nothing is deleted.</li>
 <li><strong>Planned operations</strong> (move, leaver) are listed on &#34;Today&#34; and in the account; they can be cancelled until the day. Cancelling also cancels the orders sent to service providers for it. Planned operations only run while the person who planned them is still active and admin or manager, and the connection is enabled.</li>
 <li><strong>Four eyes:</strong> if an action is configured that way, it waits for a second person. That person sees all details of the request on &#34;Today&#34; (OU and groups by name, old → new for details) and confirms or rejects. It runs in the name of the confirming person, with all checks. A password is never stored: the second person gets a new one, shown once. Requests expire after seven days.</li>
-<li><strong>Requests:</strong> managers file joiners, leavers or changes and only see their own. Managers in first level see the open ones under &#34;Requests&#34;. For a joiner, &#34;create account&#34; opens &#34;New account&#34; prefilled from the request; once created, the request is done. Rejecting needs a reason. Requesters get a mail when their request is done or rejected.</li>
+<li><strong>Requests:</strong> managers file joiners, leavers or changes and only see their own. First level sees the submitted ones under &#34;Requests&#34;. A joiner is <strong>accepted</strong> first; only then does &#34;create account&#34; open &#34;New account&#34; prefilled from the request; once created, the request is done. Queries and rejections need a text. Requesters get a mail when their request is done or rejected. For a joiner the manager ticks what their unit grants (catalogue and shared mailboxes, as with a new employee notice); anything else goes into the free text below. &#34;Same rights as&#34; suggests accounts while typing (from two characters, only below the units the manager heads today; IT searches all released OUs). With ticked items, IT opens the case and decides per item. Joiners from a new employee notice: see below.</li>
 <li><strong>Accounts without request:</strong> accounts created in the last 90 days without a completed joiner request, with the responsible unit head to ask.</li>
 <li><strong>Orders:</strong> what went to service providers is listed on &#34;Today&#34; and in the account; tick it off when done. Manual orders (for example a new shared mailbox) via Administration › Active Directory.</li>
 <li><strong>History</strong> in the account shows what was changed through OpenExclusa, by whom and why (not changes made directly in AD).</li>
@@ -92,6 +94,23 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <li><strong>Protected accounts</strong> (diamond) are shown but never changed: adminCount=1, Administrator, krbtgt, members of privileged groups (also nested), the service account itself and the AD accounts of people who are admin, manager or operator in OpenExclusa and sign in through the directory or company login (otherwise a manager could set an admin&#39;s password and sign in as admin).</li>
 <li><strong>Privileged groups</strong> are never granted, not even when a group in a released OU is itself (nested) a member of, for example, Domain Admins; such groups are not offered.</li>
 </ul>
+<h2 id="new-employee-notice">New employee notice</h2>
+<p>HR reports new employees; OpenExclusa passes the notice to the responsible unit head, the head ticks the permissions, and IT explicitly accepts every request before an account is created. A notice alone never grants anything.</p>
+<p><strong>Flow</strong></p>
+<ol>
+<li><strong>Enter</strong> (Notices › New notice): name, first working day, fixed term, job title, personnel number, unit. IT can enter on behalf of HR (for example from an email) and notes the source.</li>
+<li><strong>Checks:</strong> required fields, date rules (first day at most 60 days back, two years ahead; fixed term after it), no addresses in names. Possible <strong>duplicates</strong> (same personnel number, or same name with start dates at most 31 days apart) are held.</li>
+<li><strong>Assignment:</strong> from the unit upwards, the first level that has a head with an active account today is responsible (if none today, the one on the first working day). All heads of that level get an email with a link.</li>
+<li><strong>Head&#39;s form</strong> (Requests › Choose permissions): HR&#39;s details are fixed. Below are the template&#39;s standard set and the <strong>selectable permissions</strong> of the head&#39;s own units as tick boxes, plus <strong>special requests</strong> with a reason. The head does not see the personnel number. Submit, pass up, or return to IT (&#34;not responsible&#34;, &#34;details wrong&#34;).</li>
+<li><strong>IT</strong> (Requests › request): per item <code>=</code> already in the template, <code>+</code> beyond it, <code>!</code> special request or problem (group missing, outside the releases, privileged). Accept each item or remove it with a note; special requests need a note of approval and can be given a group. Then <strong>Accept</strong>, <strong>Query</strong> or <strong>Decline</strong>; internal notes are IT only.</li>
+<li><strong>Create account:</strong> from an accepted request, prefilled with template and accepted items. The request closes with the account, also when creation waits for a second person (four eyes). The joiner record names the notice, its source, who entered, submitted and accepted, the accepted and removed items and the personnel number.</li>
+</ol>
+<p><strong>To clarify</strong> (Notices, IT queue): unit unknown, no head entered, possible duplicate (both side by side: &#34;same person, discard&#34; or &#34;different person, assign&#34;), release by IT switched on, returned by the head. Assign, discard (with a reason) or cancel.</p>
+<p><strong>Deadlines:</strong> the head has five days from assignment, at most until seven days before the first working day (otherwise until tomorrow, &#34;urgent&#34;). Then at most two reminders three days apart, then the request goes once per level to the next head up (copy to IT). Without a higher head it stays overdue on &#34;Today&#34;.</p>
+<p><strong>Setting up (admin):</strong> map the HR group to the role &#34;HR&#34;; enter the heads of the units (deputies as a second head with a period); under Notices create the <strong>selectable permissions per unit</strong> (each entry a group from an OU released for changes, never privileged) and give shared mailboxes a unit; review the <strong>settings</strong>: release of every notice by IT, joiners without a notice, deadlines, passing up, retention. Emails to heads can be switched off under Administration › Mail.</p>
+<p><strong>Link in the email:</strong> leads to the request in the right tenant and requires the normal sign-in; it is not a key. Anyone not responsible sees &#34;not found&#34;.</p>
+<p><strong>Retention:</strong> notices lose their content 90 days after completion (discarded and cancelled ones after 30), requests lose names and free texts after 12 months; number, status, unit and account ID remain, the evidence is in the record. This also applies to requests from before 0.10.0.</p>
+<p><strong>Limits in 0.10.0:</strong> entry only via the form (no file import, no mailbox import, no interface for the DMS); approval of other units only as a note by IT; deputies are maintained by the admin; &#34;take a head over from the directory&#34; is still missing; responsible levels depend on stored DNs (after a rename in AD, save the head again).</p>
 <h2 id="records-dms-and-ticket-system">Records, DMS and ticket system</h2>
 <p>Every onboarding, move and offboarding produces a <strong>record</strong> as a PDF: who, what, when, in which OU, which groups were added or removed, which orders went to service providers, the reason, both people under four eyes, and the request number if there was one. Planned operations get their record when they run. Passwords never appear. Each PDF carries a checksum (SHA-256) of its content.</p>
 <ul>
@@ -126,7 +145,7 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <li><strong>Audit chain anchor:</strong> the operator downloads an anchor under Administration › Installation (number and hash of the last entry, with checksum and signature) and keeps it elsewhere. Later the check (in the interface or with <code>openexclusa audit-pruefen -anker file -schluessel /etc/openexclusa/schluessel</code>) shows whether the audit log is unchanged up to that point. Someone who can change the database as owner could recompute the chain; the anchor kept elsewhere reveals that.</li>
 </ul>
 <h2 id="what-the-audit-log-contains">What the audit log contains</h2>
-<p><code>ad.konto.entsperrt</code>, <code>ad.konto.kennwort_gesetzt</code>, <code>ad.konto.deaktiviert</code>, <code>ad.konto.aktiviert</code>, <code>ad.konto.angelegt</code>, <code>ad.konto.geaendert</code> (old and new values), <code>ad.konto.ablauf_gesetzt</code>, <code>ad.konto.gruppe_hinzu|gruppe_weg</code>, <code>ad.konto.wechsel</code>, <code>ad.konto.austritt</code> (also automatic, in the name of the planning person), <code>ad.vorgang.geplant|abgebrochen</code>, <code>ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler</code>, <code>ad.drosselung</code>, <code>ad.sicherheit.geaendert</code>, <code>ad.namensregel.geaendert</code>, <code>ad.leitung.*</code>, <code>ad.vorlage.*</code>, <code>ad.dienstleister.*</code>, <code>ad.auftrag.*</code>, <code>ad.postfach.*</code>, <code>ad.konten.export</code>, <code>antrag.gestellt|erledigt|abgelehnt|zurueckgezogen</code>, <code>mail.*</code>, <code>erscheinungsbild.*</code>, <code>ad.konto.fehlgeschlagen.&lt;action&gt;</code> (with error), <code>ad.freigabe.angelegt|geaendert|entfernt</code>, <code>ad.anbindung.gesetzt</code>, <code>ad.anbindung.geaendert</code> (DMS and ticket system, without keys), <code>ad.protokoll.angelegt|dms|ticket|anonymisiert</code>, <code>ad.personenakte.angesehen</code>; each with person, account (DN, logon name, objectGUID) and reason. Passwords never appear.</p>
+<p><code>ad.konto.entsperrt</code>, <code>ad.konto.kennwort_gesetzt</code>, <code>ad.konto.deaktiviert</code>, <code>ad.konto.aktiviert</code>, <code>ad.konto.angelegt</code>, <code>ad.konto.geaendert</code> (old and new values), <code>ad.konto.ablauf_gesetzt</code>, <code>ad.konto.gruppe_hinzu|gruppe_weg</code>, <code>ad.konto.wechsel</code>, <code>ad.konto.austritt</code> (also automatic, in the name of the planning person), <code>ad.vorgang.geplant|abgebrochen</code>, <code>ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler</code>, <code>ad.drosselung</code>, <code>ad.sicherheit.geaendert</code>, <code>ad.namensregel.geaendert</code>, <code>ad.leitung.*</code>, <code>ad.vorlage.*</code>, <code>ad.dienstleister.*</code>, <code>ad.auftrag.*</code>, <code>ad.postfach.*</code>, <code>ad.konten.export</code>, <code>antrag.gestellt|bei_leitung|offen|rueckfrage|angenommen|erledigt|abgelehnt|zurueckgezogen|weitergeleitet|eskaliert</code>, <code>mitteilung.erfasst|zu_klaeren|zugeordnet|berichtigt|verworfen|storniert|anonymisiert|einstellungen</code>, <code>ad.katalog.*</code>, <code>mail.*</code>, <code>erscheinungsbild.*</code>, <code>ad.konto.fehlgeschlagen.&lt;action&gt;</code> (with error), <code>ad.freigabe.angelegt|geaendert|entfernt</code>, <code>ad.anbindung.gesetzt</code>, <code>ad.anbindung.geaendert</code> (DMS and ticket system, without keys), <code>ad.protokoll.angelegt|dms|ticket|anonymisiert</code>, <code>ad.personenakte.angesehen</code>; each with person, account (DN, logon name, objectGUID) and reason. Passwords never appear.</p>
 </main>
 <footer>OpenExclusa · Garrulus IT · Licence AGPL-3.0-only</footer>
 </body>

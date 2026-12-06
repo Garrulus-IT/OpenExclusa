@@ -239,6 +239,7 @@ function Konten({ mandant, ich }: { mandant: string; ich: Ich }) {
                     <option value="admin">{t("konten.rolle_admin")}</option>
                     <option value="verwalter">{t("konten.rolle_verwalter")}</option>
                     <option value="leser">{t("konten.rolle_leser")}</option>
+                    <option value="personal">{t("konten.rolle_personal")}</option>
                     <option value="antrag">{t("konten.rolle_antrag")}</option>
                   </select>
                 </td>
@@ -1407,7 +1408,7 @@ function AnbindungFormular(p: {
                   </td>
                   <td>
                     <select aria-label={t("verz.ziel")} value={g.rolle} onChange={(e) => setzeGruppe(i, { rolle: e.target.value })}>
-                      {(["admin", "verwalter", "leser", "antrag"] as const).map((r) => (
+                      {(["admin", "verwalter", "leser", "personal", "antrag"] as const).map((r) => (
                         <option key={r} value={r}>
                           {t("konten.rolle_" + r)}
                         </option>

@@ -23,6 +23,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
@@ -75,17 +76,31 @@ func run(args []string) error {
 	ver := fs.String("version", "", "Versionsnummer, z. B. 0.1.0 (Standard: Inhalt der Datei VERSION)")
 	out := fs.String("out", "dist", "Ausgabeordner")
 	noWeb := fs.Bool("ohne-web", false, "Web-Oberfläche nicht bauen (vorhandenen Stand einbetten)")
-	sigKey := fs.String("signatur-schluessel", "", "privater Ed25519-Schlüssel (PEM, PKCS#8) für SHA256SUMS.sig; leer: nicht signieren")
+	sigKey := fs.String("signatur-schluessel", "", "privater Ed25519-Schlüssel für SHA256SUMS.sig (PEM PKCS#8 oder Base64/Hex, 32 oder 64 Byte); leer: nicht signieren")
+	showKey := fs.Bool("schluessel-zeigen", false, "nichts bauen, nur Kennung und öffentliche Zeile des -signatur-schluessel zeigen")
+	foreignKey := fs.Bool("fremder-schluessel", false, "auch mit einem Schlüssel signieren, der nicht in internal/update/schluessel.pub steht (nur für Proben)")
 	onlyCompose := fs.Bool("compose", false, "nur deploy/docker/compose.yaml aus Vorlage und Skripten neu schreiben")
 	onlySign := fs.String("nur-signieren", "", "nichts bauen, nur <ordner>/SHA256SUMS signieren (Offline-Paket, deploy/offline); braucht -signatur-schluessel")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	if *showKey {
+		if *sigKey == "" {
+			return errors.New("-schluessel-zeigen braucht -signatur-schluessel")
+		}
+		return showSigningKey(os.Stdout, *sigKey)
+	}
 	if *onlySign != "" {
 		if *sigKey == "" {
 			return errors.New("-nur-signieren braucht -signatur-schluessel")
 		}
-		return signChecksums(*onlySign, *sigKey)
+		return signChecksums(*onlySign, *sigKey, *foreignKey)
+	}
+	if *sigKey != "" {
+		// Vor dem langen Bau prüfen, ob der Schlüssel taugt.
+		if _, err := loadSigningKey(*sigKey, *foreignKey); err != nil {
+			return err
+		}
 	}
 	if *ver == "" {
 		v, err := readVersionFile("VERSION")
@@ -142,29 +157,18 @@ func run(args []string) error {
 		return err
 	}
 	if *sigKey != "" {
-		return signChecksums(*out, *sigKey)
+		return signChecksums(*out, *sigKey, *foreignKey)
 	}
 	return nil
 }
 
-// signChecksums schreibt SHA256SUMS.sig (Ed25519 über SHA256SUMS). Der
-// Schlüssel liegt nie im Repository; Garrulus IT erzeugt ihn offline.
-func signChecksums(out, keyFile string) error {
-	pemData, err := os.ReadFile(keyFile)
+// signChecksums schreibt SHA256SUMS.sig (Ed25519 über Kontext und
+// SHA256SUMS, siehe update.Nachricht). Der Schlüssel liegt nie im
+// Repository; Garrulus IT hält ihn offline.
+func signChecksums(out, keyFile string, foreign bool) error {
+	priv, err := loadSigningKey(keyFile, foreign)
 	if err != nil {
 		return err
-	}
-	blk, _ := pem.Decode(pemData)
-	if blk == nil || blk.Type != "PRIVATE KEY" {
-		return errors.New("Signaturschlüssel: kein PEM-Block PRIVATE KEY")
-	}
-	k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
-	if err != nil {
-		return fmt.Errorf("Signaturschlüssel: %w", err)
-	}
-	priv, ok := k.(ed25519.PrivateKey)
-	if !ok {
-		return errors.New("Signaturschlüssel ist kein Ed25519-Schlüssel")
 	}
 	sums, err := os.ReadFile(filepath.Join(out, "SHA256SUMS"))
 	if err != nil {
@@ -172,6 +176,99 @@ func signChecksums(out, keyFile string) error {
 	}
 	fmt.Printf("Signatur: %s (Schlüssel %s)\n", filepath.Join(out, "SHA256SUMS.sig"), update.KennungVon(priv.Public().(ed25519.PublicKey)))
 	return os.WriteFile(filepath.Join(out, "SHA256SUMS.sig"), update.Signiere(sums, priv), 0o644)
+}
+
+// showSigningKey nennt Kennung und öffentliche Zeile, ohne etwas zu
+// signieren, und ob der Schlüssel in schluessel.pub steht.
+func showSigningKey(w io.Writer, keyFile string) error {
+	priv, err := loadSigningKey(keyFile, true)
+	if err != nil {
+		return err
+	}
+	pub := priv.Public().(ed25519.PublicKey)
+	fmt.Fprintf(w, "Kennung: %s\nZeile:   ed25519:%s\n", update.KennungVon(pub), base64.StdEncoding.EncodeToString(pub))
+	if trusted(pub) {
+		fmt.Fprintln(w, "Steht in internal/update/schluessel.pub: ja")
+	} else {
+		fmt.Fprintln(w, "Steht in internal/update/schluessel.pub: NEIN")
+	}
+	return nil
+}
+
+func trusted(pub ed25519.PublicKey) bool {
+	keys, err := update.Eingebaut()
+	if err != nil {
+		return false
+	}
+	for _, k := range keys {
+		if k.Key.Equal(pub) {
+			return true
+		}
+	}
+	return false
+}
+
+// loadSigningKey liest den privaten Schlüssel: PEM (PKCS#8) oder eine Zeile
+// Base64 bzw. Hex mit 32 Byte (Seed) oder 64 Byte (Seed und öffentlicher
+// Teil, wie crypto/ed25519); ein Vorsatz „ed25519:“ ist erlaubt. Ohne foreign
+// muss der Schlüssel in schluessel.pub stehen, damit nie mit einem falschen
+// Schlüssel signiert wird.
+func loadSigningKey(keyFile string, foreign bool) (ed25519.PrivateKey, error) {
+	data, err := os.ReadFile(keyFile)
+	if err != nil {
+		return nil, err
+	}
+	priv, err := parseSigningKey(data)
+	if err != nil {
+		return nil, fmt.Errorf("Signaturschlüssel: %w", err)
+	}
+	if !foreign && !trusted(priv.Public().(ed25519.PublicKey)) {
+		return nil, fmt.Errorf("Signaturschlüssel %s steht nicht in internal/update/schluessel.pub; falscher Schlüssel?", update.KennungVon(priv.Public().(ed25519.PublicKey)))
+	}
+	return priv, nil
+}
+
+func parseSigningKey(data []byte) (ed25519.PrivateKey, error) {
+	if blk, _ := pem.Decode(data); blk != nil {
+		if blk.Type != "PRIVATE KEY" {
+			return nil, fmt.Errorf("PEM-Block %q, erwartet PRIVATE KEY (PKCS#8)", blk.Type)
+		}
+		k, err := x509.ParsePKCS8PrivateKey(blk.Bytes)
+		if err != nil {
+			return nil, err
+		}
+		priv, ok := k.(ed25519.PrivateKey)
+		if !ok {
+			return nil, errors.New("kein Ed25519-Schlüssel")
+		}
+		return priv, nil
+	}
+	txt := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(string(data), "\ufeff"), "ed25519:"))
+	if strings.ContainsAny(txt, "\r\n") {
+		return nil, errors.New("weder PEM noch eine einzelne Zeile Base64/Hex")
+	}
+	var raw []byte
+	if b, err := hex.DecodeString(txt); err == nil && (len(b) == ed25519.SeedSize || len(b) == ed25519.PrivateKeySize) {
+		raw = b
+	} else if b, err := base64.StdEncoding.DecodeString(txt); err == nil {
+		raw = b
+	} else if b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(txt, "=")); err == nil {
+		raw = b
+	} else {
+		return nil, errors.New("weder PEM noch Base64/Hex")
+	}
+	switch len(raw) {
+	case ed25519.SeedSize:
+		return ed25519.NewKeyFromSeed(raw), nil
+	case ed25519.PrivateKeySize:
+		priv := ed25519.NewKeyFromSeed(raw[:ed25519.SeedSize])
+		if !priv.Public().(ed25519.PublicKey).Equal(ed25519.PublicKey(raw[ed25519.SeedSize:])) {
+			return nil, errors.New("öffentlicher Teil passt nicht zum privaten")
+		}
+		return priv, nil
+	default:
+		return nil, fmt.Errorf("%d Byte, erwartet 32 oder 64", len(raw))
+	}
 }
 
 // writeSBOM schreibt die Stückliste (CycloneDX, tools/sbom) neben

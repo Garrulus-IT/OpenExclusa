@@ -106,6 +106,37 @@ test("Eva Fuchs stellt Anträge, sieht aber kein AD", async () => {
   assert.ok(JSON.stringify(a).includes("Lena"), JSON.stringify(a).slice(0, 300));
 });
 
+test("Eva meldet einen Eintritt: Rechte wie bei aus dem Verzeichnis, Häkchen aus dem Katalog", async () => {
+  await alsPerson("Eva Fuchs");
+  await p.goto(BASE + "/antraege");
+  await p.click("button.klein >> text=Eintritt melden");
+  await p.fill("form.formular input >> nth=0", "Tim");
+  await p.fill("form.formular input >> nth=1", "Tester");
+  const beginn = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  await p.fill("form.formular input[type=date] >> nth=0", beginn);
+  await p.selectOption("form.formular select", { label: "Beispiel GmbH › Mitarbeitende › Vertrieb" });
+  // Vorschlag beim Tippen: nur Konten unter den Einheiten, die Eva leitet.
+  await p.fill("form.formular input[role=combobox]", "jon");
+  await p.waitForSelector('[role=option] >> text=Jonas Wolf');
+  await bild("eintritt-kollege");
+  await p.click('[role=option] >> text=Jonas Wolf');
+  await p.waitForSelector("text=Gewählt: Jonas Wolf (jonas.wolf)");
+  // Häkchen: was Vertrieb vergibt, nichts von Technik.
+  await p.waitForSelector("form.formular fieldset.haken-gruppe");
+  const haken = await p.locator("form.formular fieldset.haken-gruppe label").allTextContents();
+  assert.ok(haken.some((x) => x.includes("Info")) && !haken.some((x) => x.includes("Technik")), haken.join(" | "));
+  await p.locator("form.formular fieldset.haken-gruppe input[type=checkbox]").first().check();
+  await bild("eintritt-haeken");
+  await p.click("form.formular button.knopf.voll");
+  await p.waitForSelector("text=Tim Tester");
+  const liste = json(await api("GET", `/api/v1/antraege/${mandant}`)).antraege;
+  const tim = liste.find((a) => a.daten.nachname === "Tester");
+  assert.ok(tim && tim.positionen === 1 && tim.daten.wie_konto === "jonas.wolf", JSON.stringify(tim));
+  // Fremde Konten (Technik) schlägt die Suche nicht vor.
+  const fremd = json(await api("GET", `/api/v1/antraege/${mandant}/kollegen?q=${encodeURIComponent("a")}a`)).kollegen;
+  assert.ok(fremd.every((k) => k.einheit.includes("Vertrieb")), JSON.stringify(fremd));
+});
+
 test("Sam Service entsperrt ein Konto im Beispiel-AD", async () => {
   await alsPerson("Sam Service");
   const k = await konto("mira.specht");
@@ -133,6 +164,109 @@ test("Robin Prüfer bestätigt den Austritt, den Sam beantragt hat", async () =>
   assert.equal(r.status, 200, r.text);
   const k = json(await api("GET", `/api/v1/ad/${mandant}/konten/${(await konto("paul.reh")).id}`));
   assert.ok((k.konto ?? k).laeuft_ab ?? (k.konto ?? k).ablauf, JSON.stringify(k).slice(0, 300));
+});
+
+// Eintrittsmeldung, ganzer Weg in der Oberfläche: HR erfasst,
+// Leitung reicht ein, IT fragt zurück, Leitung antwortet, IT nimmt mit einer
+// Streichung an, Konto angelegt, Protokoll zeigt Mitteilung und Annahme.
+const bilder = process.env.OPENEXCLUSA_DEMO_BILDER;
+const bild = async (name) => bilder && p.screenshot({ path: `${bilder}/${name}.png`, fullPage: true });
+
+test("Eintrittsmeldung: Pia erfasst, Eva reicht ein, Sam nimmt an und legt das Konto an", async () => {
+  await alsPerson("Pia Personal");
+  // HR landet direkt bei den Mitteilungen und sieht kein AD.
+  await p.waitForSelector("text=Eintrittsmeldungen");
+  assert.ok([403, 404].includes((await api("GET", `/api/v1/ad/${mandant}/konten?q=a`)).status));
+  await bild("mitteilungen-hr");
+  await p.fill('form.formular input >> nth=0', "Nora");
+  await p.fill('form.formular input >> nth=1', "Neumann");
+  const beginn = new Date(Date.now() + 25 * 86400000).toISOString().slice(0, 10);
+  await p.fill('form.formular input[type=date] >> nth=0', beginn);
+  await p.fill('form.formular input >> nth=4', "Innendienst");
+  await p.fill('form.formular input >> nth=5', "40999");
+  await p.selectOption("form.formular select", { label: "Beispiel GmbH › Mitarbeitende › Vertrieb" });
+  await p.click("form.formular button.knopf.voll");
+  await p.waitForSelector("text=der Leitung zugewiesen");
+  const ms = json(await api("GET", `/api/v1/mitteilungen/${mandant}`)).mitteilungen;
+  const nora = ms.find((m) => m.daten.nachname === "Neumann");
+  assert.equal(nora.vorgang, "bei_leitung", JSON.stringify(nora));
+  // Die mögliche Dublette aus dem Bau der Demo sieht HR als „zu klären“.
+  assert.ok(ms.some((m) => m.status === "zu_klaeren"), JSON.stringify(ms).slice(0, 200));
+
+  await alsPerson("Eva Fuchs");
+  await p.click("text=Berechtigungen wählen >> nth=0");
+  await p.waitForSelector("text=Von HR gemeldet");
+  // Eva kann mehrere Vorgänge haben: den von Nora öffnen.
+  const evaListe = json(await api("GET", `/api/v1/antraege/${mandant}?status=bei_leitung`)).antraege;
+  const antrag = evaListe.find((a) => a.daten.nachname === "Neumann");
+  assert.ok(antrag && antrag.handeln, JSON.stringify(evaListe).slice(0, 300));
+  await p.goto(BASE + "/antraege/" + antrag.id);
+  await p.waitForSelector("text=Von HR gemeldet");
+  assert.ok(!(await p.content()).includes("40999"), "Personalnummer im Formular der Leitung");
+  await bild("vorgang-leitung");
+  await p.check("label:has-text('Zugang von unterwegs (VPN)') input");
+  await p.check("label:has-text('Info') input");
+  await p.click("text=Sonderwunsch hinzufügen");
+  await p.fill(".sonderwunsch input >> nth=0", "Laufwerk Technik (T:) lesen");
+  await p.fill(".sonderwunsch input >> nth=1", "Stimmt Angebote mit der Technik ab");
+  await p.click("text=Weiter zur Zusammenfassung");
+  await p.waitForSelector(".zusammenfassung");
+  await bild("vorgang-leitung-zusammenfassung");
+  await p.click("button:has-text('Einreichen')");
+  await p.waitForSelector("text=Eingereicht. Die IT ist informiert.");
+
+  await alsPerson("Sam Service");
+  await p.goto(BASE + "/antraege/" + antrag.id);
+  await p.waitForSelector("text=Prüfen und annehmen");
+  await p.click("button:has-text('Rückfrage') >> nth=0");
+  await p.fill(".it-bearbeitung textarea", "Wofür genau das Laufwerk der Technik?");
+  await p.click("text=Rückfrage senden");
+  await p.waitForSelector("text=Rückfrage gesendet.");
+
+  await alsPerson("Eva Fuchs");
+  await p.goto(BASE + "/antraege/" + antrag.id);
+  await p.waitForSelector("text=Rückfrage der IT");
+  await p.fill("textarea[required]", "Für die gemeinsamen Angebote mit der Technik, nur lesen.");
+  await p.click("text=Weiter zur Zusammenfassung");
+  await p.click("button:has-text('Einreichen')");
+  await p.waitForSelector("text=Eingereicht. Die IT ist informiert.");
+
+  await alsPerson("Sam Service");
+  await p.goto(BASE + "/antraege/" + antrag.id);
+  await p.waitForSelector("text=Über die Vorlage hinaus");
+  await bild("vorgang-it");
+  const pos = json(await api("GET", `/api/v1/antraege/${mandant}/${antrag.id}/verlauf`)).positionen;
+  assert.equal(pos.length, 3, JSON.stringify(pos));
+  for (const x of pos) {
+    const zeile = p.locator(".positionen li", { hasText: x.name || x.text });
+    if (x.herkunft === "sonderwunsch") {
+      await zeile.locator("label:has-text('gestrichen') input").check();
+      await zeile.locator("input:not([type=radio])").fill("Lesezugriff gibt die Technik selbst frei");
+    } else {
+      await zeile.locator("label:has-text('angenommen') input").check();
+    }
+  }
+  await p.click("button:has-text('Annehmen')");
+  await p.waitForSelector("text=Angenommen. Jetzt das Konto anlegen.");
+  await p.click("button:has-text('Konto anlegen')");
+  await p.waitForSelector("text=Vorbelegt aus Antrag");
+  // Vorlage und angenommene Positionen kommen nach dem Abgleich ins Formular.
+  await p.waitForSelector(".abgleich", { timeout: 30000 });
+  await p.waitForFunction(() => document.querySelectorAll("form.formular input[type=checkbox]:checked").length >= 3, null, { timeout: 30000 });
+  await bild("eintritt-aus-antrag");
+  await p.click("form.formular button.knopf.voll");
+  await p.waitForSelector("text=angelegt", { timeout: 30000 });
+  const fertig = json(await api("GET", `/api/v1/antraege/${mandant}/${antrag.id}`)).antrag;
+  assert.equal(fertig.status, "erledigt", JSON.stringify(fertig));
+  const k = await konto("nora.neumann");
+  assert.ok(k, "Konto fehlt");
+  const liste = json(await api("GET", `/api/v1/ad/${mandant}/protokolle?konto=${k.id}`));
+  const erstes = (liste.protokolle ?? [])[0];
+  assert.ok(erstes, JSON.stringify(liste).slice(0, 300));
+  const text = JSON.stringify(json(await api("GET", `/api/v1/ad/${mandant}/protokolle/${erstes.id}`)));
+  assert.ok(text.includes("mitteilung") && text.includes("angenommen_von") && text.includes("gestrichen"), text.slice(0, 600));
+  // Vorlage plus angenommene Positionen, ohne den gestrichenen Sonderwunsch.
+  assert.ok(text.includes("VPN") && text.includes("Postfach info") && !text.includes("CN=Laufwerk Technik"), text.slice(0, 1500));
 });
 
 test("Zurücksetzen: frischer Stand", async () => {

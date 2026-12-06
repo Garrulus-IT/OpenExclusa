@@ -180,6 +180,7 @@ const PERSONEN = [
   { email: "sam.service@beispiel.example", name: "Sam Service", rolle: "First Level (Verwalter): Konten anlegen, entsperren, Austritte", role: "first level (manager): create accounts, unlock, exits", recht: "verwalter" },
   { email: "robin.pruefer@beispiel.example", name: "Robin Prüfer", rolle: "Verwalter, bestätigt Austritte (Vier-Augen)", role: "manager, confirms exits (four eyes)", recht: "verwalter" },
   { email: "eva.fuchs@beispiel.example", name: "Eva Fuchs", rolle: "Leitung Vertrieb: stellt Anträge", role: "head of sales: files requests", recht: "antrag" },
+  { email: "pia.personal@beispiel.example", name: "Pia Personal", rolle: "HR: meldet Einstellungen", role: "HR: reports new employees", recht: "personal" },
 ];
 
 function tag(n) {
@@ -246,6 +247,20 @@ async function personen(basis, ad) {
   await admin.rufe("POST", `/api/v1/ad/${mandant}/postfaecher`, { name: "Info", adresse: "info@beispiel.example", gruppe_id: g("Postfach info") });
   await admin.rufe("POST", `/api/v1/ad/${mandant}/postfaecher`, { name: "Buchhaltung", adresse: "buchhaltung@beispiel.example", gruppe_id: g("Postfach buchhaltung") });
 
+  log("Katalog wählbarer Berechtigungen");
+  const katalog = [
+    { einheit: ad.ous.vertrieb, art: "programm", name: "Kundenverwaltung (CRM)", beschreibung: "Angebote und Kontakte", gruppe: "CRM Benutzer" },
+    { einheit: ad.ous.vertrieb, art: "laufwerk", name: "Laufwerk Vertrieb (V:)", beschreibung: "Ablage des Vertriebs", gruppe: "Laufwerk Vertrieb" },
+    { einheit: ad.ous.vertrieb, art: "sonstiges", name: "Zugang von unterwegs (VPN)", beschreibung: "für den Außendienst", gruppe: "VPN" },
+    { einheit: ad.ous.technik, art: "laufwerk", name: "Laufwerk Technik (T:)", beschreibung: "Ablage der Technik", gruppe: "Laufwerk Technik" },
+    { einheit: ad.ous.technik, art: "sonstiges", name: "Zugang von unterwegs (VPN)", beschreibung: "Rufbereitschaft", gruppe: "VPN" },
+  ];
+  for (const k of katalog) {
+    await admin.rufe("POST", `/api/v1/ad/${mandant}/katalog`, { einheit_id: ou(k.einheit), art: k.art, name: k.name, beschreibung: k.beschreibung, gruppe_id: g(k.gruppe) });
+  }
+  const pf = (await admin.rufe("GET", `/api/v1/ad/${mandant}/postfaecher`)).postfaecher;
+  await admin.rufe("PATCH", `/api/v1/ad/${mandant}/postfaecher/${pf.find((p) => p.name === "Info").id}`, { einheit_id: ou(ad.ous.vertrieb) });
+
   log("Personen melden sich an, Anträge und Vorgänge");
   const sitzungen = {};
   for (const p of PERSONEN.slice(1)) {
@@ -259,6 +274,36 @@ async function personen(basis, ad) {
     daten: { vorname: "Lena", nachname: "Lang", beginn: tag(21), ou_id: ou(ad.ous.vertrieb), titel: "Innendienst", wie_konto: "mira.specht", bemerkung: "Bitte mit Zugriff auf das Postfach info@" },
   });
   const sam = sitzungen["sam.service@beispiel.example"];
+
+  // Eintrittsmeldungen von HR: eine mögliche Dublette (zu
+  // klären), eine bei der Leitung, eine eingereicht mit Sonderwunsch, eine
+  // angenommen.
+  const pia = sitzungen["pia.personal@beispiel.example"];
+  const melde = async (vorname, nachname, beginn, titel, extra = {}) =>
+    pia.rufe("POST", `/api/v1/mitteilungen/${mandant}`, {
+      daten: { vorname, nachname, beginn: tag(beginn), titel, ...extra },
+      einheit_id: ou(ad.ous.vertrieb),
+    });
+  await melde("Lena", "Lang", 22, "Innendienst", { personalnummer: "40123" });
+  await melde("Jonas", "Berg", 28, "Außendienst", { befristet_bis: tag(28 + 365), personalnummer: "40124" });
+  const sofia = await melde("Sofia", "Wolf", 4, "Innendienst", { personalnummer: "40125" });
+  const tim = await melde("Tim", "Kern", 35, "Außendienst", { personalnummer: "40126" });
+  const angebot = async (id) => (await eva.rufe("GET", `/api/v1/antraege/${mandant}/${id}/formular`)).angebot;
+  const nimm = (liste, name) => liste.find((e) => e.name === name).id;
+  const aS = await angebot(sofia.antrag_id);
+  await eva.rufe("POST", `/api/v1/antraege/${mandant}/${sofia.antrag_id}/einreichen`, {
+    positionen: [nimm(aS, "Info"), nimm(aS, "Zugang von unterwegs (VPN)")],
+    sonderwuensche: [{ text: "Lesezugriff Laufwerk Technik (T:)", begruendung: "Stimmt Angebote mit der Technik ab" }],
+    daten: { telefon: "+49 30 1234-219" },
+  });
+  const aT = await angebot(tim.antrag_id);
+  await eva.rufe("POST", `/api/v1/antraege/${mandant}/${tim.antrag_id}/einreichen`, { positionen: [nimm(aT, "Zugang von unterwegs (VPN)")] });
+  const tPos = (await sam.rufe("GET", `/api/v1/antraege/${mandant}/${tim.antrag_id}/verlauf`)).positionen;
+  await sam.rufe("POST", `/api/v1/antraege/${mandant}/${tim.antrag_id}/annehmen`, {
+    positionen: tPos.map((p) => ({ id: p.id, entscheidung: "angenommen" })),
+    antwort: "Konto folgt zum ersten Arbeitstag.",
+  });
+
   const konto = async (login) => (await sam.rufe("GET", `/api/v1/ad/${mandant}/konten?q=${login}`)).konten[0].id;
   // Geplanter Wechsel in einem Monat, und ein Austritt, der auf die zweite Person wartet.
   await sam.rufe("POST", `/api/v1/ad/${mandant}/konten/${await konto("ole.brandt")}/wechsel`, { ou_id: ou(ad.ous.vertrieb), datum: tag(30), gruppen_abgleichen: true });

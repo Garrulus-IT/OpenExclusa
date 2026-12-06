@@ -52,6 +52,14 @@ type Antrag struct {
 	GestelltVon    string `json:"gestellt_von,omitempty"`
 	EntschiedenVon string `json:"entschieden_von,omitempty"`
 	Antwort        string `json:"antwort,omitempty"`
+	// Aus einer Eintrittsmeldung von HR (ab 0.10.0).
+	Mitteilung     int64    `json:"mitteilung,omitempty"`
+	Quelle         string   `json:"quelle,omitempty"`
+	ErfasstVon     string   `json:"erfasst_von,omitempty"`
+	EingereichtVon string   `json:"eingereicht_von,omitempty"`
+	AngenommenVon  string   `json:"angenommen_von,omitempty"`
+	Angenommen     []string `json:"angenommen,omitempty"`
+	Gestrichen     []string `json:"gestrichen,omitempty"`
 }
 
 // Protokoll: alles, was ins PDF kommt.
@@ -192,6 +200,35 @@ func (p Protokoll) PDF() []byte {
 		if a.Antwort != "" {
 			d.punkt("Antwort: " + a.Antwort)
 		}
+		if a.Mitteilung > 0 {
+			t := "Eintrittsmeldung Nr. " + strconv.FormatInt(a.Mitteilung, 10)
+			if a.Quelle != "" {
+				t += " (" + quelleText(a.Quelle) + ")"
+			}
+			if a.ErfasstVon != "" {
+				t += ", erfasst von " + a.ErfasstVon
+			}
+			d.punkt(t)
+		}
+		if a.EingereichtVon != "" || a.AngenommenVon != "" {
+			t := ""
+			if a.EingereichtVon != "" {
+				t = "Eingereicht von " + a.EingereichtVon
+			}
+			if a.AngenommenVon != "" {
+				if t != "" {
+					t += ", "
+				}
+				t += "angenommen von " + a.AngenommenVon
+			}
+			d.punkt(t)
+		}
+		for _, x := range a.Angenommen {
+			d.punkt("Angenommen: " + x)
+		}
+		for _, x := range a.Gestrichen {
+			d.punkt("Gestrichen: " + x)
+		}
 	}
 
 	if len(p.Inhalt.Schritte) > 0 || p.Inhalt.Von != "" || len(p.Inhalt.GruppenDazu)+len(p.Inhalt.GruppenWeg) > 0 {
@@ -294,4 +331,18 @@ func firstNonEmpty(s ...string) string {
 		}
 	}
 	return ""
+}
+
+func quelleText(q string) string {
+	switch {
+	case strings.HasPrefix(q, "maske"):
+		return "Erfassung" + strings.TrimPrefix(q, "maske")
+	case strings.HasPrefix(q, "import"):
+		return "Datei" + strings.TrimPrefix(q, "import")
+	case strings.HasPrefix(q, "postfach"):
+		return "Postfach" + strings.TrimPrefix(q, "postfach")
+	case strings.HasPrefix(q, "api"):
+		return "Schnittstelle" + strings.TrimPrefix(q, "api")
+	}
+	return q
 }

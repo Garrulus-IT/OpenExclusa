@@ -1,4 +1,4 @@
-# Handbook (0.9.1)
+# Handbook (0.10.0)
 
 OpenExclusa is account management in Active Directory for first-level support: find accounts, unlock them, set
 passwords, create accounts, move people between units and handle leavers, only in released organisational units (OUs)
@@ -9,7 +9,8 @@ operation are covered in `installation.md` and `betrieb.md` (German).
 
 | Role | may |
 | --- | --- |
-| Requester (managers) | file requests (joiner, leaver, change) and see their own requests; no access to the directory |
+| Requester (managers) | file requests (joiner, leaver, change) and see their own requests; as head of a unit request permissions for new employee notices; no access to the directory |
+| HR | enter, correct (until the manager has submitted) and cancel new employee notices and see their status; no requests, items or directory data |
 | Reader | view accounts, OUs, operations and orders |
 | Manager (first level) | also unlock, set passwords, disable, enable, create and maintain accounts, move accounts, handle leavers, only in OUs released for "change"; handle requests, tick off orders, confirm other people's requests (four eyes) |
 | Admin | also directory connection, releases, templates, unit heads, logon name rule, four eyes and throttling, service providers, shared mailboxes, mail of the tenant, branding, OpenExclusa accounts and roles, audit log |
@@ -82,10 +83,13 @@ and the key itself. Details and offline operation in `deploy/docker/LIESMICH.md`
   the request on "Today" (OU and groups by name, old → new for details) and confirms or rejects. It runs in the name
   of the confirming person, with all checks. A password is never stored: the second person gets a new one, shown
   once. Requests expire after seven days.
-- **Requests:** managers file joiners, leavers or changes and only see their own. Managers in first level see the
-  open ones under "Requests". For a joiner, "create account" opens "New account" prefilled from the request; once
-  created, the request is done. Rejecting needs a reason. Requesters get a mail when their request is done or
-  rejected.
+- **Requests:** managers file joiners, leavers or changes and only see their own. First level sees the submitted
+  ones under "Requests". A joiner is **accepted** first; only then does "create account" open "New account" prefilled
+  from the request; once created, the request is done. Queries and rejections need a text. Requesters get a mail when
+  their request is done or rejected. For a joiner the manager ticks what their unit grants (catalogue and shared
+  mailboxes, as with a new employee notice); anything else goes into the free text below. "Same rights as" suggests
+  accounts while typing (from two characters, only below the units the manager heads today; IT searches all released
+  OUs). With ticked items, IT opens the case and decides per item. Joiners from a new employee notice: see below.
 - **Accounts without request:** accounts created in the last 90 days without a completed joiner request, with the
   responsible unit head to ask.
 - **Orders:** what went to service providers is listed on "Today" and in the account; tick it off when done. Manual
@@ -99,6 +103,55 @@ and the key itself. Details and offline operation in `deploy/docker/LIESMICH.md`
   admin's password and sign in as admin).
 - **Privileged groups** are never granted, not even when a group in a released OU is itself (nested) a member of,
   for example, Domain Admins; such groups are not offered.
+
+## New employee notice
+
+HR reports new employees; OpenExclusa passes the notice to the responsible unit head, the head ticks the permissions,
+and IT explicitly accepts every request before an account is created. A notice alone never grants anything.
+
+**Flow**
+
+1. **Enter** (Notices › New notice): name, first working day, fixed term, job title, personnel number, unit. IT can
+   enter on behalf of HR (for example from an email) and notes the source.
+2. **Checks:** required fields, date rules (first day at most 60 days back, two years ahead; fixed term after it), no
+   addresses in names. Possible **duplicates** (same personnel number, or same name with start dates at most 31 days
+   apart) are held.
+3. **Assignment:** from the unit upwards, the first level that has a head with an active account today is responsible
+   (if none today, the one on the first working day). All heads of that level get an email with a link.
+4. **Head's form** (Requests › Choose permissions): HR's details are fixed. Below are the template's standard set and
+   the **selectable permissions** of the head's own units as tick boxes, plus **special requests** with a reason. The
+   head does not see the personnel number. Submit, pass up, or return to IT ("not responsible", "details wrong").
+5. **IT** (Requests › request): per item `=` already in the template, `+` beyond it, `!` special request or problem
+   (group missing, outside the releases, privileged). Accept each item or remove it with a note; special requests need
+   a note of approval and can be given a group. Then **Accept**, **Query** or **Decline**; internal notes are IT only.
+6. **Create account:** from an accepted request, prefilled with template and accepted items. The request closes with
+   the account, also when creation waits for a second person (four eyes). The joiner record names the notice, its
+   source, who entered, submitted and accepted, the accepted and removed items and the personnel number.
+
+**To clarify** (Notices, IT queue): unit unknown, no head entered, possible duplicate (both side by side: "same person,
+discard" or "different person, assign"), release by IT switched on, returned by the head. Assign, discard (with a
+reason) or cancel.
+
+**Deadlines:** the head has five days from assignment, at most until seven days before the first working day
+(otherwise until tomorrow, "urgent"). Then at most two reminders three days apart, then the request goes once per
+level to the next head up (copy to IT). Without a higher head it stays overdue on "Today".
+
+**Setting up (admin):** map the HR group to the role "HR"; enter the heads of the units (deputies as a second head with
+a period); under Notices create the **selectable permissions per unit** (each entry a group from an OU released for
+changes, never privileged) and give shared mailboxes a unit; review the **settings**: release of every notice by IT,
+joiners without a notice, deadlines, passing up, retention. Emails to heads can be switched off under
+Administration › Mail.
+
+**Link in the email:** leads to the request in the right tenant and requires the normal sign-in; it is not a key.
+Anyone not responsible sees "not found".
+
+**Retention:** notices lose their content 90 days after completion (discarded and cancelled ones after 30), requests
+lose names and free texts after 12 months; number, status, unit and account ID remain, the evidence is in the record.
+This also applies to requests from before 0.10.0.
+
+**Limits in 0.10.0:** entry only via the form (no file import, no mailbox import, no interface for the DMS); approval of
+other units only as a note by IT; deputies are maintained by the admin; "take a head over from the directory" is still
+missing; responsible levels depend on stored DNs (after a rename in AD, save the head again).
 
 ## Records, DMS and ticket system
 
@@ -200,7 +253,8 @@ back up as in `installation.md`, step 4.
 `ad.vorgang.geplant|abgebrochen`, `ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`,
 `ad.drosselung`, `ad.sicherheit.geaendert`, `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`,
 `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`, `ad.konten.export`,
-`antrag.gestellt|erledigt|abgelehnt|zurueckgezogen`, `mail.*`, `erscheinungsbild.*`,
+`antrag.gestellt|bei_leitung|offen|rueckfrage|angenommen|erledigt|abgelehnt|zurueckgezogen|weitergeleitet|eskaliert`,
+`mitteilung.erfasst|zu_klaeren|zugeordnet|berichtigt|verworfen|storniert|anonymisiert|einstellungen`, `ad.katalog.*`, `mail.*`, `erscheinungsbild.*`,
 `ad.konto.fehlgeschlagen.<action>` (with error), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`,
 `ad.anbindung.geaendert` (DMS and ticket system, without keys), `ad.protokoll.angelegt|dms|ticket|anonymisiert`, `ad.personenakte.angesehen`;
 each with person, account (DN, logon name, objectGUID) and reason. Passwords never appear.

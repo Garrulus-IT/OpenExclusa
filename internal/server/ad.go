@@ -733,6 +733,8 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 		ZugangAnPerson bool `json:"zugang_an_person"`
 		// Nummer aus dem Nummernkreis, die der Vorschlag benutzt hat.
 		Nummer *int64 `json:"nummer"`
+		// Antrag, aus dem das Konto entsteht (muss angenommen sein).
+		Antrag string `json:"antrag_id"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -778,6 +780,16 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 	if !c.inScope(ou.DN, true) {
 		adFail(w, "ad anlegen", ad.ErrOutside)
 		return
+	}
+	if in.Antrag != "" {
+		if !uuidPattern.MatchString(in.Antrag) {
+			writeError(w, http.StatusBadRequest, "Ungültige ID.")
+			return
+		}
+		if err := s.requireAcceptedRequest(r.Context(), sess.UserID, c.Tenant, in.Antrag); err != nil {
+			writeDBError(w, "ad anlegen", err)
+			return
+		}
 	}
 	if s.gateWrite(w, r, c, "anlegen", ad.Account{}, in) {
 		return
@@ -839,6 +851,9 @@ func (s *Server) handleADCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.ZugangAnPerson && a.Mail != "" {
 		s.notifyAccess(context.WithoutCancel(r.Context()), c.Tenant, "", a.Name, a.Login, a.UPN, a.Mail, true)
+	}
+	if in.Antrag != "" {
+		s.finishRequestAfterCreate(context.WithoutCancel(r.Context()), sess.UserID, c.Tenant, in.Antrag, a.GUID, false)
 	}
 	out := map[string]any{"konto": a}
 	if generated != "" {

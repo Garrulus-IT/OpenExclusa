@@ -475,6 +475,11 @@ type abgleichZeile struct {
 	Herkunft string `json:"herkunft,omitempty"`
 	GruppeID string `json:"gruppe_id,omitempty"`
 	Hinweis  string `json:"hinweis,omitempty"`
+	// Position eines Antrags aus einer Mitteilung (je Position entscheidet die IT).
+	Position     string `json:"position_id,omitempty"`
+	Art          string `json:"art,omitempty"`
+	Begruendung  string `json:"begruendung,omitempty"`
+	Entscheidung string `json:"entscheidung,omitempty"`
 }
 
 // handleRequestCompare: Antrag gegen die wirksame Vorlage der Ziel-OU zum
@@ -542,6 +547,44 @@ func (s *Server) handleRequestCompare(w http.ResponseWriter, r *http.Request) {
 			rows = append(rows, abgleichZeile{Zeichen: "!", Feld: f, Antrag: a, Vorlage: v.Wert, Herkunft: v.Herkunft})
 		}
 	}
+	// Positionen (Antrag aus einer Mitteilung): je Position =, + oder !.
+	var positions []positionOut
+	s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		var err error
+		positions, err = loadPositions(r.Context(), tx, id, true)
+		return err
+	})
+	for _, p := range positions {
+		row := abgleichZeile{Feld: "position", Position: p.ID, Art: p.Art, Antrag: firstNonEmpty(p.Name, p.Text), Begruendung: p.Begruendung,
+			Entscheidung: p.Entscheidung, GruppeID: p.Gruppe}
+		switch {
+		case p.Herkunft == "sonderwunsch" && len(p.gruppe) != 16:
+			row.Zeichen, row.Hinweis = "!", "sonderwunsch"
+		default:
+			e, err := c.dir.ByGUID(p.gruppe, []string{"objectClass"})
+			priv, perr := "", error(nil)
+			if err == nil {
+				priv, perr = c.dir.GroupPrivileged(p.gruppe)
+			}
+			switch {
+			case err != nil:
+				row.Zeichen, row.Hinweis = "!", "nicht_gefunden"
+			case !c.inScope(e.DN, true):
+				row.Zeichen, row.Hinweis = "!", "ausserhalb"
+			case perr != nil || priv != "":
+				row.Zeichen, row.Hinweis = "!", "privilegiert"
+			case tplHas(tpl, p.gruppe):
+				row.Zeichen = "="
+				same++
+			default:
+				row.Zeichen = "+"
+			}
+			if p.Herkunft == "sonderwunsch" && row.Zeichen != "!" {
+				row.Hinweis = "sonderwunsch"
+			}
+		}
+		rows = append(rows, row)
+	}
 	// Gruppen aus dem Antrag (Namen als Text) gegen die Vorlage.
 	all, _ := c.dir.Groups(c.scope(false), 1000)
 	byName := map[string]ad.Group{}
@@ -607,4 +650,13 @@ func (s *Server) handleRequestCompare(w http.ResponseWriter, r *http.Request) {
 	}
 	out["zeilen"], out["gleich"] = rows, same
 	writeJSON(w, http.StatusOK, out)
+}
+
+func tplHas(t wirksameVorlage, g []byte) bool {
+	for _, x := range t.groupsBinary {
+		if string(x) == string(g) {
+			return true
+		}
+	}
+	return false
 }

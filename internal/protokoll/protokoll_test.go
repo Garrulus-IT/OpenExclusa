@@ -99,7 +99,7 @@ func tlsZiel(t *testing.T, h http.Handler) (Ziel, *httptest.Server) {
 		}}, srv
 }
 
-func TestD3Ablegen(t *testing.T) {
+func TestDMSAblegen(t *testing.T) {
 	var blob []byte
 	var o2m map[string]any
 	mux := http.NewServeMux()
@@ -315,5 +315,30 @@ func TestChronik(t *testing.T) {
 	l, err := c.Suche(context.Background(), "Vertrieb", 5)
 	if err != nil || len(l) != 5 || l[0].Adresse == "" || q != "Vertrieb" || mandant != "firma" {
 		t.Fatalf("%v %v %q %q", l, err, q, mandant)
+	}
+}
+
+func TestPDFMitMitteilung(t *testing.T) {
+	p := beispiel()
+	p.Inhalt.Antrag = &Antrag{Nummer: 7, GestelltVon: "Pia Personal", EntschiedenVon: "Sam Service", Mitteilung: 3, Quelle: "maske (E-Mail vom 03.12.)",
+		ErfasstVon: "Pia Personal", EingereichtVon: "Eva Fuchs", AngenommenVon: "Sam Service",
+		Angenommen: []string{"Laufwerk Vertrieb", "Funktionspostfach Vertrieb"}, Gestrichen: []string{"CRM: kommt über die Vorlage"}}
+	a := p.PDF()
+	if !bytes.Equal(a, p.PDF()) {
+		t.Fatal("PDF nicht reproduzierbar")
+	}
+	var alles []byte
+	for _, s := range regexp.MustCompile(`(?s)stream\n(.*?)\nendstream`).FindAllSubmatch(a, -1) {
+		r, err := zlib.NewReader(bytes.NewReader(s[1]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, _ := io.ReadAll(r)
+		alles = append(alles, x...)
+	}
+	for _, s := range []string{`Eintrittsmeldung Nr. 3 \(Erfassung \(E-Mail vom 03.12.\)\)`, "Gestrichen: CRM", "Eingereicht von Eva Fuchs"} {
+		if !bytes.Contains(alles, []byte(s)) {
+			t.Errorf("fehlt im PDF: %s", s)
+		}
 	}
 }
