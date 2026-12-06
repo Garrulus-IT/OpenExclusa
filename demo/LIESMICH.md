@@ -43,6 +43,11 @@ verdichtet (ohne Vorlagen-Datenbanken, `VACUUM FULL`, frisches WAL).
 | `_demo/demo.json` | Version, Personen, Demo-Schlüssel (alles erfunden, schützt nichts) |
 | `index.html`, `_demo/start.html`, `hilfe.js` … | Startseite und Leiste der Demo (Deutsch oder Englisch nach der Sprache des Browsers) |
 
+**Für das iPhone:** Safari hat im Service Worker wenig Stapel. PGlite läuft deshalb erst nach einem leeren Mikrotask
+(`quelle/kern.js`), und die Website baut die Demo mit einer Go-Toolchain, in der `regexp` Wiederholungen wie
+`x{0,251}` flach statt verschachtelt übersetzt (gleiche Treffer; Skript `werkzeuge/demo-handy/go-handy.py` im
+Repository der Website). Mit der gewöhnlichen Toolchain gebaut, startet die Demo auf dem iPhone nicht.
+
 ## Ansehen und prüfen
 
 ```sh
