@@ -103,6 +103,15 @@ und Schlüssel erzeugt es selbst. Einzelheiten und Betrieb ohne Internet in `dep
   Anmeldename per Mail an die Person oder die Vorgesetzten, nie das Kennwort.
 - **Pflegen:** im Konto „Angaben bearbeiten“, „Ablaufdatum setzen“ (letzter gültiger Tag), Gruppen hinzufügen oder
   entfernen.
+- **Gruppen** (eigener Punkt in der Leiste, für alle mit Zugriff aufs Verzeichnis, nur ansehen): alle Gruppen der
+  freigegebenen OUs mit Art, Zahl der Mitglieder und Kennzeichen „geschützt“, „Rolle in OpenExclusa“, „leer“ und
+  „ungenutzt“ (leer, in keiner Vorlage, keinem Katalogeintrag und keinem Funktionspostfach, ohne Rolle und nicht
+  geschützt; ob eine Datei- oder Anwendungsberechtigung an der Gruppe hängt, sieht OpenExclusa nicht). Ein Klick
+  zeigt **„Wer hat Zugriff?“**: alle Mitglieder samt verschachtelter Gruppen, je mit dem Weg („über Projekt Nord“).
+  Mitglieder und Gruppen außerhalb der freigegebenen OUs werden nur gezählt, nicht genannt.
+- **Warum hat die Person das?** Am Konto „Alle Gruppen mit Weg“ aufklappen: jede Gruppe, in der das Konto wirksam ist,
+  mit dem kürzesten Weg über verschachtelte Gruppen. Die primäre Gruppe (meist „Domänen-Benutzer“) fehlt, weil das
+  Verzeichnis sie nicht als Mitgliedschaft führt.
 - **Wechsel:** Konto in eine andere OU verschieben, sofort oder zu einem Tag. Mit „Gruppen abgleichen“ fallen die
   Gruppen der alten Vorlage weg und die der neuen kommen dazu; was außerhalb der Freigaben liegt, bleibt unberührt
   und steht im Ergebnis.

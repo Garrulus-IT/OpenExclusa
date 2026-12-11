@@ -27,6 +27,8 @@ type Member struct {
 	// Via: die Gruppen von der gefragten Gruppe bis zu der, in der das Objekt
 	// unmittelbar Mitglied ist (leer: unmittelbares Mitglied).
 	Via []string `json:"ueber"`
+	// ViaDN: derselbe Weg als DNs, für die Prüfung der Freigaben im Server.
+	ViaDN []string `json:"-"`
 }
 
 // GroupInfo beschreibt eine Gruppe für die Übersicht.
@@ -37,6 +39,8 @@ type GroupInfo struct {
 	Members     int    `json:"mitglieder"` // unmittelbare Mitglieder
 	MembersMore bool   `json:"mitglieder_mehr,omitempty"`
 	Mail        string `json:"mail,omitempty"`
+	// RoleGroup: Die Gruppe gibt in OpenExclusa eine Rolle.
+	RoleGroup bool `json:"mit_rolle,omitempty"`
 }
 
 var memberAttrs = []string{"objectGUID", "objectClass", "cn", "sAMAccountName", "userAccountControl", "displayName"}
@@ -71,8 +75,9 @@ func (d *Directory) GroupMembers(group []byte, limit int) (Group, []Member, bool
 		return Group{}, nil, false, err
 	}
 	type step struct {
-		dn  string
-		via []string
+		dn    string
+		via   []string
+		viaDN []string
 	}
 	queue := []step{{dn: root.DN}}
 	seen := map[string]bool{strings.ToLower(root.DN): true}
@@ -103,7 +108,8 @@ func (d *Directory) GroupMembers(group []byte, limit int) (Group, []Member, bool
 			}
 			seen[key] = true
 			m := Member{GUID: GUIDString(e.GetRawAttributeValue("objectGUID")), DN: e.DN, Name: e.GetAttributeValue("displayName"),
-				Login: e.GetAttributeValue("sAMAccountName"), Kind: memberKind(e), Via: append([]string{}, cur.via...)}
+				Login: e.GetAttributeValue("sAMAccountName"), Kind: memberKind(e), Via: append([]string{}, cur.via...),
+				ViaDN: append([]string{}, cur.viaDN...)}
 			if m.Name == "" {
 				m.Name = e.GetAttributeValue("cn")
 			}
@@ -116,7 +122,8 @@ func (d *Directory) GroupMembers(group []byte, limit int) (Group, []Member, bool
 			}
 			out = append(out, m)
 			if m.Kind == "gruppe" {
-				queue = append(queue, step{dn: e.DN, via: append(append([]string{}, cur.via...), e.GetAttributeValue("cn"))})
+				queue = append(queue, step{dn: e.DN, via: append(append([]string{}, cur.via...), e.GetAttributeValue("cn")),
+					viaDN: append(append([]string{}, cur.viaDN...), e.DN)})
 			}
 		}
 	}
@@ -137,6 +144,8 @@ type GroupPath struct {
 	Group
 	// Via: die Gruppen vom Konto bis vor diese Gruppe (leer: unmittelbar).
 	Via []string `json:"ueber"`
+	// ViaDN: derselbe Weg als DNs.
+	ViaDN []string `json:"-"`
 }
 
 // MembershipPaths liefert alle Gruppen, in denen das Objekt unmittelbar oder
@@ -147,8 +156,9 @@ func (d *Directory) MembershipPaths(object []byte) ([]GroupPath, bool, error) {
 		return nil, false, err
 	}
 	type step struct {
-		dn  string
-		via []string
+		dn    string
+		via   []string
+		viaDN []string
 	}
 	queue := []step{{dn: e.DN}}
 	seen := map[string]bool{}
@@ -176,7 +186,7 @@ func (d *Directory) MembershipPaths(object []byte) ([]GroupPath, bool, error) {
 			}
 			seen[key] = true
 			p := GroupPath{Group: Group{GUID: GUIDString(g.GetRawAttributeValue("objectGUID")), DN: g.DN, Name: g.GetAttributeValue("cn")},
-				Via: append([]string{}, cur.via...)}
+				Via: append([]string{}, cur.via...), ViaDN: append([]string{}, cur.viaDN...)}
 			if rid, ok := sidRID(g.GetRawAttributeValue("objectSid")); ok {
 				_, p.Privileged = privilegedRIDs[rid]
 			}
@@ -184,7 +194,8 @@ func (d *Directory) MembershipPaths(object []byte) ([]GroupPath, bool, error) {
 				p.Privileged = true
 			}
 			out = append(out, p)
-			queue = append(queue, step{dn: g.DN, via: append(append([]string{}, cur.via...), p.Name)})
+			queue = append(queue, step{dn: g.DN, via: append(append([]string{}, cur.via...), p.Name),
+				viaDN: append(append([]string{}, cur.viaDN...), g.DN)})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -234,7 +245,8 @@ func (d *Directory) GroupOverview(bases []string, limit int) ([]GroupInfo, error
 			if rid, ok := sidRID(e.GetRawAttributeValue("objectSid")); ok {
 				_, g.Privileged = privilegedRIDs[rid]
 			}
-			if e.GetAttributeValue("adminCount") == "1" || d.isRoleGroupDN(e.DN) {
+			g.RoleGroup = d.isRoleGroupDN(e.DN)
+			if e.GetAttributeValue("adminCount") == "1" || g.RoleGroup {
 				g.Privileged = true
 			}
 			if !g.Privileged && len(res.Entries) <= 300 {

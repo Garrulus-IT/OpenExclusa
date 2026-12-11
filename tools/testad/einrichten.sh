@@ -123,6 +123,16 @@ st group addmembers "DnsAdmins" "Netz-Admins"
 st group addmembers "Netz-Admins" nils.netz
 st group add "Abgleich" --groupou="OU=Gruppen"
 st group addmembers "Abgleich" rudi.gruppe
+# „Wer hat Zugriff?“: verschachtelt, je ein Mitglied innerhalb und außerhalb
+# der Freigaben (Administrator in CN=Users), eine Untergruppe außerhalb
+# (CN=Users) mit einem Konto innerhalb, dazu eine leere Gruppe.
+st group add "Zugriff-Probe" --groupou="OU=Gruppen"
+st group add "Zugriff-Innen" --groupou="OU=Test"
+st group add "Zugriff-Aussen"
+st group add "Leer-Probe" --groupou="OU=Gruppen"
+st group addmembers "Zugriff-Innen" ina.kranich
+st group addmembers "Zugriff-Aussen" anna.berg
+st group addmembers "Zugriff-Probe" "Zugriff-Innen,Zugriff-Aussen,Administrator,max.dachs"
 
 # Ein gewöhnliches Konto in „Protected Users“: Die Mitgliedschaft schützt das
 # Konto, OpenExclusa darf sie nicht entfernen.

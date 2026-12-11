@@ -102,6 +102,15 @@ and the key itself. Details and offline operation in `deploy/docker/LIESMICH.md`
   from releases, never privileged ones). Without a password you get a suggestion, shown once. On request the logon
   name is mailed to the person or the manager, never the password.
 - **Maintain:** "edit details", "set expiry date" (last valid day), add or remove groups.
+- **Groups** (own entry in the sidebar, for everyone with directory access, read-only): all groups of the released
+  OUs with type, number of members and the marks "protected", "role in OpenExclusa", "empty" and "unused" (empty, in
+  no template, catalogue entry or shared mailbox, no role and not protected; OpenExclusa cannot see whether file or
+  application permissions rely on the group). A click shows **"Who has access?"**: all members including nested
+  groups, each with its path ("through Project North"). Members and groups outside the released OUs are only
+  counted, not named.
+- **Why does this person have it?** Expand "All groups with path" on the account: every group the account is an
+  effective member of, with the shortest path through nested groups. The primary group (usually "Domain Users") is
+  missing because the directory does not record it as a membership.
 - **Move:** move the account to another OU, now or on a day. With "align groups" the groups of the old template are
   removed and those of the new one added; anything outside the releases stays untouched and is listed in the result.
 - **Leaver:** last working day, optionally remove groups. OpenExclusa sets the expiry date and the note "Austritt

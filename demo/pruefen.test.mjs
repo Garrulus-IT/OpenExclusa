@@ -419,6 +419,23 @@ test("Alex Admin sieht die eigene Rolle und die Gruppe mit Rolle; OpenExclusa be
   await p.waitForSelector("#berechtigte-gruppen td:has-text('OE-Empfang')");
 });
 
+test("Sam Service: Wer hat Zugriff auf eine Gruppe, und warum hat Mira sie?", async () => {
+  await alsPerson("Sam Service");
+  const mandant = JSON.parse((await api("GET", "/api/v1/ich")).text).mandanten[0].id;
+  const liste = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/gruppen/uebersicht`)).text).gruppen;
+  const vertrieb = liste.find((g) => g.name === "Laufwerk Vertrieb");
+  assert.ok(vertrieb && vertrieb.mitglieder > 0 && vertrieb.verwendet.includes("vorlage"), JSON.stringify(vertrieb));
+  assert.ok(liste.some((g) => g.name === "OE-Empfang" && g.mit_rolle), "Gruppe mit Rolle fehlt");
+  const m = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/gruppen/${vertrieb.id}/mitglieder`)).text);
+  const mira = m.mitglieder.find((x) => x.anmeldename === "mira.specht");
+  assert.ok(mira && mira.ueber.length === 0, JSON.stringify(m.mitglieder));
+  const wege = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten/${mira.id}/gruppen-wege`)).text).gruppen;
+  assert.ok(wege.some((g) => g.name === "Laufwerk Vertrieb" && g.ueber.length === 0), JSON.stringify(wege));
+  await p.goto(BASE + "/gruppen/" + vertrieb.id);
+  await p.waitForSelector("text=Wer hat Zugriff?", { timeout: 20000 });
+  await p.waitForSelector(".mitglieder-liste >> text=Mira Specht");
+});
+
 test("Zurücksetzen: frischer Stand", async () => {
   p.once("dialog", (d) => d.accept());
   await p.locator("#oc-demo button", { hasText: "Zurücksetzen" }).click();

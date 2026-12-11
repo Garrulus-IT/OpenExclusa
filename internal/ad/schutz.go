@@ -154,6 +154,9 @@ func sameDN(a, b string) bool {
 	return x.EqualFold(y)
 }
 
+// IsRoleGroupDN: Gibt die Gruppe in OpenExclusa eine Rolle?
+func (d *Directory) IsRoleGroupDN(dn string) bool { return d.isRoleGroupDN(dn) }
+
 func (d *Directory) isRoleGroupDN(dn string) bool {
 	for _, r := range d.Policy.RoleGroups {
 		if sameDN(dn, r) {

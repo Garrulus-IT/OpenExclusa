@@ -5,10 +5,30 @@
 // Inhalt. Unter 1020 px klappt die Seitenleiste ein und öffnet sich über den
 // Knopf „Menü“.
 
+import { GruppenSeite } from "./Gruppen";
 import { ZeichenKlein, Wortmarke } from "./Zeichen";
-import { logoAdresse, MARKE_EREIGNIS, MarkeKontext, useMarke, useMarkeLaden } from "./markeLaufzeit";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, ApiError, setCsrf, setSprache, type Ich, type MandantWahl } from "./api";
+import {
+  logoAdresse,
+  MARKE_EREIGNIS,
+  MarkeKontext,
+  useMarke,
+  useMarkeLaden,
+} from "./markeLaufzeit";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  api,
+  ApiError,
+  setCsrf,
+  setSprache,
+  type Ich,
+  type MandantWahl,
+} from "./api";
 import { Anmeldung } from "./Anmeldung";
 import { Einrichtung } from "./Einrichtung";
 import { Konto } from "./Konto";
@@ -24,7 +44,9 @@ import { adresse, innerhalb, sicheresZiel } from "./basis";
 
 // Nach der Anmeldung zurück dorthin, wo man herkam, aber nur auf eigene Pfade.
 function weiterZiel(): string {
-  return sicheresZiel(new URLSearchParams(window.location.search).get("weiter"));
+  return sicheresZiel(
+    new URLSearchParams(window.location.search).get("weiter"),
+  );
 }
 
 // Mandant aus der Adresse (Link aus einer Mail: ?mandant=…), sonst der gemerkte.
@@ -41,9 +63,18 @@ export function navigiere(pfad: string) {
 // Menüpunkte der Bereiche.
 const BEREICHE = [
   { pfad: "/konten", symbol: "s-konten", text: "rahmen.konten" },
+  { pfad: "/gruppen", symbol: "s-gruppen", text: "rahmen.gruppen" },
   { pfad: "/eintritt", symbol: "s-eintritt", text: "rahmen.eintritt" },
-  { pfad: "/organisation", symbol: "s-organisation", text: "rahmen.organisation" },
-  { pfad: "/mitteilungen", symbol: "s-mitteilung", text: "rahmen.mitteilungen" },
+  {
+    pfad: "/organisation",
+    symbol: "s-organisation",
+    text: "rahmen.organisation",
+  },
+  {
+    pfad: "/mitteilungen",
+    symbol: "s-mitteilung",
+    text: "rahmen.mitteilungen",
+  },
   { pfad: "/antraege", symbol: "s-antraege", text: "rahmen.antraege" },
   { pfad: "/protokolle", symbol: "s-protokolle", text: "rahmen.protokolle" },
 ] as const;
@@ -52,8 +83,12 @@ const BEREICHE = [
 // Anträge (wenn es selbst eine Einheit leitet), Leser keine Mitteilungen.
 function bereicheFuer(rolle: string | undefined) {
   if (rolle === "antrag") return BEREICHE.filter((b) => b.pfad === "/antraege");
-  if (rolle === "personal") return BEREICHE.filter((b) => b.pfad === "/mitteilungen" || b.pfad === "/antraege");
-  if (rolle === "leser") return BEREICHE.filter((b) => b.pfad !== "/mitteilungen");
+  if (rolle === "personal")
+    return BEREICHE.filter(
+      (b) => b.pfad === "/mitteilungen" || b.pfad === "/antraege",
+    );
+  if (rolle === "leser")
+    return BEREICHE.filter((b) => b.pfad !== "/mitteilungen");
   return BEREICHE;
 }
 
@@ -72,6 +107,11 @@ function Symbole() {
         <symbol id="s-konten" viewBox="0 0 24 24">
           <circle cx="9" cy="8" r="3.5" />
           <path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4a3.5 3.5 0 0 1 0 7M21 20c0-2.6-1.6-4.8-4-5.6" />
+        </symbol>
+        <symbol id="s-gruppen" viewBox="0 0 24 24">
+          <circle cx="8" cy="8" r="3" />
+          <circle cx="16" cy="8" r="3" />
+          <path d="M2 19c0-3 2.7-5 6-5 1.5 0 2.9.4 4 1.1M22 19c0-3-2.7-5-6-5s-6 2-6 5" />
         </symbol>
         <symbol id="s-eintritt" viewBox="0 0 24 24">
           <circle cx="10" cy="8" r="3.5" />
@@ -170,7 +210,8 @@ function Rahmen({
   const [thema, setThema] = useState(aktuellesThema());
   const leiste = useRef<HTMLElement>(null);
   const marke = useMarke();
-  const name = marke.name || texte.benennungen["text.produkt_name"]?.one || "OpenExclusa";
+  const name =
+    marke.name || texte.benennungen["text.produkt_name"]?.one || "OpenExclusa";
 
   // Eingeklappte Leiste: Escape schließt, der Fokus geht in die Leiste.
   useEffect(() => {
@@ -181,7 +222,12 @@ function Rahmen({
     return () => window.removeEventListener("keydown", zu);
   }, [offen]);
 
-  const punkt = (href: string, symbol: string, label: string, aktiv: boolean) => (
+  const punkt = (
+    href: string,
+    symbol: string,
+    label: string,
+    aktiv: boolean,
+  ) => (
     <a
       className="nav"
       href={adresse(href)}
@@ -196,7 +242,9 @@ function Rahmen({
       <span>{label}</span>
     </a>
   );
-  const rolle = mandant?.rolle ? t("konten.rolle_" + mandant.rolle) : t("rahmen.ohne_rolle");
+  const rolle = mandant?.rolle
+    ? t("konten.rolle_" + mandant.rolle)
+    : t("rahmen.ohne_rolle");
   return (
     <>
       <Symbole />
@@ -204,9 +252,22 @@ function Rahmen({
         {t("rahmen.inhalt_springen")}
       </a>
       <div className={"app" + (offen ? " leiste-offen" : "")}>
-        <nav className="leiste" id="leiste" aria-label={t("rahmen.hauptmenue")} ref={leiste}>
+        <nav
+          className="leiste"
+          id="leiste"
+          aria-label={t("rahmen.hauptmenue")}
+          ref={leiste}
+        >
           <div className="kopf">
-            <a className="marke-link" href={adresse("/")} onClick={(e) => (e.preventDefault(), setOffen(false), navigiere("/"))}>
+            <a
+              className="marke-link"
+              href={adresse("/")}
+              onClick={(e) => (
+                e.preventDefault(),
+                setOffen(false),
+                navigiere("/")
+              )}
+            >
               {marke.logo.hell ? (
                 <span className="logo-platte">
                   <img src={logoAdresse(marke, false)} alt="" />
@@ -216,7 +277,12 @@ function Rahmen({
               )}
               <Wortmarke name={name} />
             </a>
-            <button type="button" className="nur-schmal knopf-nacht" onClick={() => setOffen(false)} aria-label={t("rahmen.menue_schliessen")}>
+            <button
+              type="button"
+              className="nur-schmal knopf-nacht"
+              onClick={() => setOffen(false)}
+              aria-label={t("rahmen.menue_schliessen")}
+            >
               <Symbol id="s-zu" />
             </button>
           </div>
@@ -227,7 +293,10 @@ function Rahmen({
               </span>
               <span className="wahl-text">
                 <span className="klein">{t("rahmen.mandant")}</span>
-                <select value={mandant?.id ?? ""} onChange={(e) => onMandant(e.target.value)}>
+                <select
+                  value={mandant?.id ?? ""}
+                  onChange={(e) => onMandant(e.target.value)}
+                >
                   {ich.mandanten.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name}
@@ -237,18 +306,38 @@ function Rahmen({
               </span>
             </label>
           )}
-          {!ohneVerzeichnis(mandant?.rolle) && punkt("/", "s-uebersicht", t("rahmen.uebersicht"), pfad === "/")}
+          {!ohneVerzeichnis(mandant?.rolle) &&
+            punkt("/", "s-uebersicht", t("rahmen.uebersicht"), pfad === "/")}
           {bereicheFuer(mandant?.rolle).map((b) => (
             <span key={b.pfad} className="nav-rahmen">
               {punkt(b.pfad, b.symbol, t(b.text), pfad.startsWith(b.pfad))}
             </span>
           ))}
           <div className="unten">
-            {(ich.admin || ich.betreiber) && punkt("/verwaltung", "s-verwaltung", t("rahmen.verwaltung"), pfad.startsWith("/verwaltung"))}
-            {punkt("/konto", "s-konto", t("rahmen.konto"), pfad.startsWith("/konto"))}
-            <button type="button" className="nav" onClick={() => setThema(wechsleThema())}>
+            {(ich.admin || ich.betreiber) &&
+              punkt(
+                "/verwaltung",
+                "s-verwaltung",
+                t("rahmen.verwaltung"),
+                pfad.startsWith("/verwaltung"),
+              )}
+            {punkt(
+              "/konto",
+              "s-konto",
+              t("rahmen.konto"),
+              pfad.startsWith("/konto"),
+            )}
+            <button
+              type="button"
+              className="nav"
+              onClick={() => setThema(wechsleThema())}
+            >
               <Symbol id={thema === "dunkel" ? "s-sonne" : "s-mond"} />
-              <span>{thema === "dunkel" ? t("rahmen.thema_hell") : t("rahmen.thema_dunkel")}</span>
+              <span>
+                {thema === "dunkel"
+                  ? t("rahmen.thema_hell")
+                  : t("rahmen.thema_dunkel")}
+              </span>
             </button>
             <button type="button" className="nav" onClick={onAbmelden}>
               <Symbol id="s-tuer" />
@@ -260,15 +349,29 @@ function Rahmen({
               </span>
               <span>
                 {ich.anzeigename}
-                <small>{ich.betreiber && !mandant?.rolle ? t("rahmen.betreiber") : rolle}</small>
+                <small>
+                  {ich.betreiber && !mandant?.rolle
+                    ? t("rahmen.betreiber")
+                    : rolle}
+                </small>
               </span>
             </div>
           </div>
         </nav>
-        <div className="schleier" onClick={() => setOffen(false)} aria-hidden="true" />
+        <div
+          className="schleier"
+          onClick={() => setOffen(false)}
+          aria-hidden="true"
+        />
         <div className="arbeit">
           <header className="oben">
-            <button type="button" className="knopf leise nur-schmal" aria-expanded={offen} aria-controls="leiste" onClick={() => setOffen(true)}>
+            <button
+              type="button"
+              className="knopf leise nur-schmal"
+              aria-expanded={offen}
+              aria-controls="leiste"
+              onClick={() => setOffen(true)}
+            >
               <Symbol id="s-menue" />
               <span>{t("rahmen.menue")}</span>
             </button>
@@ -415,7 +518,10 @@ export function App() {
 
   // Gewählter Mandant: der gemerkte, sonst der erste mit Rolle, sonst der erste.
   const mandanten = ich && ich !== "aus" ? ich.mandanten : [];
-  const mandant = mandanten.find((m) => m.id === mandantId) ?? mandanten.find((m) => m.rolle) ?? mandanten[0];
+  const mandant =
+    mandanten.find((m) => m.id === mandantId) ??
+    mandanten.find((m) => m.rolle) ??
+    mandanten[0];
   const waehle = useCallback((id: string) => {
     setMandantId(id);
     try {
@@ -432,7 +538,10 @@ export function App() {
     window.addEventListener(MARKE_EREIGNIS, neu);
     return () => window.removeEventListener(MARKE_EREIGNIS, neu);
   }, []);
-  const marke = useMarkeLaden(ich && ich !== "aus" ? (mandant?.id ?? "") : "", markeStand);
+  const marke = useMarkeLaden(
+    ich && ich !== "aus" ? (mandant?.id ?? "") : "",
+    markeStand,
+  );
   useEffect(() => {
     if (marke.name && texte) document.title = marke.name;
   }, [marke.name, texte]);
@@ -447,7 +556,8 @@ export function App() {
         setTexte(tx);
         setSprache(tx.sprache);
         document.documentElement.lang = tx.sprache;
-        document.title = tx.benennungen["text.produkt_name"]?.one || "OpenExclusa";
+        document.title =
+          tx.benennungen["text.produkt_name"]?.one || "OpenExclusa";
       })
       .catch(() => setTexte({ sprache: "de", texte: {}, benennungen: {} }));
   }, [ich, sprache, mid]);
@@ -476,14 +586,21 @@ export function App() {
         }
       />
     );
-  } else if (ich === "aus" || pfad === "/anmelden" || ich.zwei_faktor_einrichten) {
+  } else if (
+    ich === "aus" ||
+    pfad === "/anmelden" ||
+    ich.zwei_faktor_einrichten
+  ) {
     inhalt = (
       <Anmeldung
         einrichten={ich !== "aus" && ich.zwei_faktor_einrichten}
         onAngemeldet={async () => {
           const i = await ladeIch();
           if (i && !i.zwei_faktor_einrichten) {
-            const ziel = pfad === "/anmelden" ? weiterZiel() : pfad + window.location.search;
+            const ziel =
+              pfad === "/anmelden"
+                ? weiterZiel()
+                : pfad + window.location.search;
             window.location.assign(adresse(ziel));
           }
         }}
@@ -492,22 +609,79 @@ export function App() {
   } else {
     let seite: ReactNode;
     if (pfad.startsWith("/ueber")) seite = <Ueber version={ich.version} />;
-    else if (pfad.startsWith("/verwaltung")) seite = <Verwaltung ich={ich} pfad={pfad} mandant={mandant?.id ?? ""} onMandant={waehle} />;
-    else if (pfad.startsWith("/konto")) seite = <Konto ich={ich} onGeaendert={ladeIch} />;
+    else if (pfad.startsWith("/verwaltung"))
+      seite = (
+        <Verwaltung
+          ich={ich}
+          pfad={pfad}
+          mandant={mandant?.id ?? ""}
+          onMandant={waehle}
+        />
+      );
+    else if (pfad.startsWith("/konto"))
+      seite = <Konto ich={ich} onGeaendert={ladeIch} />;
     else if (!mandant) seite = <KeinMandant />;
-    else if (/^\/antraege\/[0-9a-f-]{36}$/i.test(pfad)) seite = <Vorgang key={mandant.id + pfad} mandant={mandant.id} id={pfad.slice(10)} />;
+    else if (/^\/antraege\/[0-9a-f-]{36}$/i.test(pfad))
+      seite = (
+        <Vorgang
+          key={mandant.id + pfad}
+          mandant={mandant.id}
+          id={pfad.slice(10)}
+        />
+      );
     else if (pfad.startsWith("/antraege") || mandant.rolle === "antrag")
-      seite = <Antraege key={mandant.id + window.location.search} mandant={mandant.id} rolle={mandant.rolle ?? ""} />;
+      seite = (
+        <Antraege
+          key={mandant.id + window.location.search}
+          mandant={mandant.id}
+          rolle={mandant.rolle ?? ""}
+        />
+      );
     else if (pfad.startsWith("/mitteilungen") || mandant.rolle === "personal")
-      seite = <Mitteilungen key={mandant.id + pfad} mandant={mandant.id} rolle={mandant.rolle ?? ""} />;
-    else if (pfad === "/") seite = <Heute key={mandant.id} mandant={mandant.id} name={mandant.name} />;
-    else if (pfad.startsWith("/konten")) seite = <KontenSeite key={mandant.id + window.location.search} mandant={mandant.id} pfad={pfad} />;
-    else if (pfad.startsWith("/eintritt")) seite = <Eintritt key={mandant.id} mandant={mandant.id} />;
-    else if (pfad.startsWith("/organisation")) seite = <Organisation key={mandant.id} mandant={mandant.id} />;
-    else if (pfad.startsWith("/protokolle")) seite = <ProtokollSeite key={mandant.id + window.location.search} mandant={mandant.id} rolle={mandant.rolle ?? ""} />;
+      seite = (
+        <Mitteilungen
+          key={mandant.id + pfad}
+          mandant={mandant.id}
+          rolle={mandant.rolle ?? ""}
+        />
+      );
+    else if (pfad === "/")
+      seite = (
+        <Heute key={mandant.id} mandant={mandant.id} name={mandant.name} />
+      );
+    else if (pfad.startsWith("/gruppen"))
+      seite = (
+        <GruppenSeite key={mandant.id} mandant={mandant.id} pfad={pfad} />
+      );
+    else if (pfad.startsWith("/konten"))
+      seite = (
+        <KontenSeite
+          key={mandant.id + window.location.search}
+          mandant={mandant.id}
+          pfad={pfad}
+        />
+      );
+    else if (pfad.startsWith("/eintritt"))
+      seite = <Eintritt key={mandant.id} mandant={mandant.id} />;
+    else if (pfad.startsWith("/organisation"))
+      seite = <Organisation key={mandant.id} mandant={mandant.id} />;
+    else if (pfad.startsWith("/protokolle"))
+      seite = (
+        <ProtokollSeite
+          key={mandant.id + window.location.search}
+          mandant={mandant.id}
+          rolle={mandant.rolle ?? ""}
+        />
+      );
     else seite = <Leerseite pfad={pfad} />;
     inhalt = (
-      <Rahmen ich={ich} pfad={pfad} mandant={mandant} onMandant={waehle} onAbmelden={abmelden}>
+      <Rahmen
+        ich={ich}
+        pfad={pfad}
+        mandant={mandant}
+        onMandant={waehle}
+        onAbmelden={abmelden}
+      >
         {seite}
       </Rahmen>
     );
@@ -527,7 +701,10 @@ export function Fusszeile() {
   return (
     <footer className="fuss">
       <span>{marke.fusszeile || "OpenExclusa · Garrulus IT"}</span>
-      <a href={adresse("/ueber")} onClick={(e) => (e.preventDefault(), navigiere("/ueber"))}>
+      <a
+        href={adresse("/ueber")}
+        onClick={(e) => (e.preventDefault(), navigiere("/ueber"))}
+      >
         {t("ueber.link")}
       </a>
     </footer>
@@ -553,10 +730,14 @@ function Ueber({ version }: { version: string }) {
         <p className="klein-text">{t("ueber.agpl")}</p>
         <ul className="liste-schlicht">
           <li>
-            <a href={adresse("/lizenzen/AGPL-3.0.txt")}>{t("ueber.lizenztext")}</a>
+            <a href={adresse("/lizenzen/AGPL-3.0.txt")}>
+              {t("ueber.lizenztext")}
+            </a>
           </li>
           <li>
-            <a href={adresse("/lizenzen/OFL-D-DIN.txt")}>{t("ueber.schriften")}</a>
+            <a href={adresse("/lizenzen/OFL-D-DIN.txt")}>
+              {t("ueber.schriften")}
+            </a>
           </li>
         </ul>
       </section>

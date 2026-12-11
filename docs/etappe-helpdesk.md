@@ -11,14 +11,14 @@ Zustände: **fertig** (gebaut, geprüft, im Zweig), **Server fertig** (Datenbank
 | A1 | Eigene Rollen | fertig |
 | A2 | Gruppen im AD anlegen | fertig (am Windows-AD ungeprüft) |
 | A3 | Gruppe berechtigen | fertig |
-| A4 | „Wer hat Zugriff auf …?“ | offen; Lesefunktion `GroupMembers` in `internal/ad/zugriff.go` steht, Server und Oberfläche fehlen |
-| A5 | „Warum hat die Person das?“ | offen; Lesefunktion `MembershipPaths` steht, Server und Oberfläche fehlen |
+| A4 | „Wer hat Zugriff auf …?“ | fertig (Seite „Gruppen“, Mitglieder samt verschachtelter Gruppen mit Weg; außerhalb der Freigaben nur gezählt) |
+| A5 | „Warum hat die Person das?“ | fertig (am Konto „Alle Gruppen mit Weg“) |
 | A6 | Befristete Mitgliedschaft | offen |
 | A7 | Gruppen mit Besitzer | offen |
 | A8 | Rezertifizierung durch die Leitung | offen |
 | A9 | Berechtigungsantrag für Bestandskonten | offen |
 | A10 | Verteilerlisten pflegen | offen |
-| A11 | Leere und verwaiste Gruppen | offen; Lesefunktion `GroupOverview` (Art, Zahl der Mitglieder) steht |
+| A11 | Leere und verwaiste Gruppen | fertig (Kennzeichen und Filter „leer“, „ungenutzt“ auf der Seite „Gruppen“; Löschen bleibt im AD) |
 
 ### Festlegungen zu A1 bis A3
 
@@ -29,13 +29,10 @@ Zustände: **fertig** (gebaut, geprüft, im Zweig), **Server fertig** (Datenbank
 - Gruppen anlegen: nur Admins, Name mit einstellbarem Präfix (ab Werk `OE-`), nur in OUs mit Freigabe „Ändern“, Sicherheitsgruppe oder Verteiler. Das Dienstkonto braucht das Recht, in der OU Gruppen anzulegen (`tools/ad/rechte-delegieren.ps1`, Modus `GruppenAnlegen`; am Windows-AD ungeprüft).
 - Gruppe berechtigen: Die Gruppe wird einer festen oder eigenen Rolle zugeordnet. Ab dann ändert OpenExclusa ihre Mitglieder nicht mehr; wer hinein soll, wird im AD aufgenommen.
 
-### Vorschlag für A4 bis A11 (noch nicht gebaut)
+### Vorschlag für A6 bis A10 (noch nicht gebaut)
 
-- Eine neue Seite „Gruppen“ in der Leiste: Gruppen der freigegebenen OUs mit Art, Zahl der Mitglieder, Kennzeichen
-  „mit Rolle“, „leer“, „ungenutzt“ (leer und in keiner Vorlage, keinem Katalog, keinem Funktionspostfach). Von dort
-  A4 (Mitglieder samt Weg), A7 (Besitzer), A10 (Verteiler), A11.
-- Mitglieder außerhalb der freigegebenen OUs werden nur gezählt, nicht genannt (Mandantentrennung).
-- A5 in der Kontoansicht: alle wirksamen Gruppen mit dem Weg („über Projekt Nord Leitung › Projekt Nord“).
+- A7 (Besitzer) und A10 (Verteiler) hängen an der Seite „Gruppen“ an; „ungenutzt“ zählt Gruppen mit Besitzer dann
+  nicht mehr mit.
 - A6: Tabelle für befristete Mitgliedschaften, entfernt vom vorhandenen Hintergrundlauf der Vorgänge über
   `ad.Permit`, im Namen der Person, die befristet hat.
 - A7 bis A9 hängen zusammen: Ein Berechtigungsantrag für ein Bestandskonto geht an den Besitzer der Gruppe, sonst an

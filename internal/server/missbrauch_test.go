@@ -145,4 +145,6 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 	t.Run("Adressen", func(t *testing.T) { f.probeAdressen(t, env, base, ous, groups) })
 	// 10. Eigene Rollen, Gruppen anlegen und Gruppen berechtigen.
 	t.Run("EigeneRollen", func(t *testing.T) { f.probeEigeneRollen(t, env, base, ous, groups) })
+	// 11. Gruppen ansehen: Mitglieder, Wege, leere und ungenutzte Gruppen.
+	t.Run("GruppenAnsicht", func(t *testing.T) { f.probeGruppenAnsicht(t, env, base, ous, groups) })
 }

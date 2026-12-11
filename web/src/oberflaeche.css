@@ -3533,3 +3533,48 @@ fieldset.wahl-gruppe legend {
     margin-bottom: var(--a2);
   }
 }
+
+/* Gruppen: Übersicht, Mitglieder, Wege */
+.gruppen-tabelle td.zahl,
+.gruppen-tabelle th.zahl {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mitglieder-liste {
+  list-style: none;
+  margin: var(--a2) 0 0;
+  padding: 0;
+}
+.mitglieder-liste li {
+  padding: var(--a1) 0;
+  border-bottom: 1px solid var(--linie);
+  overflow-wrap: anywhere;
+}
+.mitglieder-liste li:last-child {
+  border-bottom: 0;
+}
+.mitglied-kopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--a1) var(--a2);
+}
+.gruppen-wege {
+  margin: var(--a3) 0;
+}
+.gruppen-wege > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.gruppen-tabelle .nur-schmal {
+  display: none;
+}
+@media (max-width: 600px) {
+  .gruppen-tabelle .nur-breit {
+    display: none;
+  }
+  .gruppen-tabelle .nur-schmal {
+    display: block;
+    margin-top: var(--a1);
+  }
+}
