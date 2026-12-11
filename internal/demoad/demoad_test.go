@@ -472,6 +472,98 @@ func TestGruppeAnlegen(t *testing.T) {
 	}
 }
 
+// Wer hat Zugriff, und warum: Mitglieder über verschachtelte Gruppen mit
+// dem Weg, und umgekehrt die Gruppen eines Kontos.
+func TestMitgliederUndWege(t *testing.T) {
+	v, b := NeuesBeispiel("Dienst-Kennwort-2026!")
+	d, _ := verbinden(t, v, b)
+	// Laufwerk Technik ← Projekt Nord ← Projekt Nord Leitung ← mira.specht; dazu ein Kreis.
+	gruppenDN, technikDN, miraDN := v.DN("Gruppen"), v.DN("Laufwerk Technik"), v.DN("Mira Specht")
+	v.mu.Lock()
+	eltern := v.finde(gruppenDN)
+	technik := v.finde(technikDN)
+	nord := v.gruppe(eltern, "Projekt Nord", 0, "")
+	leitung := v.gruppe(eltern, "Projekt Nord Leitung", 0, "")
+	leer := v.gruppe(eltern, "Verteiler Leer", 0, "")
+	leer.set("groupType", "2")
+	mira := v.finde(miraDN)
+	technik.member = append(technik.member, nord)
+	nord.member = append(nord.member, leitung)
+	leitung.member = append(leitung.member, mira, technik)
+	vorher := len(technik.member) - 1
+	v.mu.Unlock()
+	guid, err := d.ByGUIDDN(v.DN("Laufwerk Technik"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, members, more, err := d.GroupMembers(guid, 500)
+	if err != nil || more || g.Name != "Laufwerk Technik" {
+		t.Fatalf("%+v %v %v", g, more, err)
+	}
+	by := map[string]ad.Member{}
+	for _, m := range members {
+		by[m.Login] = m
+	}
+	if m, ok := by["mira.specht"]; !ok || m.Kind != "konto" || strings.Join(m.Via, ">") != "Projekt Nord>Projekt Nord Leitung" {
+		t.Errorf("mira.specht: %+v", by["mira.specht"])
+	}
+	if m := by["Projekt Nord"]; m.Kind != "gruppe" || len(m.Via) != 0 {
+		t.Errorf("Projekt Nord: %+v", m)
+	}
+	if _, ok := by["Laufwerk Technik"]; ok {
+		t.Error("die Gruppe selbst als Mitglied (Kreis)")
+	}
+	direkt := 0
+	for _, m := range members {
+		if len(m.Via) == 0 && m.Kind != "gruppe" {
+			direkt++
+		}
+	}
+	if direkt != vorher {
+		t.Errorf("unmittelbare Mitglieder: %d, erwartet %d", direkt, vorher)
+	}
+	if _, cut, more, _ := d.GroupMembers(guid, 2); len(cut) != 2 || !more {
+		t.Errorf("Kürzung: %d %v", len(cut), more)
+	}
+	// Umgekehrt: Warum hat Mira „Laufwerk Technik“?
+	mg, _ := d.ByGUIDDN(v.DN("Mira Specht"))
+	paths, _, err := d.MembershipPaths(mg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var weg *ad.GroupPath
+	for i := range paths {
+		if paths[i].Name == "Laufwerk Technik" {
+			weg = &paths[i]
+		}
+	}
+	if weg == nil || strings.Join(weg.Via, ">") != "Projekt Nord Leitung>Projekt Nord" {
+		t.Errorf("Weg zu Laufwerk Technik: %+v", weg)
+	}
+	seen := map[string]int{}
+	for _, p := range paths {
+		seen[p.Name]++
+		if seen[p.Name] > 1 {
+			t.Errorf("%s doppelt (Kreis)", p.Name)
+		}
+	}
+	// Übersicht: Art und Zahl der Mitglieder.
+	list, err := d.GroupOverview([]string{v.DN("Gruppen")}, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := map[string]ad.GroupInfo{}
+	for _, x := range list {
+		info[x.Name] = x
+	}
+	if x := info["Verteiler Leer"]; x.Kind != ad.GroupDistribution || x.Members != 0 {
+		t.Errorf("Verteiler Leer: %+v", x)
+	}
+	if x := info["Projekt Nord Leitung"]; x.Kind != ad.GroupSecurity || x.Members != 2 {
+		t.Errorf("Projekt Nord Leitung: %+v", x)
+	}
+}
+
 // Jede Änderung im Paket ad fragt den Schutz selbst, unmittelbar vor dem
 // Schreiben: geprüft an einem Mitglied einer Gruppe mit Rechten in
 // OpenExclusa, ohne dass ein Aufrufer vorher prüft.

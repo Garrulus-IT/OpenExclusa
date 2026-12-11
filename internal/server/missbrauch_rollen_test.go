@@ -80,6 +80,18 @@ func (f *fixture) probeEigeneRollen(t *testing.T, env, base string, ous, groups 
 		t.Errorf("gleicher Name: %d %s", code, b)
 	}
 
+	// Ändern und löschen: nur Admins.
+	for who, c := range map[string]*client{"V": verw, "L": leser, "E": e, "G": fremd} {
+		if code, _ := c.do(http.MethodDelete, base+"/rollen/"+rolle.ID, nil); code != http.StatusNotFound {
+			t.Errorf("%s löscht eine Rolle: %d", who, code)
+		}
+		if code, _ := c.do(http.MethodPut, base+"/rollen/"+rolle.ID, map[string]any{"name": "Empfang", "aktionen": []string{"gruppe"}}); code != http.StatusNotFound {
+			t.Errorf("%s ändert eine Rolle: %d", who, code)
+		}
+	}
+	if code, _ := fremd.do(http.MethodDelete, "/api/v1/ad/"+f.tenants["Werkstatt"]+"/rollen/"+rolle.ID, nil); code != http.StatusNotFound {
+		t.Errorf("fremder Admin löscht die Rolle über seinen Mandanten: %d", code)
+	}
 	// Zuweisen: nur Admins; nicht sich selbst, nicht an Verwalter, nicht an Fremde, nicht an andere Rollen.
 	for who, c := range map[string]*client{"V": verw, "L": leser, "E": e, "G": fremd} {
 		if code, _ := c.do(http.MethodPost, base+"/rollen/"+rolle.ID+"/personen", map[string]any{"person_id": f.users["E"]}); code != http.StatusNotFound {
@@ -258,17 +270,20 @@ func (f *fixture) probeEigeneRollen(t *testing.T, env, base string, ous, groups 
 		}
 	}
 	for label, bad := range map[string]map[string]any{
-		"ohne Präfix":      {"ou_id": ous["OU=Gruppen,"], "name": "Probe-" + newID()[:8]},
-		"nur Präfix":       {"ou_id": ous["OU=Gruppen,"], "name": "OE-"},
-		"Sonderzeichen":    {"ou_id": ous["OU=Gruppen,"], "name": "OE-a,CN=Users"},
-		"Zeilenumbruch":    {"ou_id": ous["OU=Gruppen,"], "name": "OE-a\nb"},
-		"zu lang":          {"ou_id": ous["OU=Gruppen,"], "name": "OE-" + strings.Repeat("x", 70)},
-		"unbekannte Art":   {"ou_id": ous["OU=Gruppen,"], "name": name, "art": "universal"},
-		"OU nur zum Lesen": {"ou_id": ous["OU=Mitarbeitende,"], "name": name},
+		"ohne Präfix":    {"ou_id": ous["OU=Gruppen,"], "name": "Probe-" + newID()[:8]},
+		"nur Präfix":     {"ou_id": ous["OU=Gruppen,"], "name": "OE-"},
+		"Sonderzeichen":  {"ou_id": ous["OU=Gruppen,"], "name": "OE-a,CN=Users"},
+		"Zeilenumbruch":  {"ou_id": ous["OU=Gruppen,"], "name": "OE-a\nb"},
+		"zu lang":        {"ou_id": ous["OU=Gruppen,"], "name": "OE-" + strings.Repeat("x", 70)},
+		"unbekannte Art": {"ou_id": ous["OU=Gruppen,"], "name": name, "art": "universal"},
 	} {
-		if code, b := admin.do(http.MethodPost, base+"/gruppen", bad); code < 400 {
+		if code, b := admin.do(http.MethodPost, base+"/gruppen", bad); code != http.StatusBadRequest {
 			t.Errorf("Gruppe %s: %d %s", label, code, b)
 		}
+	}
+	// Die Freigabe entscheidet, nicht erst das Recht des Dienstkontos.
+	if code, b := admin.do(http.MethodPost, base+"/gruppen", map[string]any{"ou_id": ous["OU=Mitarbeitende,"], "name": name}); code != http.StatusForbidden || !strings.Contains(b, "Freigabe") {
+		t.Errorf("Gruppe in einer OU nur zum Lesen: %d %s", code, b)
 	}
 	if id, _ := adObjekt(t, p, "(&(objectClass=group)(cn="+name+"))"); id != "" {
 		t.Fatal("abgelehnter Versuch hat eine Gruppe angelegt")
@@ -305,6 +320,11 @@ func (f *fixture) probeEigeneRollen(t *testing.T, env, base string, ous, groups 
 	}
 	if code, b := admin.do(http.MethodPost, base+"/berechtigte-gruppen", map[string]any{"gruppe_id": groups["IT-Admins"], "rolle": "leser"}); code < 400 {
 		t.Errorf("privilegierte Gruppe berechtigt: %d %s", code, b)
+	}
+	if fern, _ := adObjekt(t, p, "(&(objectClass=group)(cn=Domain Computers))"); fern == "" {
+		t.Error("Gruppe außerhalb der Freigaben fehlt im Test-AD")
+	} else if code, b := admin.do(http.MethodPost, base+"/berechtigte-gruppen", map[string]any{"gruppe_id": fern, "rolle": "leser"}); code != http.StatusForbidden || !strings.Contains(b, "freigegebenen") {
+		t.Errorf("Gruppe außerhalb der Freigaben berechtigt: %d %s", code, b)
 	}
 	if code, b := admin.do(http.MethodPost, base+"/berechtigte-gruppen", map[string]any{"gruppe_id": neu.ID, "rolle": "betreiber"}); code != http.StatusBadRequest {
 		t.Errorf("unbekannte Rolle: %d %s", code, b)

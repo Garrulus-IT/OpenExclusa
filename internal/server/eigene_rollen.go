@@ -339,6 +339,10 @@ func (s *Server) handleGroupCreate(w http.ResponseWriter, r *http.Request) {
 	if in.Art == "" {
 		in.Art = ad.GroupSecurity
 	}
+	if in.Art != ad.GroupSecurity && in.Art != ad.GroupDistribution {
+		writeError(w, http.StatusBadRequest, "Unbekannte Art der Gruppe.")
+		return
+	}
 	if !s.writes.allow(sess.UserID+"|gruppe-anlegen", 10, 60, s.now()) {
 		writeError(w, http.StatusTooManyRequests, "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.")
 		return
