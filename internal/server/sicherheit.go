@@ -111,6 +111,12 @@ func (s *Server) securityFor(ctx context.Context, userID, tenant string) (securi
 func (s *Server) gateWrite(w http.ResponseWriter, r *http.Request, c *adContext, art string, a ad.Account, body any) bool {
 	ctx := r.Context()
 	userID := sessionFrom(ctx).UserID
+	// Jede ändernde Aktion kommt hier vorbei: Wer sie nicht darf (feste Rolle
+	// oder eigene Rolle), kommt nicht weiter.
+	if !c.may(art) {
+		writeError(w, http.StatusForbidden, "Keine Berechtigung.")
+		return true
+	}
 	st, err := s.securityFor(ctx, userID, c.Tenant)
 	if err != nil {
 		writeDBError(w, "sicherheit", err)

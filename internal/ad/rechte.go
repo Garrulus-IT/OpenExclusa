@@ -108,6 +108,14 @@ func (d *Directory) CheckRights(releases []ReleaseInfo) (Report, error) {
 			state = "ok"
 		}
 		r.Checks = append(r.Checks, Check{Key: "anlegen", Title: "Benutzer anlegen", Scope: rel.DN, State: state})
+		// Gruppen anlegen ist eine Zugabe: Fehlt das Recht, fehlt nichts
+		// für die Kontenverwaltung.
+		if err == nil && has(classes, "group") {
+			r.Checks = append(r.Checks, Check{Key: "gruppe_anlegen", Title: "Gruppen anlegen", Scope: rel.DN, State: "ok"})
+		} else {
+			r.Checks = append(r.Checks, Check{Key: "gruppe_anlegen", Title: "Gruppen anlegen", Scope: rel.DN, State: "ungeprueft",
+				Detail: "Nur nötig, wenn Admins in dieser OU Gruppen anlegen sollen (rechte-delegieren.ps1, Modus GruppenAnlegen)"})
+		}
 		sample, err := d.Conn.Search(ldap.NewSearchRequest(rel.DN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 1, 20, false,
 			"(&(objectCategory=person)(objectClass=user))", []string{"allowedAttributesEffective"}, nil))
 		// Mehr als ein Konto in der OU: Das AD meldet „Größengrenze

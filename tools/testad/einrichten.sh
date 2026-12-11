@@ -211,6 +211,9 @@ for OU in "$TESTOU" "$ZWEITOU" "OU=Gruppen,$BASE"; do
   done
 done
 
+# Wie rechte-delegieren.ps1, Modus GruppenAnlegen: Gruppen in OU=Gruppen anlegen.
+$SAMBA_TOOL dsacl set -H /var/lib/samba/private/sam.ldb --objectdn="OU=Gruppen,$BASE" --sddl="(OA;CI;CC;$GROUP;;$SID)" >/dev/null
+
 cat > "$DIR/umgebung.sh" <<ENV
 export OPENEXCLUSA_TEST_AD='ldaps://127.0.0.1:636|CN=svc-exclusa,CN=Users,$BASE|$SVCPW|$BASE|$TESTOU'
 export OPENEXCLUSA_TEST_AD_CA="\$(cat '$DIR/tls/ca.pem')"

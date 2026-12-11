@@ -143,4 +143,6 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 
 	// 9. UPN-Endung und Mail-Adresse.
 	t.Run("Adressen", func(t *testing.T) { f.probeAdressen(t, env, base, ous, groups) })
+	// 10. Eigene Rollen, Gruppen anlegen und Gruppen berechtigen.
+	t.Run("EigeneRollen", func(t *testing.T) { f.probeEigeneRollen(t, env, base, ous, groups) })
 }

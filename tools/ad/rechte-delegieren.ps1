@@ -26,6 +26,11 @@ SPDX-License-Identifier: AGPL-3.0-only
       description, userPrincipalName, sAMAccountName
     Alles nur für Objekte der Klasse "user", vererbt an untergeordnete OUs.
 
+  Modus "GruppenAnlegen" (OU, in der Admins aus OpenExclusa Gruppen anlegen):
+    - Objekte der Klasse "group" in der OU und darunter anlegen (kein Löschen)
+    Zusätzlich zum Modus "Gruppen", wenn OpenExclusa die neuen Gruppen auch
+    vergeben soll.
+
   Modus "Gruppen" (OU mit Gruppen, die OpenExclusa beim Anlegen zuordnet):
     - "member" an Gruppenobjekten darunter schreiben
     Das gilt für JEDE Gruppe in dieser OU und darunter. In eine solche OU
@@ -90,7 +95,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 param(
     [Parameter(Mandatory = $true)][string]$Dienstkonto,
     [Parameter(Mandatory = $true)][string[]]$OU,
-    [ValidateSet('Aendern', 'Lesen', 'Gruppen', 'Verschieben')][string]$Modus = 'Aendern',
+    [ValidateSet('Aendern', 'Lesen', 'Gruppen', 'GruppenAnlegen', 'Verschieben')][string]$Modus = 'Aendern',
     [switch]$DienstkontoAnlegen,
     [string]$DienstkontoOU,
     [switch]$Entfernen,
@@ -199,6 +204,11 @@ function Regeln([string]$m) {
         }
         'Gruppen' {
             $r += New-Object System.DirectoryServices.ActiveDirectoryAccessRule($ident, ($R::ReadProperty -bor $R::WriteProperty), $Allow, $G.member, $Kinder, $G.group)
+        }
+        'GruppenAnlegen' {
+            # Gruppen anlegen in der OU und darunter (kein Löschen). Wer ein
+            # Objekt anlegt, ist sein Besitzer und kann es danach pflegen.
+            $r += New-Object System.DirectoryServices.ActiveDirectoryAccessRule($ident, $R::CreateChild, $Allow, $G.group, $Alle)
         }
         'Verschieben' {
             # Verschieben = aus der alten OU entfernen und in der neuen anlegen.

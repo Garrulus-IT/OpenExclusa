@@ -190,6 +190,11 @@ func (s *Server) directoryLogin(ctx context.Context, login, password string) (st
 		d.ID, u.ID, email, u.Name, u.Groups, !u.Disabled).Scan(&id); err != nil {
 		return "", err
 	}
+	if id != nil {
+		if _, err := s.svc.Exec(ctx, `SELECT openexclusa.directory_user_eigene_rollen($1, $2, $3)`, d.ID, *id, u.Groups); err != nil {
+			return "", err
+		}
+	}
 	if id == nil || u.Disabled {
 		return "", nil
 	}
@@ -261,9 +266,14 @@ func (s *Server) syncDirectory(ctx context.Context, d dirRow) error {
 		if email == "" {
 			email = a.email
 		}
-		if _, err := s.svc.Exec(ctx, `SELECT openexclusa.directory_user_sync($1, $2, $3, $4, $5, $6)`,
-			d.ID, u.ID, email, u.Name, u.Groups, !u.Disabled); err != nil {
+		var uid *string
+		if err := s.svc.QueryRow(ctx, `SELECT openexclusa.directory_user_sync($1, $2, $3, $4, $5, $6)::text`,
+			d.ID, u.ID, email, u.Name, u.Groups, !u.Disabled).Scan(&uid); err != nil {
 			slog.Warn("Verzeichnis-Abgleich: Konto", "konto", a.email, "fehler", err)
+		} else if uid != nil {
+			if _, err := s.svc.Exec(ctx, `SELECT openexclusa.directory_user_eigene_rollen($1, $2, $3)`, d.ID, *uid, u.Groups); err != nil {
+				slog.Warn("Verzeichnis-Abgleich: eigene Rollen", "konto", a.email, "fehler", err)
+			}
 		}
 	}
 	return nil

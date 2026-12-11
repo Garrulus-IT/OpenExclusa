@@ -83,16 +83,21 @@ type adRelease struct {
 
 // adContext ist alles, was eine Anfrage an das Verzeichnis braucht.
 type adContext struct {
-	Tenant    string
-	Role      string // admin, verwalter, leser
-	DirID     string
-	DirName   string
-	URL       string
-	BaseDN    string
-	BindDN    string
-	Releases  []adRelease
-	dir       *ad.Directory
-	connected bool
+	Tenant   string
+	Role     string // admin, verwalter, leser
+	DirID    string
+	DirName  string
+	URL      string
+	BaseDN   string
+	BindDN   string
+	Releases []adRelease
+	// Eigene Rollen (nur für Leser): einzelne Aktionen, wahlweise nur in
+	// einem Teil der freigegebenen OUs (customOUs leer = alle).
+	Custom      map[string]bool
+	CustomRoles []string
+	customOUs   map[string]bool
+	dir         *ad.Directory
+	connected   bool
 }
 
 func (c *adContext) close() {
@@ -101,7 +106,33 @@ func (c *adContext) close() {
 	}
 }
 
+// canWrite: Verwalter oder Admin. Für alles, was eigenen Rollen nicht offensteht.
 func (c *adContext) canWrite() bool { return c.Role == "admin" || c.Role == "verwalter" }
+
+// customActions sind die Aktionen, die eine eigene Rolle vergeben kann.
+var customActions = []string{"entsperren", "kennwort", "deaktivieren", "aktivieren", "angaben", "ablauf", "gruppe"}
+
+// may: Darf die Person diese Aktion? Verwalter und Admins wie bisher; Leser
+// nur, was ihre eigenen Rollen nennen (dieselbe Frage beantwortet die
+// Datenbank mit ad_darf).
+func (c *adContext) may(art string) bool { return c.canWrite() || c.Custom[art] }
+
+// actionList: die Aktionen einer eigenen Rolle (nil für feste Rollen).
+func (c *adContext) actionList() []string {
+	if len(c.Custom) == 0 {
+		return nil
+	}
+	out := []string{}
+	for _, a := range customActions {
+		if c.Custom[a] {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// mayAct: irgendeine ändernde Aktion.
+func (c *adContext) mayAct() bool { return c.canWrite() || len(c.Custom) > 0 }
 
 var errNoDirectory = &apiError{http.StatusConflict, "Für diesen Mandanten ist kein Verzeichnis für die Kontenverwaltung eingerichtet."}
 
@@ -122,6 +153,23 @@ func (s *Server) adOpen(ctx context.Context, userID, tenant string, connect bool
 			return errNotFound
 		}
 		c.Role = *role
+		if c.Role == "leser" {
+			var acts []string
+			var ous [][]byte
+			err := tx.QueryRow(ctx, `SELECT aktionen, ous, rollen FROM openexclusa.ad_eigene_rechte($1)`, tenant).Scan(&acts, &ous, &c.CustomRoles)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if len(acts) > 0 {
+				c.Custom, c.customOUs = map[string]bool{}, map[string]bool{}
+				for _, a := range acts {
+					c.Custom[a] = true
+				}
+				for _, o := range ous {
+					c.customOUs[strings.ToLower(ad.GUIDString(o))] = true
+				}
+			}
+		}
 		err := tx.QueryRow(ctx, `SELECT id::text, tenant_id::text, url, ca_pem, bind_dn, bind_pass_enc, base_dn FROM openexclusa.ad_anbindung($1)`,
 			tenant).Scan(&d.ID, &d.Tenant, &d.URL, &d.CAPEM, &d.BindDN, &d.PassEnc, &d.BaseDN)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -188,9 +236,14 @@ func (s *Server) adOpen(ctx context.Context, userID, tenant string, connect bool
 func (c *adContext) scope(write bool) []string {
 	var out []string
 	for _, r := range c.Releases {
-		if r.Found && (!write || r.Mode == "schreiben") {
-			out = append(out, r.DN)
+		if !r.Found || (write && r.Mode != "schreiben") {
+			continue
 		}
+		// Eine eigene Rolle mit Bereich ändert nur in ihren OUs.
+		if write && len(c.customOUs) > 0 && !c.customOUs[strings.ToLower(r.GUID)] {
+			continue
+		}
+		out = append(out, r.DN)
 	}
 	return out
 }
@@ -275,6 +328,15 @@ func (s *Server) handleADStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	defer c.close()
 	out := map[string]any{"rolle": c.Role, "freigaben": c.Releases, "verbunden": c.connected}
+	if len(c.Custom) > 0 {
+		acts := []string{}
+		for _, a := range customActions {
+			if c.Custom[a] {
+				acts = append(acts, a)
+			}
+		}
+		out["aktionen"], out["eigene_rollen"] = acts, c.CustomRoles
+	}
 	if c.Releases == nil {
 		out["freigaben"] = []adRelease{}
 	}
@@ -704,7 +766,7 @@ func (s *Server) handleADAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	reason := ""
 	switch {
-	case !c.canWrite():
+	case !c.mayAct():
 		reason = "Deine Rolle darf nur lesen."
 	case a.Protected:
 		reason = "Geschütztes Konto (" + a.ProtectReason + "): Änderungen nur im AD selbst."
@@ -713,7 +775,8 @@ func (s *Server) handleADAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	// Grund und Schutzgrund in der Sprache der Oberfläche.
 	a.ProtectReason = i18n.Meldung(langOf(w), a.ProtectReason)
-	writeJSON(w, http.StatusOK, map[string]any{"konto": a, "darf_aendern": reason == "", "grund": i18n.Meldung(langOf(w), reason), "rolle": c.Role})
+	writeJSON(w, http.StatusOK, map[string]any{"konto": a, "darf_aendern": reason == "", "grund": i18n.Meldung(langOf(w), reason), "rolle": c.Role,
+		"aktionen": c.actionList()})
 }
 
 func (s *Server) handleADChange(w http.ResponseWriter, r *http.Request) {
@@ -747,7 +810,7 @@ func (s *Server) handleADChange(w http.ResponseWriter, r *http.Request) {
 		adFail(w, "ad aendern", errNoDirectory)
 		return
 	}
-	if !c.canWrite() {
+	if !c.may(string(action)) {
 		writeError(w, http.StatusForbidden, "Keine Berechtigung.")
 		return
 	}

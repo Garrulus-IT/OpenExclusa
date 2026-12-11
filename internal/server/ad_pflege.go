@@ -38,7 +38,7 @@ func (s *Server) adWriteContext(w http.ResponseWriter, r *http.Request, where st
 	if c.dir == nil {
 		return fail(errNoDirectory)
 	}
-	if !c.canWrite() {
+	if !c.mayAct() {
 		return fail(&apiError{http.StatusForbidden, "Keine Berechtigung."})
 	}
 	if err := s.adServiceGuard(c); err != nil {

@@ -219,6 +219,11 @@ func (s *Server) handleSSOReturn(w http.ResponseWriter, r *http.Request) {
 		back("keine-rechte")
 		return
 	}
+	if _, err := s.svc.Exec(ctx, `SELECT openexclusa.directory_user_eigene_rollen($1, $2, $3)`, d.ID, *id, cl.Groups); err != nil {
+		slog.Warn("SSO: eigene Rollen nicht abgeglichen", "anbindung", d.ID, "fehler", err)
+		back("fehler")
+		return
+	}
 	src := s.loginSource(r)
 	if s.loginBlocked(ctx, *id, src) {
 		back("keine-rechte")
