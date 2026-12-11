@@ -3333,3 +3333,131 @@ dialog p + p {
 .domaenen-liste li:not(:has(button)) {
   padding-right: var(--a3);
 }
+
+/* Import von Eintrittsmeldungen, Kennungen, Text einfügen, Person wählen */
+.import .reihe {
+  align-items: flex-end;
+}
+.import-datei {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+.import-datei input[type="file"] {
+  max-width: 100%;
+}
+.import-kopf {
+  align-self: end;
+}
+.import-tabelle td {
+  vertical-align: top;
+}
+.import-tabelle th:first-child,
+.import-tabelle td:first-child {
+  width: 2.5rem;
+}
+.import-zustand .zst {
+  white-space: normal;
+  align-items: flex-start;
+}
+.import-zustand .zst svg {
+  margin-top: 0.3em;
+}
+details.einfuegen {
+  margin: var(--a3) 0;
+}
+details.einfuegen > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+details.einfuegen[open] > summary {
+  margin-bottom: var(--a3);
+}
+.einf-liste {
+  margin: 0 0 var(--a2);
+  padding-left: var(--a5);
+  overflow-wrap: anywhere;
+}
+fieldset.wahl-gruppe {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--a1);
+}
+fieldset.wahl-gruppe legend {
+  padding: 0;
+  font-weight: 600;
+  margin-bottom: var(--a1);
+}
+.person-wahl .klein {
+  margin-top: var(--a2);
+}
+.person-suche .schutz-treffer button {
+  grid-template-columns: minmax(0, 1fr);
+}
+.person-suche .schutz-treffer button small {
+  grid-column: 1;
+}
+.einfuegen .zst,
+.import .meldung .zst,
+.kennung-hinweis .zst {
+  white-space: normal;
+  align-items: flex-start;
+}
+.einfuegen .zst svg,
+.import .meldung .zst svg {
+  margin-top: 0.3em;
+}
+/* Schmal: jede Zeile der Vorschau als Block, damit das Ergebnis ohne Querscrollen sichtbar ist. */
+@media (max-width: 700px) {
+  .import-tabelle,
+  .import-tabelle tbody,
+  .import-tabelle td {
+    display: block;
+    width: auto;
+  }
+  .import-tabelle thead tr {
+    display: block;
+  }
+  .import-tabelle thead th:not(:first-child) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .import-tabelle thead th:first-child {
+    display: block;
+    width: auto;
+    text-align: left;
+  }
+  .import-tabelle tbody tr {
+    display: block;
+    position: relative;
+    padding: var(--a3) 0 var(--a3) 2.25rem;
+    border-bottom: 1px solid var(--linie);
+  }
+  .import-tabelle tbody tr.ohne-wahl {
+    padding-left: 0;
+  }
+  .import-tabelle tbody td {
+    padding: 0 0 var(--a1);
+    border: 0;
+  }
+  .import-tabelle tbody td.imp-wahl {
+    position: absolute;
+    left: 0;
+    top: var(--a3);
+    width: 2rem;
+    padding: 0;
+    text-align: left;
+  }
+  .import-tabelle td[data-label]::before {
+    content: attr(data-label) ": ";
+    color: var(--leise);
+  }
+}
+.panel .import-tabelle input[type="checkbox"] {
+  width: auto;
+  min-width: 0;
+}

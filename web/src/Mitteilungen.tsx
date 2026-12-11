@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { navigiere } from "./App";
 import { adresse } from "./basis";
+import { Import, Kennungen, PersonWahl, TextEinfuegen, type Person } from "./Import";
 import { datum, useT, useTexte, type T } from "./texte";
 import { useFrage, useMeldung } from "./Verwaltung";
 import { ouPfad } from "./Verzeichnis";
@@ -55,6 +56,7 @@ export function Mitteilungen({ mandant, rolle }: { mandant: string; rolle: strin
   const [einheiten, setEinheiten] = useState<Einheit[]>([]);
   const [bearbeiten, setBearbeiten] = useState<Mitteilung | null>(null);
   const [erfassen, setErfassen] = useState(!it);
+  const [importieren, setImportieren] = useState(false);
   const { ausfuehren, anzeige } = useMeldung(t);
   const laden = useCallback(async () => {
     const [l, e] = await Promise.all([
@@ -82,14 +84,28 @@ export function Mitteilungen({ mandant, rolle }: { mandant: string; rolle: strin
               <option value="storniert">{t("mitt.status_storniert")}</option>
               <option value="verworfen">{t("mitt.status_verworfen")}</option>
             </select>
-            <button type="button" className={"klein" + (erfassen ? " voll" : "")} onClick={() => (setErfassen(!erfassen), setBearbeiten(null))}>
+            <button
+              type="button"
+              className={"klein" + (erfassen ? " voll" : "")}
+              aria-pressed={erfassen}
+              onClick={() => (setErfassen(!erfassen), setBearbeiten(null), setImportieren(false))}
+            >
               {t("mitt.neu")}
+            </button>
+            <button
+              type="button"
+              className={"klein" + (importieren ? " voll" : "")}
+              aria-pressed={importieren}
+              onClick={() => (setImportieren(!importieren), setErfassen(false), setBearbeiten(null))}
+            >
+              {t("import.knopf")}
             </button>
           </div>
         </div>
         <p className="leise">{it ? t("mitt.text_it") : t("mitt.text_personal")}</p>
         {anzeige}
       </section>
+      {importieren && <Import mandant={mandant} onFertig={() => ausfuehren(laden)} />}
       {(erfassen || bearbeiten) && (
         <Maske
           key={bearbeiten?.id ?? "neu"}
@@ -123,6 +139,7 @@ export function Mitteilungen({ mandant, rolle }: { mandant: string; rolle: strin
         />
       ))}
       {rolle === "admin" && <Einstellungen mandant={mandant} />}
+      {it && <Kennungen mandant={mandant} einheiten={einheiten} />}
       {rolle === "admin" && <Katalog mandant={mandant} einheiten={einheiten} />}
     </div>
   );
@@ -176,6 +193,14 @@ function Maske({
     >
       <h2>{vorher ? t("mitt.berichtigen_titel", vorher.nummer) : t("mitt.neu")}</h2>
       <p className="leise">{t("mitt.maske_text")}</p>
+      {!vorher && (
+        <TextEinfuegen
+          onDaten={(neu) => {
+            const { einheit_text, ...rest } = neu;
+            setD({ ...d, ...rest, ...(einheit_text && !einheit ? { einheit_text } : {}) });
+          }}
+        />
+      )}
       <div className="raster-2">
         {FELDER.map((k) => (
           <label className="feld" key={k}>
@@ -264,7 +289,8 @@ function Karte({
   onBerichtigen: () => void;
 }) {
   const t = useT();
-  const [modus, setModus] = useState<"" | "zuordnen" | "verwerfen" | "stornieren">("");
+  const [modus, setModus] = useState<"" | "zuordnen" | "verwerfen" | "stornieren" | "person">("");
+  const [person, setPerson] = useState<Person | null>(null);
   const [einheit, setEinheit] = useState(m.einheit_id ?? "");
   const [grund, setGrund] = useState("");
   const [dublette, setDublette] = useState<Mitteilung | null>(null);
@@ -389,6 +415,7 @@ function Karte({
               </select>
             </label>
           )}
+          {modus === "person" && <PersonWahl mandant={mandant} wahl={person} onWahl={setPerson} />}
           {modus !== "zuordnen" && (
             <label className="feld">
               <span>{t("vorgang.grund")} *</span>
@@ -399,6 +426,16 @@ function Karte({
             {modus === "zuordnen" && (
               <button type="button" className="knopf voll" onClick={() => ziel("zuordnen", { einheit_id: einheit }, t("mitt.ok_zuordnen"))}>
                 {m.klaerung === "dublette" ? t("mitt.andere_person") : t("mitt.zuordnen")}
+              </button>
+            )}
+            {modus === "person" && (
+              <button
+                type="button"
+                className="knopf voll"
+                disabled={!person || grund.trim().length < 3}
+                onClick={() => ziel("an-person", { person_id: person?.id ?? "", grund }, t("person.ok"))}
+              >
+                {t("person.weiterleiten")}
               </button>
             )}
             {modus === "verwerfen" && (
@@ -438,6 +475,11 @@ function Karte({
               <button type="button" className="knopf voll" onClick={() => setModus("zuordnen")}>
                 {m.klaerung === "dublette" ? t("mitt.andere_person") : m.klaerung === "pruefung" ? t("mitt.freigeben") : t("mitt.zuordnen")}
               </button>
+              {m.klaerung === "keine_leitung" && m.einheit_dn && (
+                <button type="button" className="knopf" onClick={() => (setPerson(null), setModus("person"))}>
+                  {t("person.an_person")}
+                </button>
+              )}
               <button type="button" className="knopf" onClick={() => setModus("verwerfen")}>
                 {m.klaerung === "dublette" ? t("mitt.dieselbe_person") : t("mitt.verwerfen")}
               </button>

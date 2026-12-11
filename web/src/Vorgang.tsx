@@ -13,6 +13,7 @@ import { datum, useT, useTexte, type T } from "./texte";
 import { useFrage, useMeldung } from "./Verwaltung";
 import { heute, ouPfad, type Abgleich } from "./Verzeichnis";
 import type { Antrag } from "./Antraege";
+import { PersonWahl, type Person } from "./Import";
 
 // --- Zustand als Zeichen und Wort --------------------------------------------
 
@@ -528,6 +529,8 @@ function ITBearbeitung({ f, mandant, onNeu }: { f: Formular; mandant: string; on
   );
   const [text, setText] = useState("");
   const [modus, setModus] = useState<"" | "rueckfrage" | "ablehnen" | "notiz" | "weiterleiten">("");
+  const [anPerson, setAnPerson] = useState(false);
+  const [person, setPerson] = useState<Person | null>(null);
   const [einheiten, setEinheiten] = useState<{ einheit_id: string; dn: string }[]>([]);
   const [ziel, setZiel] = useState("");
   const { ausfuehren, anzeige } = useMeldung(t);
@@ -655,6 +658,19 @@ function ITBearbeitung({ f, mandant, onNeu }: { f: Formular; mandant: string; on
       {modus && (
         <div className="stapel">
           {modus === "weiterleiten" && (
+            <fieldset className="wahl-gruppe">
+              <legend>{t("person.wohin")}</legend>
+              <label className="haken-feld">
+                <input type="radio" name="weiter-art" checked={!anPerson} onChange={() => setAnPerson(false)} />
+                <span>{t("person.art_einheit")}</span>
+              </label>
+              <label className="haken-feld">
+                <input type="radio" name="weiter-art" checked={anPerson} onChange={() => setAnPerson(true)} />
+                <span>{t("person.art_person")}</span>
+              </label>
+            </fieldset>
+          )}
+          {modus === "weiterleiten" && !anPerson && (
             <label className="feld">
               <span>{t("vorgang.weiterleiten_an")}</span>
               <select value={ziel} onChange={(e) => setZiel(e.target.value)}>
@@ -667,6 +683,7 @@ function ITBearbeitung({ f, mandant, onNeu }: { f: Formular; mandant: string; on
               </select>
             </label>
           )}
+          {modus === "weiterleiten" && anPerson && <PersonWahl mandant={mandant} wahl={person} onWahl={setPerson} />}
           <label className="feld">
             <span>{t("vorgang.text_" + modus)} *</span>
             <textarea rows={3} maxLength={modus === "notiz" ? 2000 : 1000} value={text} onChange={(e) => setText(e.target.value)} />
@@ -683,7 +700,14 @@ function ITBearbeitung({ f, mandant, onNeu }: { f: Formular; mandant: string; on
               </button>
             )}
             {modus === "weiterleiten" && (
-              <button type="button" className="knopf voll" onClick={() => mitText("weiterleiten", t("vorgang.ok_weitergeleitet"), { einheit_id: ziel, grund: text })}>
+              <button
+                type="button"
+                className="knopf voll"
+                disabled={anPerson ? !person : !ziel}
+                onClick={() =>
+                  mitText("weiterleiten", anPerson ? t("person.ok") : t("vorgang.ok_weitergeleitet"), anPerson ? { person_id: person?.id ?? "", grund: text } : { einheit_id: ziel, grund: text })
+                }
+              >
                 {t("vorgang.weiterleiten")}
               </button>
             )}

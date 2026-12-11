@@ -120,6 +120,9 @@ if (process.env.OE_AD) {
       const o = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/schutz/suche?q=${encodeURIComponent(q)}`)).text).objekte?.[0];
       if (o) await api("POST", `/api/v1/ad/${mandant}/schutz`, { objekt_id: o.id, grund });
     }
+    // Import: eine Kennung und eine Mitteilung für eine Einheit ohne Leitung.
+    await api("POST", `/api/v1/mitteilungen/${mandant}/kennungen`, { kennung: "40", einheit_id: ou("OU=Abteilung A,") });
+    await api("POST", `/api/v1/mitteilungen/${mandant}`, { daten: { vorname: "Ole", nachname: "Ohne", beginn: "2027-03-01" }, einheit_id: ou("OU=Zweite,") });
     const konten = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=eva.fuchs`)).text).konten ?? [];
     if (konten[0]) await api("POST", `/api/v1/ad/${mandant}/konten/${konten[0].id}/wechsel`, { ou_id: ou("OU=Zweite,"), datum: "2027-04-01", gruppen_abgleichen: true });
     await api("POST", `/api/v1/antraege/${mandant}`, { art: "eintritt", daten: { vorname: "Lea", nachname: "Lang", beginn: "2027-02-01",
@@ -132,21 +135,46 @@ const kontoEva = process.env.OE_AD ? (JSON.parse((await api("GET", `/api/v1/ad/$
 const vorgang = (JSON.parse((await api("GET", `/api/v1/antraege/${mandant}`)).text).antraege ?? []).find((a) => a.mitteilung_id)?.id;
 const seiten = (
   (process.env.OE_SEITEN ??
-    "/,/konten," + (kontoEva ? "/konten/" + kontoEva + "," : "") + "/eintritt,/organisation,/mitteilungen,/antraege,/protokolle,/verwaltung/ad,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber") +
+    "/,/konten," + (kontoEva ? "/konten/" + kontoEva + "," : "") + "/eintritt,/organisation,/mitteilungen,/mitteilungen#import,/mitteilungen#maske,/mitteilungen#person,/antraege,/protokolle,/verwaltung/ad,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber") +
   (vorgang ? ",/antraege/" + vorgang : "")
 )
   .split(",")
   .filter(Boolean);
 const befunde = [];
+// Beispieldatei für die Vorschau des Imports: über Kennung, unbekannte
+// Einheit, Dublette in der Datei, zwei Fehler.
+const importDatei =
+  "Vorname;Name;Eintrittsdatum;Pers.-Nr.;Stelle;Kostenstelle\r\nIda;Import;01.03.2027;P-100;Sachbearbeitung;40\r\nKai;Keller;02.03.2027;;;Unbekannt 77\r\n" +
+  "ida;IMPORT;05.03.2027;;;40\r\nMax;Muster;01.03.27;;;40\r\nLea;http://boese.example;01.03.2027;;;40\r\n";
 for (const breite of [1360, 390]) {
   await page.setViewportSize({ width: breite, height: breite > 500 ? 900 : 844 });
   for (const thema of ["hell", "dunkel"]) {
     await ctx.addCookies([{ name: "openexclusa-thema", value: thema, url }]);
     for (const s of seiten) {
-      await page.goto(url + s);
+      await page.goto(url + s.split("#")[0]);
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(250);
-      const name = `${s.replace(/\//g, "_") || "_start"}-${thema}-${breite}`;
+      // Zustände einer Seite, die erst nach einem Klick sichtbar sind.
+      const zustand = s.split("#")[1];
+      if (zustand === "import") {
+        await page.locator(".kopfzeile button[aria-pressed]").nth(1).click();
+        await page.setInputFiles(".import input[type=file]", { name: "eintritte.csv", mimeType: "text/csv", buffer: Buffer.from(importDatei) });
+        await page.waitForSelector(".import-tabelle", { timeout: 10000 }).catch(() => befunde.push(`${s}: keine Vorschau`));
+      } else if (zustand === "maske") {
+        await page.locator(".kopfzeile button[aria-pressed]").first().click();
+        await page.locator("details.einfuegen > summary").click();
+        await page.fill("details.einfuegen textarea", "Vorname: Lena\nNachname: Lustig\nEintritt: 01.03.2027\nGehalt: geheim");
+        await page.locator("details.einfuegen button").click();
+      } else if (zustand === "person") {
+        const knopf = page.locator(".mitteilung .reihe button", { hasText: /Person/ }).first();
+        if (await knopf.count()) {
+          await knopf.click();
+          await page.fill(".person-suche input", "admin");
+          await page.locator(".person-suche button.knopf").click();
+          await page.waitForTimeout(400);
+        }
+      }
+      const name = `${s.replace(/[\/#]/g, "_") || "_start"}-${thema}-${breite}`;
       await page.screenshot({ path: `${aus}/${name}.png`, fullPage: true });
       const quer = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       if (quer > 1) befunde.push(`${name}: Querscrollen ${quer} px`);
