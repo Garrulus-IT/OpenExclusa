@@ -32,7 +32,9 @@ func TestImportDatenbank(t *testing.T) {
 	f.person(t, "Z", "IT", "antrag")
 	f.leitung(t, "IT", dnVertrieb, "C15", "2020-01-01", "")
 	f.leitung(t, "IT", dnLogistik, "X", "2020-01-01", "")
-	t.Cleanup(func() { f.exec(ctx, `DELETE FROM openexclusa.ad_leitungen WHERE tenant_id = $1 AND dn = $2`, tenant, dnLogistik) })
+	t.Cleanup(func() {
+		f.exec(ctx, `DELETE FROM openexclusa.ad_leitungen WHERE tenant_id = $1 AND dn = $2`, tenant, dnLogistik)
+	})
 	call := func(who, sql string, args ...any) error {
 		return f.asUser(ctx, who, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, sql, args...)
@@ -73,7 +75,13 @@ func TestImportDatenbank(t *testing.T) {
 	if err := call("A", einfuegen, tenant, "40", f.dirs["IT"], guidFor(dnVertrieb), dnVertrieb, f.users["A"]); err == nil {
 		t.Error("dieselbe Kennung zweimal")
 	}
-	for who, want := range map[string]int{"V": 1, "A": 1, "P": 1, "L": 0, "C15": 0, "G": 0} {
+	if err := call("A", einfuegen, tenant, "KSt-1", f.dirs["IT"], guidFor(dnVertrieb), dnVertrieb, f.users["A"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := call("A", einfuegen, tenant, "kst-1", f.dirs["IT"], guidFor(dnVertrieb), dnVertrieb, f.users["A"]); err == nil {
+		t.Error("dieselbe Kennung in anderer Schreibweise")
+	}
+	for who, want := range map[string]int{"V": 2, "A": 2, "P": 2, "L": 0, "C15": 0, "G": 0} {
 		if n := zahl(who, `SELECT count(*) FROM openexclusa.ad_einheit_kennungen WHERE tenant_id = $1`, tenant); n != want {
 			t.Errorf("%s sieht %d Kennungen statt %d", who, n, want)
 		}
@@ -98,6 +106,14 @@ func TestImportDatenbank(t *testing.T) {
 		}
 	}
 	abschluss := `SELECT openexclusa.ad_import_abschliessen($1, sha256('datei'), 'x.csv', 1, 0, 0, 0, '{"felder": {}}')`
+	if err := call("P", abschluss, tenant); err != nil {
+		t.Errorf("HR schließt einen Import ab: %v", err)
+	}
+	for _, who := range []string{"P", "V", "A"} {
+		if n := zahl(who, `SELECT (SELECT count(*) FROM openexclusa.ad_importe) + (SELECT count(*) FROM openexclusa.ad_import_zuordnung)`); n != 2 {
+			t.Errorf("%s sieht %d statt 2 Einträge zu Importen", who, n)
+		}
+	}
 	for _, who := range []string{"L", "C15", "G"} {
 		if err := call(who, abschluss, tenant); err == nil {
 			t.Errorf("%s schließt einen Import ab", who)
@@ -108,9 +124,6 @@ func TestImportDatenbank(t *testing.T) {
 		if n := zahl(who, `SELECT (SELECT count(*) FROM openexclusa.ad_importe) + (SELECT count(*) FROM openexclusa.ad_import_zuordnung)`); n != 0 {
 			t.Errorf("%s sieht Importe", who)
 		}
-	}
-	if err := call("P", abschluss, tenant); err != nil {
-		t.Errorf("HR schließt einen Import ab: %v", err)
 	}
 	if err := call("G", abschluss, tenant); err == nil {
 		t.Error("fremder Admin schließt einen Import in diesem Mandanten ab")

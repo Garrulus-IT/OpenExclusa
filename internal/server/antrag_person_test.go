@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -25,7 +26,9 @@ func TestWeiterleitenAnPerson(t *testing.T) {
 	f.person(t, "Z", "IT", "antrag")
 	f.leitung(t, "IT", dnVertrieb, "C15", "2020-01-01", "")
 	f.leitung(t, "IT", dnLogistik, "X", "2020-01-01", "")
-	t.Cleanup(func() { f.exec(ctx, `DELETE FROM openexclusa.ad_leitungen WHERE tenant_id = $1 AND dn = $2`, tenant, dnLogistik) }) // Leitung mit gesperrtem Konto: gilt als keine Leitung
+	t.Cleanup(func() {
+		f.exec(ctx, `DELETE FROM openexclusa.ad_leitungen WHERE tenant_id = $1 AND dn = $2`, tenant, dnLogistik)
+	}) // Leitung mit gesperrtem Konto: gilt als keine Leitung
 	pa, verw, admin, leser, chef, ziel, fremd := f.login("P"), f.login("V"), f.login("A"), f.login("L"), f.login("C15"), f.login("Z"), f.login("G")
 	base, antraege := "/api/v1/mitteilungen/"+tenant, "/api/v1/antraege/"+tenant
 
@@ -62,6 +65,15 @@ func TestWeiterleitenAnPerson(t *testing.T) {
 	}
 	if code, b := admin.get(antraege + "/personen?q=x"); code != http.StatusOK || !strings.Contains(b, `"personen":[]`) {
 		t.Errorf("Suche mit einem Zeichen: %d %s", code, b)
+	}
+	// Höchstens 20 Treffer, auch wenn mehr passen.
+	for i := 0; i < 23; i++ {
+		f.person(t, fmt.Sprintf("Viele%02d", i), "IT", "antrag")
+	}
+	code, body = verw.get(antraege + "/personen?q=viele")
+	json.Unmarshal([]byte(body), &liste)
+	if code != http.StatusOK || len(liste.Personen) != 20 {
+		t.Errorf("Suche mit vielen Treffern: %d, %d Personen", code, len(liste.Personen))
 	}
 	if code, _ := verw.get(antraege + "/personen?q=" + strings.Repeat("a", 101)); code != http.StatusBadRequest {
 		t.Errorf("Suche mit überlangem Text: %d", code)
