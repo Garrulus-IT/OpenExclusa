@@ -150,6 +150,11 @@ func (d *Directory) Move(user, targetOU []byte) (Account, error) {
 	if err != nil {
 		return a, err
 	}
+	if in, err := d.ShieldedOU(ou.DN); err != nil {
+		return a, err
+	} else if in {
+		return a, ErrShieldOU
+	}
 	parent := a.DN
 	if i := rdnEnd(a.DN); i > 0 {
 		parent = a.DN[i+1:]

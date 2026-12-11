@@ -165,7 +165,7 @@ func (s *Server) handleRequestColleagues(w http.ResponseWriter, r *http.Request)
 			writeError(w, http.StatusBadGateway, "Das Verzeichnis ist nicht erreichbar.")
 			return
 		}
-		if dir, err = s.newDirectory(r.Context(), conn, d); err != nil {
+		if dir, err = s.newDirectory(r.Context(), conn, d, tenant); err != nil {
 			writeDBError(w, "antrag kollegen", err)
 			return
 		}

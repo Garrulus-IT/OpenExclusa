@@ -115,6 +115,11 @@ if (process.env.OE_AD) {
     await api("POST", `/api/v1/ad/${mandant}/leitungen`, { ou_id: ou("OU=Abteilung A,"), person_id: ich.id, gueltig_ab: "2026-01-01" });
     await api("POST", `/api/v1/ad/${mandant}/dienstleister`, { name: "Rechenzentrum", mail: "rz@dienst.example", bei_eintritt: "Postfach anlegen", aktiv: true });
     await api("POST", `/api/v1/ad/${mandant}/postfaecher`, { name: "Bau", adresse: "bau@bs.test", gruppe_id: g("Abteilung Bau") });
+    // Schutzliste: eine Gruppe und ein Konto (wenn das Test-AD sie hat).
+    for (const [q, grund] of [["Rolle-Admins", "Admin-Gruppe des Hauses"], ["max.dachs", "Dienstkonto der Fachverfahren"]]) {
+      const o = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/schutz/suche?q=${encodeURIComponent(q)}`)).text).objekte?.[0];
+      if (o) await api("POST", `/api/v1/ad/${mandant}/schutz`, { objekt_id: o.id, grund });
+    }
     const konten = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=eva.fuchs`)).text).konten ?? [];
     if (konten[0]) await api("POST", `/api/v1/ad/${mandant}/konten/${konten[0].id}/wechsel`, { ou_id: ou("OU=Zweite,"), datum: "2027-04-01", gruppen_abgleichen: true });
     await api("POST", `/api/v1/antraege/${mandant}`, { art: "eintritt", daten: { vorname: "Lea", nachname: "Lang", beginn: "2027-02-01",

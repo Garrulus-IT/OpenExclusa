@@ -17,6 +17,7 @@ import { Bestaetigungen, OhneAntrag, SicherheitEinstellungen } from "./Sicherhei
 import { DienstleisterVerwaltung, OffeneAuftraege, PostfachZugriff } from "./Auftraege";
 import { Personenakte } from "./Personenakte";
 import { AnbindungenVerwaltung, KontoProtokolle } from "./Protokolle";
+import { SchutzEinstellungen } from "./Schutz";
 import { useFrage, useMeldung } from "./Verwaltung";
 
 export interface AdKonto {
@@ -1526,6 +1527,8 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
           )}
         </section>
       )}
+
+      {status.anbindung && status.rolle !== "leser" && <SchutzEinstellungen mandant={mandant} />}
 
       {status.anbindung && ous && <Vorlagen mandant={mandant} ous={ous} freigaben={status.freigaben} />}
       {status.anbindung && <Namensregel mandant={mandant} />}

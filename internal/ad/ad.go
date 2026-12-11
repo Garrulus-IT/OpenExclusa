@@ -92,7 +92,7 @@ type OU struct {
 var accountAttrs = []string{"objectGUID", "distinguishedName", "sAMAccountName", "userPrincipalName", "displayName", "cn",
 	"givenName", "sn", "mail", "title", "department", "telephoneNumber", "description", "manager", "userAccountControl",
 	"lockoutTime", "pwdLastSet", "lastLogonTimestamp", "accountExpires", "whenCreated", "memberOf", "adminCount", "objectSid", "objectClass",
-	"physicalDeliveryOfficeName", "mobile", "msDS-UserPasswordExpiryTimeComputed", "employeeID"}
+	"physicalDeliveryOfficeName", "mobile", "msDS-UserPasswordExpiryTimeComputed", "employeeID", "primaryGroupID"}
 
 // GUIDString formatiert die 16 Bytes der objectGUID wie im AD
 // (erste drei Gruppen little-endian).
@@ -258,6 +258,8 @@ type Directory struct {
 	BindDN string
 	// Policy: Schutzregeln der Installation (siehe schutz.go).
 	Policy Policy
+
+	shieldCache *shieldState
 }
 
 func (d *Directory) searchOne(base string, scope int, filter string, attrs []string) (*ldap.Entry, error) {
@@ -357,7 +359,9 @@ func (d *Directory) Search(bases []string, f Filter) ([]Account, error) {
 		}
 		for _, e := range res.Entries {
 			a := toAccount(e)
-			d.quick(&a)
+			if err := d.quick(&a); err != nil {
+				return nil, err
+			}
 			if seen[a.GUID] {
 				continue
 			}
@@ -387,8 +391,10 @@ func (d *Directory) Account(guid []byte) (Account, error) {
 		return Account{}, ErrNotFound
 	}
 	a := toAccount(e)
-	d.quick(&a)
-	if err := d.protect(&a, guid); err != nil {
+	if err := d.quick(&a); err != nil {
+		return Account{}, err
+	}
+	if err := d.protect(&a, e, guid); err != nil {
 		return Account{}, err
 	}
 	return a, nil
@@ -535,6 +541,11 @@ func (d *Directory) Create(n NewAccount) (Account, error) {
 	name := strings.TrimSpace(n.GivenName + " " + n.Surname)
 	if name == "" || !validLogin(n.Login) {
 		return Account{}, errors.New("Vorname, Nachname und ein gültiger Anmeldename sind nötig")
+	}
+	if in, err := d.ShieldedOU(ou.DN); err != nil {
+		return Account{}, err
+	} else if in {
+		return Account{}, ErrShieldOU
 	}
 	// Gruppen prüfen, bevor etwas entsteht: Eine Gruppe, die nicht vergeben
 	// werden darf, soll kein halb angelegtes Konto hinterlassen.

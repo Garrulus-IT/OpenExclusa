@@ -97,6 +97,13 @@ st group addmembers "Rolle-Admins" rolf.rolle
 st group addmembers "Rolle-Unter" nina.nest
 st group addmembers "Rolle-Haupt" hans.haupt
 
+# Für die Schutzliste: ein Konto, das einer Gruppe nur über die primäre
+# Gruppe angehört (im Attribut member der Gruppe steht es dann nicht).
+st group add "Schutz-Primaer" --groupou="OU=Gruppen"
+st user add pia.primaer 'Pia!Test-2026-ad' --given-name=Pia --surname=Primaer --userou="OU=Test"
+st group addmembers "Schutz-Primaer" pia.primaer
+st user setprimarygroup pia.primaer "Schutz-Primaer"
+
 # max.dachs sperren: lockoutTime direkt setzen (Samba zählt Fehlversuche
 # über LDAP-Binds nicht zuverlässig).
 cat > "$DIR/sperre.ldif" <<LDIF

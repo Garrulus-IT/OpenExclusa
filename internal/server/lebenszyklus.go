@@ -512,7 +512,7 @@ func (s *Server) runOperation(ctx context.Context, id, tenant, dirID, creator, k
 	if err != nil {
 		return "", nil, err
 	}
-	dir, err := s.newDirectory(ctx, conn, d)
+	dir, err := s.newDirectory(ctx, conn, d, tenant)
 	if err != nil {
 		return "", nil, err
 	}

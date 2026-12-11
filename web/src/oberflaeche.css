@@ -3243,3 +3243,58 @@ details.einklappbar[open] > summary::after {
 .vorschlag-liste li { padding: var(--a1) var(--a2); cursor: pointer; }
 .vorschlag-liste li.aktiv,
 .vorschlag-liste li:hover { background: var(--marke-hauch); }
+
+/* ---- Schutz (Schutz.tsx) --------------------------------------------------- */
+.schutz-art svg {
+  fill: var(--leise);
+}
+.schutz-tabelle td {
+  vertical-align: top;
+}
+.schutz-suche {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--a3);
+}
+.schutz-suche .feld {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+.schutz-suche .knopf {
+  margin-top: calc(var(--s-1) * 1.5 + var(--a1));
+}
+.schutz-treffer button {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 0 var(--a3);
+  align-items: baseline;
+}
+.schutz-treffer button small {
+  grid-column: 2;
+  overflow-wrap: anywhere;
+}
+.schutz-treffer button:disabled {
+  cursor: default;
+  color: var(--leise);
+}
+.schutz-treffer button:disabled:hover {
+  border-color: var(--linie);
+}
+.schutz-wahl {
+  margin: var(--a3) 0 var(--a1);
+}
+.schutz-wahl .zst {
+  margin-right: var(--a3);
+}
+@media (max-width: 600px) {
+  .schutz-suche .knopf {
+    margin-top: 0;
+  }
+  .schutz-treffer button {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .schutz-treffer button small {
+    grid-column: 1;
+  }
+}

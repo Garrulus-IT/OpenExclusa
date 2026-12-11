@@ -128,4 +128,7 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 
 	// 4. Gruppen, die in OpenExclusa eine Rolle vergeben.
 	t.Run("Rollengruppen", func(t *testing.T) { f.probeRollengruppen(t, env, base, ous, groups) })
+
+	// 5. Schutzliste der Anbindung.
+	t.Run("Schutzliste", func(t *testing.T) { f.probeSchutzliste(t, env, base, ous, groups) })
 }

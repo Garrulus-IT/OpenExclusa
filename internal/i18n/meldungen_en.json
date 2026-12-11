@@ -641,5 +641,14 @@
   "Gruppen, die Rechte in OpenExclusa vergeben, ändert OpenExclusa nicht.": "OpenExclusa does not change groups that grant rights in OpenExclusa.",
   "Mitglied einer Gruppe mit Rechten in OpenExclusa": "member of a group with rights in OpenExclusa",
   "Person mit Rechten in OpenExclusa": "person with rights in OpenExclusa",
-  "Dienstkonto von OpenExclusa": "service account of OpenExclusa"
+  "Dienstkonto von OpenExclusa": "service account of OpenExclusa",
+  "Auf die Schutzliste können Gruppen, Konten und Organisationseinheiten des Verzeichnisses.": "Groups, accounts and organizational units of the directory can go on the protection list.",
+  "Das Objekt liegt nicht unter dem Basis-DN der Anbindung.": "The object is not below the base DN of the connection.",
+  "Das Objekt steht schon auf der Schutzliste.": "The object is already on the protection list.",
+  "Höchstens 500 Einträge in der Schutzliste je Mandant.": "At most 500 entries on the protection list per tenant.",
+  "Die Gruppe steht auf der Schutzliste: OpenExclusa vergibt und entfernt sie nicht": "The group is on the protection list: OpenExclusa neither grants nor removes it",
+  "Die Gruppe steht auf der Schutzliste: OpenExclusa vergibt und entfernt sie nicht.": "The group is on the protection list: OpenExclusa neither grants nor removes it.",
+  "Die Organisationseinheit steht auf der Schutzliste: OpenExclusa legt dort nichts an und verschiebt nichts dorthin": "The organizational unit is on the protection list: OpenExclusa creates nothing there and moves nothing into it",
+  "Die Organisationseinheit steht auf der Schutzliste: OpenExclusa legt dort nichts an und verschiebt nichts dorthin.": "The organizational unit is on the protection list: OpenExclusa creates nothing there and moves nothing into it.",
+  "Schutzliste: {1}": "Protection list: {1}"
 }

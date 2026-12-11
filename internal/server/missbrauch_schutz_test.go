@@ -310,3 +310,153 @@ func (f *fixture) probeRollengruppen(t *testing.T, env, base string, ous, groups
 		t.Error("Antrag mit Rollengruppe angenommen")
 	}
 }
+
+// Schutzliste: eingetragene Konten, Konten in eingetragenen OUs und Mitglieder
+// eingetragener Gruppen (auch verschachtelt, auch über die primäre Gruppe)
+// fasst OpenExclusa nicht an; eingetragene Gruppen vergibt und entfernt es
+// nicht; in eine eingetragene OU legt es nichts an und verschiebt nichts.
+func (f *fixture) probeSchutzliste(t *testing.T, env, base string, ous, groups map[string]string) {
+	ctx := context.Background()
+	p := strings.Split(env, "|")
+	tenant := f.tenants["IT"]
+	admin, verw := f.login("A"), f.login("V")
+	gruppe, _ := adObjekt(t, p, "(&(objectClass=group)(cn=Rolle-Admins))")
+	unter, _ := adObjekt(t, p, "(&(objectClass=group)(cn=Rolle-Unter))")
+	primaer, _ := adObjekt(t, p, "(&(objectClass=group)(cn=Schutz-Primaer))")
+	if gruppe == "" || unter == "" || primaer == "" {
+		t.Skip("Test-AD ohne Gruppen für die Schutzliste (tools/testad/einrichten.sh neu laufen lassen)")
+	}
+	konto := func(q string) string {
+		id, _ := adObjekt(t, p, "(sAMAccountName="+q+")")
+		if id == "" {
+			t.Fatalf("Konto %s fehlt", q)
+		}
+		return id
+	}
+	t.Cleanup(func() { f.exec(ctx, `DELETE FROM openexclusa.ad_schutz WHERE tenant_id = $1`, tenant) })
+	geschuetzt := func(login string) bool {
+		_, b := verw.get(base + "/konten/" + konto(login))
+		return strings.Contains(b, `"geschuetzt":true`) && strings.Contains(b, `"darf_aendern":false`)
+	}
+	for _, login := range []string{"rolf.rolle", "nina.nest", "pia.primaer", "max.dachs", "ina.kranich"} {
+		if geschuetzt(login) {
+			t.Fatalf("%s ist schon vor dem Eintrag geschützt", login)
+		}
+	}
+
+	// Suche im Verzeichnis und Eintragen: Art und Name kommen aus dem Verzeichnis.
+	code, b := admin.get(base + "/schutz/suche?q=Rolle-Adm")
+	if code != http.StatusOK || !strings.Contains(b, gruppe) || !strings.Contains(b, `"art":"gruppe"`) {
+		t.Fatalf("Suche: %d %s", code, b)
+	}
+	if code, b := admin.get(base + "/schutz/suche?q=" + strings.Repeat("x", 70)); code != http.StatusBadRequest {
+		t.Errorf("zu langer Suchtext: %d %s", code, b)
+	}
+	trage := func(objekt, art string) {
+		t.Helper()
+		code, b := admin.do(http.MethodPost, base+"/schutz", map[string]any{"objekt_id": objekt, "grund": "Probe"})
+		if code != http.StatusCreated || !strings.Contains(b, `"art":"`+art+`"`) {
+			t.Fatalf("Eintragen (%s): %d %s", art, code, b)
+		}
+	}
+	trage(gruppe, "gruppe")
+	trage(primaer, "gruppe")
+	trage(konto("max.dachs"), "konto")
+	trage(ous["OU=Abteilung A,"], "ou")
+	if code, b := admin.do(http.MethodPost, base+"/schutz", map[string]any{"objekt_id": gruppe}); code != http.StatusConflict {
+		t.Errorf("doppelter Eintrag: %d %s", code, b)
+	}
+	if code, b := admin.do(http.MethodPost, base+"/schutz", map[string]any{"objekt_id": "00000000-0000-4000-8000-000000000001"}); code != http.StatusBadRequest {
+		t.Errorf("unbekanntes Objekt: %d %s", code, b)
+	}
+	f.expectAudit(t, "ad.schutz.eingetragen", "Rolle-Admins", "Probe")
+	if code, b := verw.get(base + "/schutz"); code != http.StatusOK || !strings.Contains(b, "Rolle-Admins") || !strings.Contains(b, `"gefunden":true`) ||
+		!strings.Contains(b, "OU=Abteilung A") {
+		t.Errorf("Liste: %d %s", code, b)
+	}
+
+	// Konten: selbst eingetragen, in der OU, Mitglied direkt, verschachtelt
+	// und über die primäre Gruppe.
+	for _, login := range []string{"max.dachs", "ina.kranich", "rolf.rolle", "nina.nest", "pia.primaer"} {
+		if !geschuetzt(login) {
+			t.Errorf("%s ist nach dem Eintrag nicht geschützt", login)
+		}
+		for _, c := range []*client{verw, admin} {
+			if code, b := c.do(http.MethodPost, base+"/konten/"+konto(login)+"/kennwort", map[string]any{"kennwort": "Uebernahme!2026-xy"}); code != http.StatusForbidden {
+				t.Errorf("Kennwort für %s (%s): %d %s", login, c.who, code, b)
+			}
+		}
+	}
+	// In der Liste der Konten erscheinen Konto und OU der Schutzliste als geschützt.
+	_, b = verw.get(base + "/konten?q=ina.kranich")
+	if !strings.Contains(b, `"geschuetzt":true`) || !strings.Contains(b, "Schutzliste") {
+		t.Errorf("Liste zeigt das Konto in der geschützten OU nicht als geschützt: %s", b)
+	}
+	if geschuetzt("eva.fuchs") {
+		t.Error("eva.fuchs ist geschützt, ohne betroffen zu sein")
+	}
+
+	// Gruppen: die eingetragene und die darin verschachtelte, in beide Richtungen.
+	eva := konto("eva.fuchs")
+	if _, b := verw.get(base + "/gruppen"); strings.Contains(b, "Rolle-Admins") || strings.Contains(b, "Rolle-Unter") || strings.Contains(b, "Schutz-Primaer") {
+		t.Errorf("Gruppe der Schutzliste zur Auswahl angeboten: %s", b)
+	}
+	for name, g := range map[string]string{"eingetragen": gruppe, "verschachtelt": unter} {
+		for _, aktion := range []string{"hinzu", "weg"} {
+			for _, c := range []*client{verw, admin} {
+				if code, b := c.do(http.MethodPost, base+"/konten/"+eva+"/gruppen", map[string]any{"gruppe_id": g, "aktion": aktion}); code != http.StatusForbidden {
+					t.Errorf("Gruppe %s %s (%s): %d %s", name, aktion, c.who, code, b)
+				}
+			}
+		}
+		code, b := verw.do(http.MethodPost, base+"/konten", map[string]any{"ou_id": ous["OU=Test,"], "vorname": "Lia", "nachname": "Liste",
+			"anmeldename": "lia.liste", "upn_suffix": "bs.test", "aktiv": true, "gruppen": []string{g}})
+		if code != http.StatusForbidden {
+			t.Errorf("Anlegen mit Gruppe der Schutzliste (%s): %d %s", name, code, b)
+		}
+		if id, dn := adObjekt(t, p, "(sAMAccountName=lia.liste)"); id != "" {
+			deleteTestAccount(t, p, dn)
+			t.Errorf("Anlegen mit Gruppe der Schutzliste (%s) hinterlässt ein Konto", name)
+		}
+	}
+	if _, b := admin.get(base + "/konten/" + eva); strings.Contains(b, "Rolle-") {
+		t.Fatalf("eva.fuchs ist Mitglied geworden: %s", b)
+	}
+
+	// Geschützte OU: nichts anlegen, nichts hineinschieben. „Abteilung A“
+	// liegt unter der freigegebenen OU „Test“.
+	code, b = verw.do(http.MethodPost, base+"/konten", map[string]any{"ou_id": ous["OU=Abteilung A,"], "vorname": "Lia", "nachname": "Liste",
+		"anmeldename": "lia.liste", "upn_suffix": "bs.test", "aktiv": true})
+	if code != http.StatusForbidden {
+		t.Errorf("Anlegen in der geschützten OU: %d %s", code, b)
+	}
+	if id, dn := adObjekt(t, p, "(sAMAccountName=lia.liste)"); id != "" {
+		deleteTestAccount(t, p, dn)
+		t.Error("Konto in der geschützten OU angelegt")
+	}
+	code, b = verw.do(http.MethodPost, base+"/konten/"+eva+"/wechsel", map[string]any{"ou_id": ous["OU=Abteilung A,"]})
+	if code != http.StatusForbidden {
+		t.Errorf("Wechsel in die geschützte OU: %d %s", code, b)
+	}
+	if _, b := admin.get(base + "/konten/" + eva); strings.Contains(b, "OU=Abteilung A") {
+		t.Errorf("eva.fuchs liegt in der geschützten OU: %s", b)
+	}
+
+	// Nach dem Entfernen der Einträge ist alles wie vorher.
+	_, b = admin.get(base + "/schutz")
+	var l struct{ Eintraege []struct{ ID string } }
+	json.Unmarshal([]byte(b), &l)
+	for _, e := range l.Eintraege {
+		if code, _ := verw.do(http.MethodDelete, base+"/schutz/"+e.ID, nil); code != http.StatusNotFound {
+			t.Errorf("Verwalter entfernt einen Eintrag: %d", code)
+		}
+		if code, b := admin.do(http.MethodDelete, base+"/schutz/"+e.ID, nil); code != http.StatusNoContent {
+			t.Errorf("Entfernen: %d %s", code, b)
+		}
+	}
+	for _, login := range []string{"max.dachs", "ina.kranich", "rolf.rolle", "nina.nest", "pia.primaer"} {
+		if geschuetzt(login) {
+			t.Errorf("%s ist nach dem Entfernen noch geschützt", login)
+		}
+	}
+}

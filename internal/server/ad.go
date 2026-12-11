@@ -165,7 +165,7 @@ func (s *Server) adOpen(ctx context.Context, userID, tenant string, connect bool
 		slog.Warn("verzeichnis", "anbindung", d.ID, "fehler", err)
 		return nil, &apiError{http.StatusBadGateway, "Das Verzeichnis ist nicht erreichbar oder lehnt das Dienstkonto ab: " + err.Error()}
 	}
-	if c.dir, err = s.newDirectory(ctx, conn, d); err != nil {
+	if c.dir, err = s.newDirectory(ctx, conn, d, tenant); err != nil {
 		return nil, err
 	}
 	c.connected = true
@@ -219,6 +219,10 @@ func adFail(w http.ResponseWriter, where string, err error) {
 		writeError(w, http.StatusForbidden, ad.ErrProtected.Error()+".")
 	case errors.Is(err, ad.ErrRoleGroup):
 		writeError(w, http.StatusForbidden, ad.ErrRoleGroup.Error()+".")
+	case errors.Is(err, ad.ErrShieldGroup):
+		writeError(w, http.StatusForbidden, ad.ErrShieldGroup.Error()+".")
+	case errors.Is(err, ad.ErrShieldOU):
+		writeError(w, http.StatusForbidden, ad.ErrShieldOU.Error()+".")
 	case errors.Is(err, ad.ErrPrivGroup):
 		writeError(w, http.StatusConflict, ad.ErrPrivGroup.Error()+".")
 	case errors.Is(err, ad.ErrOutside):

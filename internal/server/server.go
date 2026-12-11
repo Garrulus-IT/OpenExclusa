@@ -252,6 +252,7 @@ func (s *Server) Handler() http.Handler {
 	s.adRoutes(mux, protected)
 	s.antragRoutes(mux, protected)
 	s.katalogRoutes(mux, protected)
+	s.schutzRoutes(mux, protected)
 	s.mitteilungRoutes(mux, protected)
 	s.antragAblaufRoutes(mux, protected)
 	s.antragAuswahlRoutes(mux, protected)
