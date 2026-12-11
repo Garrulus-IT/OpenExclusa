@@ -68,6 +68,7 @@ func run(args []string) error {
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{
 			"stand": string(stand), "zert": z.Zert, "schluessel": z.Schluessel, "ca": z.CA, "url": "ldaps://" + host,
 			"basis": b.Basis, "dienstkonto": b.Dienstkonto, "suffix": b.Suffix, "netbios": b.NetBIOS,
+			"rollengruppe": v.DN("OpenExclusa-Admins"),
 			"ous": map[string]string{"mitarbeitende": v.DN("Mitarbeitende"), "gruppen": v.DN("Gruppen"),
 				"vertrieb": v.DN("Vertrieb"), "technik": v.DN("Technik"), "verwaltung": v.DN("Verwaltung"),
 				"werkstatt": v.DN("Werkstatt"), "ausgeschieden": v.DN("Ausgeschieden")},

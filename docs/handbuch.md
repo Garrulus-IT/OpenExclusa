@@ -36,24 +36,31 @@ und Schlüssel erzeugt es selbst. Einzelheiten und Betrieb ohne Internet in `dep
 2. **Verwaltung › Verzeichnis:** LDAPS-Anbindung mit dem Dienstkonto anlegen und testen.
 3. **Verwaltung › Active Directory:** die Anbindung für die Kontenverwaltung wählen und OUs freigeben: „Lesen“ oder
    „Ändern“. Gruppen lassen sich nur zuweisen, wenn ihre OU mit „Ändern“ freigegeben ist. Zum Ausprobieren zuerst nur
-   eine Test-OU mit „Ändern“.
-4. **Vorlagen je OU:** Gruppen, Funktion, Abteilung, UPN-Suffix, Beschreibung, Kennwortwechsel und „sofort aktiv“.
+   eine Test-OU mit „Ändern“. Vor dem Freigeben zum Ändern nennt OpenExclusa, wie viele geschützte Konten und nicht
+   vergebbare Gruppen in der OU liegen. Die Domänenwurzel und die OU der Domänencontroller gibt es nicht frei;
+   `CN=Users` und `CN=Builtin` zum Ändern nur nach einer Warnung, die zu bestätigen ist (mit Audit-Eintrag).
+   Besser ist eine eigene OU für die Konten, die der First Level pflegen soll.
+4. **Schutz** (Verwaltung › Active Directory): die Schutzliste pflegen, siehe „Was der Schutz erkennt und was
+   nicht“. Darunter **Anmeldenamen und Mail-Adressen:** die Mail-Domänen der Anbindung; nur aus ihnen schreibt
+   OpenExclusa Adressen an Konten. Vorgabe sind die Anmeldedomänen der Anbindung.
+5. **Vorlagen je OU:** Gruppen, Funktion, Abteilung, UPN-Suffix (nur Endungen, die das Verzeichnis für die Domäne
+   oder die OU kennt), Beschreibung, Kennwortwechsel und „sofort aktiv“.
    Eine Vorlage gilt für die OU und alles darunter; tiefere Vorlagen erben die Gruppen der höheren und können
    einzelne davon ausnehmen („Geerbte Gruppen nicht übernehmen“). Mit „Gültig ab“ lässt sich eine Änderung zu einem
    Stichtag vorbereiten; bis dahin gilt die bisherige Fassung.
-5. **Leitungen** (Organisation › OU): Wer leitet die Einheit, ab wann? Leitungen sehen ihre Einheiten beim Antrag
+6. **Leitungen** (Organisation › OU): Wer leitet die Einheit, ab wann? Leitungen sehen ihre Einheiten beim Antrag
    und werden bei „Konten ohne Antrag“ als zuständig genannt.
-6. **Anmeldenamen:** Muster wie `{vorname}.{nachname}` oder `{v}{nachname}{nr}` mit Nummernkreis. Umlaute werden
+7. **Anmeldenamen:** Muster wie `{vorname}.{nachname}` oder `{v}{nachname}{nr}` mit Nummernkreis. Umlaute werden
    umschrieben, belegte Namen übersprungen.
-7. **Vier Augen und Drosselung:** welche Aktionen eine zweite Person bestätigen muss, und wie viele Änderungen eine
+8. **Vier Augen und Drosselung:** welche Aktionen eine zweite Person bestätigen muss, und wie viele Änderungen eine
    Person je Minute und Stunde machen darf. Ein Untermandant kann die Vorgabe von oben nur verschärfen.
-8. **Dienstleister:** Wer bekommt bei Eintritt, Austritt oder Wechsel automatisch einen Auftrag per Mail (etwa
+9. **Dienstleister:** Wer bekommt bei Eintritt, Austritt oder Wechsel automatisch einen Auftrag per Mail (etwa
    „Nebenstelle einrichten“)?
-9. **Funktionspostfächer:** Name, Adresse und die AD-Gruppe, die den Zugriff steuert. OpenExclusa gibt Zugriff über
+10. **Funktionspostfächer:** Name, Adresse und die AD-Gruppe, die den Zugriff steuert. OpenExclusa gibt Zugriff über
    die Gruppe; das Postfach selbst legt der Dienstleister an (ohne Exchange-Zugriff).
-10. **Rechteprüfung** ansehen: alles „passt“, nichts „zu viel“. „Ungeprüft“ beim Kennwort ist normal (das AD verrät
+11. **Rechteprüfung** ansehen: alles „passt“, nichts „zu viel“. „Ungeprüft“ beim Kennwort ist normal (das AD verrät
     dieses Recht nicht), ebenso bei OUs ohne Konten.
-11. **Anbindungen** (Verwaltung › Active Directory, nur Admins): DMS und Ticketsystem (OpenPforte)
+12. **Anbindungen** (Verwaltung › Active Directory, nur Admins): DMS und Ticketsystem (OpenPforte)
     eintragen und mit „Verbindung prüfen“ testen. Siehe „Protokolle, DMS und Ticketsystem“.
 
 ## Alltag
@@ -245,6 +252,64 @@ neuen Migrationen sichert OpenExclusa von selbst. Ohne Rückmeldung des Datenban
 dort ein Hinweis. Zurückspielen geht auf dem Docker-Host (Befehle stehen auf der Seite). Unter systemd gibt es die Seite
 nicht; dort sichert man wie in `installation.md`, Schritt 4.
 
+## Was der Schutz erkennt und was nicht
+
+OpenExclusa ändert geschützte Konten nicht: kein Kennwort, kein Entsperren, keine Angaben, kein Wechsel, kein
+Austritt, gleich mit welcher Rolle. Geschützte Gruppen vergibt es nicht. Die Prüfung sitzt an einer Stelle,
+unmittelbar vor jedem Schreiben ins Verzeichnis, und gilt für jeden Weg: Anlegen, Pflege, Vorlagen, Katalog und
+Positionen einer Mitteilung, Wechsel, Austritt, Funktionspostfächer, geplante Vorgänge und die Ausführung nach einer
+Vier-Augen-Freigabe. Was dabei abgelehnt wird, steht mit Grund in der Meldung und im Audit-Log.
+
+**Von selbst erkennt OpenExclusa** (die Seite Verwaltung › Active Directory › Schutz zählt je Merkmal die Konten in
+den freigegebenen OUs):
+
+- Konten, die das AD selbst schützt (`adminCount`), Administrator und krbtgt;
+- Mitglieder (auch verschachtelt und über die primäre Gruppe) der Gruppen mit fester Kennung: Domänen-, Schema- und
+  Organisations-Admins, Administratoren, Konten-, Server-, Druck- und Sicherungs-Operatoren, Richtlinien-Ersteller,
+  Schlüssel-Admins, Domänencontroller, Hyper-V-Administratoren;
+- Mitglieder von DnsAdmins und der Exchange-Gruppen „Organization Management“, „Exchange Trusted Subsystem“ und
+  „Exchange Windows Permissions“ (erkannt am Anmeldenamen der Gruppe);
+- Dienstkonten (gesetzter `servicePrincipalName`) und Konten mit Delegierung (`userAccountControl`,
+  `msDS-AllowedToDelegateTo`);
+- Konten, die am Domänenkopf das Recht `DS-Replication-Get-Changes-All` haben, selbst oder über eine Gruppe. Ist die
+  Zugriffsliste des Domänenkopfs für das Dienstkonto nicht lesbar, steht das in der Rechteprüfung; die anderen
+  Merkmale gelten weiter;
+- Gruppen, die in OpenExclusa eine Rolle vergeben (Verwaltung › Verzeichnis), und was verschachtelt in ihnen liegt:
+  Sie werden nicht vergeben und nicht entfernt, und ihre Mitglieder sind geschützt, auch wenn sie sich noch nie an
+  OpenExclusa angemeldet haben;
+- Konten von Personen, die in OpenExclusa Konten verwalten oder Betreiber sind, und das Dienstkonto selbst.
+
+**Die Schutzliste** ergänzt das um alles, was nur das Haus kennt: Gruppen, einzelne Konten und ganze
+Organisationseinheiten, gesucht im Verzeichnis und gespeichert über die objectGUID (Umbenennen und Verschieben ändern
+nichts) mit einem Grund. Geschützt ist ein Konto, das selbst eingetragen ist, in einer eingetragenen OU liegt oder
+Mitglied einer eingetragenen Gruppe ist. Eingetragene Gruppen, Gruppen in ihnen und Gruppen in eingetragenen OUs
+werden nicht vergeben und nicht entfernt; in eine eingetragene OU legt OpenExclusa nichts an und verschiebt nichts.
+Nur Admins pflegen die Liste. Ein Untermandant erbt die Einträge von oben und kann nur eigene ergänzen.
+
+**Entfernen ist nicht von selbst harmlos:** Aus „Protected Users“, aus Gruppen mit Rechten in OpenExclusa und aus
+Gruppen der Schutzliste nimmt OpenExclusa niemanden, auch nicht beim Austritt mit „Gruppen entfernen“ (die
+Mitgliedschaft bleibt und steht im Ergebnis). Die Mitgliedschaft in „Protected Users“ allein macht ein Konto nicht
+zu einem geschützten Konto.
+
+**Nicht von selbst erkennt OpenExclusa:**
+
+- Rechte über einzelne Einträge in Zugriffslisten, außer dem Replikationsrecht am Domänenkopf (etwa „Kennwort
+  zurücksetzen“ auf einer OU mit Admin-Konten, Schreibrechte auf Gruppenrichtlinien, Rechte an AdminSDHolder);
+- eigene Admin-Gruppen des Hauses (lokale Administratoren auf Servern, Bearbeiter von Gruppenrichtlinien, Admins
+  einer Fachanwendung), solange sie nicht auf der Schutzliste stehen;
+- umbenannte Gruppen ohne feste Kennung (DnsAdmins und die Exchange-Gruppen erkennt OpenExclusa nur am Namen) und
+  Gruppen anderer Produkte mit weitreichenden Rechten.
+
+**Empfehlung:** Rollengruppen von OpenExclusa, Dienstkonten und Admin-Gruppen in keine freigegebene OU legen. Was
+dort trotzdem liegen muss, gehört auf die Schutzliste. Der Schutz ist die zweite Linie; die erste ist, was das
+Dienstkonto im Verzeichnis darf (Rechteprüfung, `tools/ad/rechte-delegieren.ps1`).
+
+**Anmeldename und Mail-Adresse:** Andere Programme ordnen Konten darüber zu. Als UPN-Endung lässt OpenExclusa nur den
+Namen der Domäne, die Endungen der Gesamtstruktur und die der Ziel-OU zu (beim Anlegen, beim Wechsel und in
+Vorlagen); eine Vorlage mit einer Endung, die das Verzeichnis nicht mehr kennt, bleibt gespeichert, ist
+gekennzeichnet und lässt sich erst nach der Berichtigung anwenden. Mail-Adressen schreibt es nur aus den
+Mail-Domänen der Anbindung.
+
 ## Sicherheit
 
 - **Drosselung:** zu viele Änderungen in kurzer Zeit werden abgewiesen (Voreinstellung 20 je Minute, 200 je
@@ -260,6 +325,8 @@ nicht; dort sichert man wie in `installation.md`, Schritt 4.
 `ad.konto.entsperrt`, `ad.konto.kennwort_gesetzt`, `ad.konto.deaktiviert`, `ad.konto.aktiviert`, `ad.konto.angelegt`,
 `ad.konto.geaendert` (alte und neue Werte), `ad.konto.ablauf_gesetzt`, `ad.konto.gruppe_hinzu|gruppe_weg`,
 `ad.konto.wechsel`, `ad.konto.austritt` (auch automatisch, im Namen der planenden Person), `ad.vorgang.geplant|abgebrochen`,
+`ad.konto.fehlgeschlagen.*` (mit Grund, auch wenn der Schutz ablehnt), `ad.schutz.eingetragen|entfernt`,
+`ad.maildomaene.eingetragen|entfernt`, `ad.freigabe.warnung_bestaetigt`,
 `ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`, `ad.drosselung`, `ad.sicherheit.geaendert`,
 `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`, `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`,
 `ad.konten.export`, `antrag.gestellt|bei_leitung|offen|rueckfrage|angenommen|erledigt|abgelehnt|zurueckgezogen|weitergeleitet|eskaliert`,

@@ -28,6 +28,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 
   Modus "Gruppen" (OU mit Gruppen, die OpenExclusa beim Anlegen zuordnet):
     - "member" an Gruppenobjekten darunter schreiben
+    Das gilt für JEDE Gruppe in dieser OU und darunter. In eine solche OU
+    gehören deshalb nur Gruppen, die der First Level vergeben soll: keine
+    Gruppen, die in OpenExclusa eine Rolle vergeben, keine Admin-Gruppen des
+    Hauses, keine Gruppen von Dienstkonten. OpenExclusa schützt, was es
+    erkennt oder was auf der Schutzliste steht; das Recht im Verzeichnis
+    besteht trotzdem.
 
   Modus "Verschieben" (zusätzlich zu "Aendern", nur wenn der Wechsel
   zwischen OUs genutzt wird), auf jeder beteiligten OU:
@@ -238,6 +244,11 @@ foreach ($dn in $OU) {
     if ($ziel.DistinguishedName -match '^OU=Domain Controllers,') { Schreibe krit "Die OU der Domänencontroller wird nie freigegeben."; continue }
     Write-Host ''
     Schreibe info "OU: $dn  (Modus $Modus)"
+    if ($Modus -eq 'Gruppen' -and -not $Entfernen) {
+        Schreibe warn '  Das Dienstkonto darf danach die Mitglieder JEDER Gruppe in dieser OU ändern.'
+        Schreibe warn '  Gruppen, die in OpenExclusa eine Rolle vergeben, Admin-Gruppen und Gruppen von Dienstkonten'
+        Schreibe warn '  gehören nicht hierher (sonst: in OpenExclusa auf die Schutzliste, besser in eine andere OU).'
+    }
 
     if ($Pruefen -or $Modus -eq 'Lesen') {
         Bericht $dn

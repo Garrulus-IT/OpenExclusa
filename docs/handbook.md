@@ -35,24 +35,32 @@ and the key itself. Details and offline operation in `deploy/docker/LIESMICH.md`
    `betrieb.md`); for moves between OUs also with the mode "Verschieben".
 2. **Administration › Directory:** add the LDAPS connection with the service account and test it.
 3. **Administration › Active Directory:** choose the connection for account management and release OUs for "read" or
-   "change". Groups can only be assigned if their OU is released for "change". Start with a single test OU.
-4. **Templates per OU:** groups, job title, department, UPN suffix, description, password change and "active at
-   once". A template applies to its OU and everything below; deeper templates inherit the groups of higher ones and
+   "change". Groups can only be assigned if their OU is released for "change". Start with a single test OU. Before
+   releasing an OU for changes OpenExclusa states how many protected accounts and non-grantable groups it holds. It
+   does not release the domain root or the OU of the domain controllers; `CN=Users` and `CN=Builtin` are released
+   for changes only after a warning that has to be confirmed (with an audit entry). A separate OU for the accounts
+   the first level is to maintain is the better choice.
+4. **Protection** (Administration › Active Directory): maintain the protection list, see "What the protection
+   recognizes and what it does not". Below it **Logon names and mail addresses:** the mail domains of the
+   connection; OpenExclusa writes addresses to accounts only from these. The default is the logon domains of the
+   connection.
+5. **Templates per OU:** groups, job title, department, UPN suffix (only suffixes the directory knows for the domain
+   or the OU), description, password change and "active at once". A template applies to its OU and everything below; deeper templates inherit the groups of higher ones and
    can leave some out. With "valid from" you can prepare a change for a key date; until then the previous version
    applies.
-5. **Unit heads** (Organisation › OU): who heads the unit, from when? Heads see their units when filing requests and
+6. **Unit heads** (Organisation › OU): who heads the unit, from when? Heads see their units when filing requests and
    are named as responsible under "accounts without request".
-6. **Logon names:** a pattern such as `{vorname}.{nachname}` or `{v}{nachname}{nr}` with a number range. Umlauts are
+7. **Logon names:** a pattern such as `{vorname}.{nachname}` or `{v}{nachname}{nr}` with a number range. Umlauts are
    transliterated, taken names are skipped.
-7. **Four eyes and throttling:** which actions a second person must confirm, and how many changes one person may make
+8. **Four eyes and throttling:** which actions a second person must confirm, and how many changes one person may make
    per minute and per hour. A sub-tenant can only make the parent's settings stricter.
-8. **Service providers:** who automatically receives an order by mail on joiner, leaver or move (for example "set up
+9. **Service providers:** who automatically receives an order by mail on joiner, leaver or move (for example "set up
    phone extension")?
-9. **Shared mailboxes:** name, address and the AD group that controls access. OpenExclusa grants access through the
+10. **Shared mailboxes:** name, address and the AD group that controls access. OpenExclusa grants access through the
    group; the mailbox itself is created by the provider (no Exchange access).
-10. **Rights check:** everything "fits", nothing "too much". "Unchecked" for password reset is normal (AD does not
+11. **Rights check:** everything "fits", nothing "too much". "Unchecked" for password reset is normal (AD does not
     reveal this right), as is an OU without accounts.
-11. **Connections** (Administration › Active Directory, admins only): enter the DMS and ticket system
+12. **Connections** (Administration › Active Directory, admins only): enter the DMS and ticket system
     (OpenPforte) and test them with "Test connection". See "Records, DMS and ticket system".
 
 ## Everyday work
@@ -235,6 +243,63 @@ on its own. A notice appears if the database container has not responded for thr
 host (the commands are shown on the page). Under systemd the page is not shown;
 back up as in `installation.md`, step 4.
 
+## What the protection recognizes and what it does not
+
+OpenExclusa does not change protected accounts: no password, no unlocking, no details, no move, no leaver process,
+whatever the role. It does not grant protected groups. The check sits in one place, immediately before every write
+to the directory, and applies to every path: creating, maintaining, templates, catalogue and items of a notice,
+moves, leavers, shared mailboxes, planned operations and the execution after a four-eyes approval. What is refused
+appears with its reason in the message and in the audit log.
+
+**OpenExclusa recognizes on its own** (the page Administration › Active Directory › Protection counts the accounts
+in the released OUs per feature):
+
+- accounts that AD itself protects (`adminCount`), Administrator and krbtgt;
+- members (nested and through the primary group too) of the groups with a fixed identifier: Domain, Schema and
+  Enterprise Admins, Administrators, Account, Server, Print and Backup Operators, Group Policy Creator Owners, Key
+  Admins, Domain Controllers, Hyper-V Administrators;
+- members of DnsAdmins and of the Exchange groups "Organization Management", "Exchange Trusted Subsystem" and
+  "Exchange Windows Permissions" (recognized by the logon name of the group);
+- service accounts (`servicePrincipalName` set) and accounts with delegation (`userAccountControl`,
+  `msDS-AllowedToDelegateTo`);
+- accounts that hold the right `DS-Replication-Get-Changes-All` on the domain head, directly or through a group. If
+  the service account cannot read the access control list of the domain head, the rights check says so; the other
+  features still apply;
+- groups that grant a role in OpenExclusa (Administration › Directory) and whatever is nested in them: they are
+  neither granted nor removed, and their members are protected even if they have never signed in to OpenExclusa;
+- accounts of people who manage accounts in OpenExclusa or are operators, and the service account itself.
+
+**The protection list** adds what only your organization knows: groups, single accounts and whole organizational
+units, searched in the directory and stored by objectGUID (renaming and moving change nothing) with a reason. An
+account is protected if it is listed itself, lies in a listed OU or is a member of a listed group. Listed groups,
+groups nested in them and groups in listed OUs are neither granted nor removed; OpenExclusa creates nothing in a
+listed OU and moves nothing into it. Only admins maintain the list. A sub-tenant inherits the entries from above and
+can only add its own.
+
+**Removing is not harmless by itself:** OpenExclusa removes nobody from "Protected Users", from groups with rights
+in OpenExclusa or from groups on the protection list, not even in the leaver process with "remove groups" (the
+membership stays and is reported in the result). Membership in "Protected Users" alone does not make an account a
+protected account.
+
+**OpenExclusa does not recognize on its own:**
+
+- rights through individual entries in access control lists, other than the replication right on the domain head
+  (for example "reset password" on an OU with admin accounts, write access to group policies, rights on
+  AdminSDHolder);
+- your own admin groups (local administrators on servers, group policy editors, admins of a business application)
+  as long as they are not on the protection list;
+- renamed groups without a fixed identifier (OpenExclusa recognizes DnsAdmins and the Exchange groups by name only)
+  and groups of other products with far-reaching rights.
+
+**Recommendation:** keep the role groups of OpenExclusa, service accounts and admin groups out of every released OU.
+Whatever has to stay there belongs on the protection list. The protection is the second line; the first is what the
+service account may do in the directory (rights check, `tools/ad/rechte-delegieren.ps1`).
+
+**Logon name and mail address:** other programs match accounts by them. As UPN suffix OpenExclusa accepts only the
+name of the domain, the suffixes of the forest and those of the target OU (when creating, when moving and in
+templates); a template with a suffix the directory no longer knows stays stored, is marked and can only be applied
+after it has been corrected. It writes mail addresses only from the mail domains of the connection.
+
 ## Security
 
 - **Throttling:** too many changes in a short time are refused (default 20 per minute, 200 per hour, adjustable).
@@ -250,7 +315,9 @@ back up as in `installation.md`, step 4.
 `ad.konto.entsperrt`, `ad.konto.kennwort_gesetzt`, `ad.konto.deaktiviert`, `ad.konto.aktiviert`, `ad.konto.angelegt`,
 `ad.konto.geaendert` (old and new values), `ad.konto.ablauf_gesetzt`, `ad.konto.gruppe_hinzu|gruppe_weg`,
 `ad.konto.wechsel`, `ad.konto.austritt` (also automatic, in the name of the planning person),
-`ad.vorgang.geplant|abgebrochen`, `ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`,
+`ad.vorgang.geplant|abgebrochen`, `ad.konto.fehlgeschlagen.*` (with the reason, also when the protection refuses),
+`ad.schutz.eingetragen|entfernt`, `ad.maildomaene.eingetragen|entfernt`, `ad.freigabe.warnung_bestaetigt`,
+`ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`,
 `ad.drosselung`, `ad.sicherheit.geaendert`, `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`,
 `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`, `ad.konten.export`,
 `antrag.gestellt|bei_leitung|offen|rueckfrage|angenommen|erledigt|abgelehnt|zurueckgezogen|weitergeleitet|eskaliert`,

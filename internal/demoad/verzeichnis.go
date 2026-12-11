@@ -657,6 +657,24 @@ func NeuesBeispiel(dienstKennwort string) (*Verzeichnis, Beispiel) {
 	for k, c := range chef {
 		login[k].manager = login[c]
 	}
+	// Für den Schutz von OpenExclusa: eine Gruppe, die in OpenExclusa eine
+	// Rolle vergibt (die Zuordnung trägt die Demo ein), mit einem Mitglied,
+	// das sich dort nie angemeldet hat; ein Dienstkonto mit SPN mitten unter
+	// den Mitarbeitenden; ein Konto in „Protected Users“; ein Konto für den
+	// Abgleich mit einem anderen Verzeichnis, das die Kennwörter der Domäne
+	// abrufen darf.
+	rolle := v.gruppe(grp, "OpenExclusa-Admins", 0, "Admins von OpenExclusa")
+	rolle.member = append(rolle.member, login["tom.dachs"])
+	zeit := v.person(abt["Technik"], Person{Nachname: "svc-zeiterfassung", Login: "svc-zeiterfassung", LaeuftNieAb: true,
+		Kennwort: "Beispiel-Kennwort-2026", Titel: "Dienstkonto Zeiterfassung", Abteilung: "Technik", LetzteAnmeldungTage: 1}, suffix)
+	zeit.set("servicePrincipalName", "HTTP/zeit.beispiel.example")
+	zeit.set("description", "Dienst der Zeiterfassung (läuft auf dem Anwendungsserver)")
+	pu := v.gruppe(users, "Protected Users", 525, "Konten mit zusätzlichem Schutz bei der Anmeldung")
+	pu.set("isCriticalSystemObject", "TRUE")
+	pu.member = append(pu.member, login["hanna.lerche"])
+	abgleich := v.person(dienstOU, Person{Nachname: "svc-abgleich", Login: "svc-abgleich", LaeuftNieAb: true,
+		Kennwort: "Beispiel-Kennwort-2026", Titel: "Abgleich mit dem Cloud-Verzeichnis"}, suffix)
+	abgleich.set("oe-replikation", "1")
 	return v, Beispiel{Basis: v.kopf.dn(), Dienstkonto: dienst.dn(), Kennwort: dienstKennwort, Suffix: suffix, NetBIOS: "BEISPIEL"}
 }
 

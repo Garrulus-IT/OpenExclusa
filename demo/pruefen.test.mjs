@@ -146,6 +146,65 @@ test("Sam Service entsperrt ein Konto im Beispiel-AD", async () => {
   assert.equal((await konto("mira.specht")).gesperrt, false);
 });
 
+test("Sam Service scheitert an geschützten Konten und Gruppen", async () => {
+  const ruf = async (...a) => {
+    const r = await api(...a);
+    let body = r.text;
+    try {
+      body = JSON.parse(r.text);
+    } catch {
+      // kein JSON
+    }
+    return { status: r.status, body };
+  };
+  await alsPerson("Sam Service");
+  const mandant = (await ruf("GET", "/api/v1/ich")).body.mandanten[0].id;
+  const konto = async (login) => (await ruf("GET", `/api/v1/ad/${mandant}/konten?q=${login}`)).body.konten.find((k) => k.anmeldename === login);
+  // Mitglied der Gruppe, die in OpenExclusa Admins macht (nie angemeldet),
+  // Dienstkonto mit SPN, Konto der Schutzliste: geschützt, nichts geht.
+  for (const [login, grund] of [["tom.dachs", "Rechten in OpenExclusa"], ["svc-zeiterfassung", "servicePrincipalName"], ["werkstatt-pc", "Schutzliste"]]) {
+    const k = await konto(login);
+    assert.ok(k, login + " fehlt");
+    const d = (await ruf("GET", `/api/v1/ad/${mandant}/konten/${k.id}`)).body;
+    assert.equal(d.darf_aendern, false, login);
+    assert.equal(d.konto.geschuetzt, true, login);
+    assert.match(d.konto.schutzgrund, new RegExp(grund), login);
+    for (const [aktion, body] of [["kennwort", { kennwort: "Uebernahme-2026!x" }], ["entsperren", {}], ["deaktivieren", {}]]) {
+      const r = await ruf("POST", `/api/v1/ad/${mandant}/konten/${k.id}/${aktion}`, body);
+      assert.equal(r.status, 403, `${login} ${aktion}: ${JSON.stringify(r.body)}`);
+    }
+  }
+  // Die Gruppe selbst: nicht in der Auswahl, nicht vergebbar, auch nicht beim Anlegen.
+  const gruppen = (await ruf("GET", `/api/v1/ad/${mandant}/gruppen`)).body.gruppen;
+  assert.ok(!gruppen.some((g) => g.name === "OpenExclusa-Admins"), "Rollengruppe in der Auswahl");
+  await alsPerson("Alex Admin");
+  const rolle = (await ruf("GET", `/api/v1/ad/${mandant}/schutz/suche?q=OpenExclusa-Admins`)).body.objekte[0];
+  const liste = (await ruf("GET", `/api/v1/ad/${mandant}/schutz`)).body;
+  assert.ok(liste.eintraege.some((e) => e.art === "konto" && /Terminal/.test(e.name)), JSON.stringify(liste.eintraege));
+  assert.ok(liste.merkmale.find((m) => m.schluessel === "spn").treffer >= 1);
+  assert.ok(liste.merkmale.find((m) => m.schluessel === "rollengruppen").treffer >= 1);
+  await alsPerson("Sam Service");
+  const mira = await konto("mira.specht");
+  let r = await ruf("POST", `/api/v1/ad/${mandant}/konten/${mira.id}/gruppen`, { gruppe_id: rolle.id, aktion: "hinzu" });
+  assert.equal(r.status, 403, JSON.stringify(r.body));
+  assert.match(r.body.fehler, /Rechte in OpenExclusa/);
+  const ous = (await ruf("GET", `/api/v1/ad/${mandant}/ous`)).body.ous;
+  r = await ruf("POST", `/api/v1/ad/${mandant}/konten`, {
+    ou_id: ous.find((o) => o.name === "Vertrieb").id, vorname: "Rita", nachname: "Rolle", anmeldename: "rita.rolle", upn_suffix: "beispiel.example", aktiv: true, gruppen: [rolle.id],
+  });
+  assert.equal(r.status, 403, JSON.stringify(r.body));
+  assert.equal(await konto("rita.rolle"), undefined, "Konto trotz Ablehnung angelegt");
+  // UPN-Endung und Mail-Domäne, die das Verzeichnis bzw. die Anbindung nicht kennt.
+  for (const extra of [{ upn_suffix: "fremd.example" }, { upn_suffix: "beispiel.example", mail: "rita@fremd.example" }]) {
+    r = await ruf("POST", `/api/v1/ad/${mandant}/konten`, { ou_id: ous.find((o) => o.name === "Vertrieb").id, vorname: "Rita", nachname: "Rolle", anmeldename: "rita.rolle", aktiv: true, ...extra });
+    assert.equal(r.status, 400, JSON.stringify(r.body));
+  }
+  assert.equal(await konto("rita.rolle"), undefined);
+  // In der Oberfläche: das Konto zeigt den Schutz mit Zeichen und Wort.
+  await p.goto(BASE + "/konten/" + (await konto("tom.dachs")).id);
+  await p.waitForSelector("text=Rechten in OpenExclusa", { timeout: 20000 });
+});
+
 test("Nach Neustart des Service Workers: angemeldet, Konto bleibt entsperrt", async () => {
   await neustartServiceWorker();
   await p.reload();

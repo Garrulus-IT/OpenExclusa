@@ -207,6 +207,9 @@ async function personen(basis, ad) {
   const v = await admin.rufe("POST", "/api/v1/verzeichnisse", {
     mandant, name: "Beispiel-AD", url: ad.url, ca: ad.ca, bind_dn: ad.dienstkonto, passwort: DIENST_KENNWORT, base_dn: ad.basis,
     domaenen: [ad.suffix], code: totp(geheimnisse[PERSONEN[0].email], Date.now() + 30000),
+    // Wer im Beispiel-AD in dieser Gruppe ist, wäre in OpenExclusa Admin:
+    // Die Gruppe und ihre Mitglieder sind deshalb für alle geschützt.
+    gruppen: [{ gruppe: ad.rollengruppe, mandant, rolle: "admin" }],
   });
   await admin.rufe("PUT", `/api/v1/ad/${mandant}/anbindung`, { verzeichnis_id: v.id });
   const ous = (await admin.rufe("GET", `/api/v1/ad/${mandant}/ous`)).ous;
@@ -223,6 +226,10 @@ async function personen(basis, ad) {
     if (!x) throw new Error("Gruppe fehlt: " + n);
     return x.id;
   };
+
+  // Schutzliste: das Sammelkonto am Terminal der Werkstatt.
+  const terminal = (await admin.rufe("GET", `/api/v1/ad/${mandant}/schutz/suche?q=werkstatt-pc`)).objekte.find((o) => o.art === "konto");
+  await admin.rufe("POST", `/api/v1/ad/${mandant}/schutz`, { objekt_id: terminal.id, grund: "Sammelkonto am Terminal: Kennwort nur vor Ort durch die Technik" });
 
   log("Vorlagen, Leitung, Namensregel, Sicherheit, Dienstleister, Postfächer");
   const alle = g("Alle Mitarbeitenden");

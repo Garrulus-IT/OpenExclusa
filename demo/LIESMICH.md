@@ -7,7 +7,11 @@ Die Klick-Demo ist das echte OpenExclusa im Browser, kein Nachbau:
 - **Oberfläche:** derselbe Build aus `web/`.
 - **Active Directory:** Statt eines Domänencontrollers antwortet ein kleines AD im Speicher (`internal/demoad`): LDAP über
   TLS mit eigener Demo-CA, die erfundene „Beispiel GmbH“ mit OUs, Gruppen, gut zwanzig Konten, einem Dienstkonto mit
-  delegierten Rechten und geschützten Konten (Domänen-Admins). Der Server spricht es über dieselben Wege an wie ein
+  delegierten Rechten und geschützten Konten (Domänen-Admins). Für den Schutz: die Gruppe „OpenExclusa-Admins“, die in
+  der Demo die Rolle Admin vergibt (Mitglied Tom Dachs, nie angemeldet), das Dienstkonto „svc-zeiterfassung“ mit SPN
+  mitten unter den Mitarbeitenden, das Sammelkonto „werkstatt-pc“ auf der Schutzliste, ein Konto in „Protected
+  Users“ und ein Konto mit Replikationsrecht. Sam Service (First Level) scheitert an allen (Test in
+  `pruefen.test.mjs`). Der Server spricht es über dieselben Wege an wie ein
   echtes AD (`internal/ad`, `internal/verzeichnis`); nur das Wählen ins Netz ist ersetzt. Sein Stand liegt in der
   Datenbank (Tabelle `demo.verzeichnis`) und bleibt mit ihr erhalten.
 

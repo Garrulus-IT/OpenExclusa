@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -176,5 +177,192 @@ func TestPersonenUndGruppenzuordnung(t *testing.T) {
 	}
 	if _, err := cfg.Authenticate(context.Background(), "eva.fuchs", "Eva-Kennwort-2026", nil); err == nil {
 		t.Fatal("nach fünf Fehlversuchen nicht gesperrt")
+	}
+}
+
+// Der Schutz von OpenExclusa gegen das Beispiel-AD: Rollengruppen (auch
+// verschachtelt), Schutzliste, Dienstkonten, Replikationsrecht, „Protected
+// Users“, UPN-Endungen und Mail-Domänen. Läuft ohne Domänencontroller.
+func TestSchutzImBeispiel(t *testing.T) {
+	v, b := NeuesBeispiel("Dienst-Kennwort-2026!")
+	d, _ := verbinden(t, v, b)
+	konto := func(login string) []byte {
+		t.Helper()
+		l, err := d.Search([]string{b.Basis}, ad.Filter{Text: login})
+		if err != nil || len(l) != 1 {
+			t.Fatalf("Konto %s: %v %d", login, err, len(l))
+		}
+		g, _ := ad.ParseGUID(l[0].GUID)
+		return g
+	}
+	guid := func(name string) []byte {
+		t.Helper()
+		g, err := d.ByGUIDDN(v.DN(name))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return g
+	}
+	geschuetzt := func(login string) (bool, string) {
+		t.Helper()
+		a, err := d.Account(konto(login))
+		if err != nil {
+			t.Fatalf("%s: %v", login, err)
+		}
+		return a.Protected, a.ProtectReason
+	}
+	// Ohne Regeln der Installation: Dienstkonto mit SPN und das Konto mit
+	// Replikationsrecht sind geschützt, Mitglieder der späteren Rollengruppe
+	// und von „Protected Users“ nicht.
+	for login, want := range map[string]bool{"svc-zeiterfassung": true, "svc-abgleich": true, "tom.dachs": false, "hanna.lerche": false,
+		"werkstatt-pc": false, "eva.fuchs": false, "adm-kim": true} {
+		if got, grund := geschuetzt(login); got != want {
+			t.Errorf("%s: geschützt=%v (%s), erwartet %v", login, got, grund, want)
+		}
+	}
+	if c := d.ReplicationCheck(); c.State != "ok" {
+		t.Errorf("Replikationsrecht nicht feststellbar: %+v", c)
+	}
+	eva, tom := konto("eva.fuchs"), konto("tom.dachs")
+	rolle, unter := guid("OpenExclusa-Admins"), guid("Drucker 1. OG")
+	if _, _, err := d.Permit(ad.Grant, eva, rolle); err != nil {
+		t.Fatalf("ohne Zuordnung ist die Gruppe eine gewöhnliche Gruppe: %v", err)
+	}
+
+	// Die Gruppe vergibt jetzt eine Rolle; „Drucker 1. OG“ liegt verschachtelt darin.
+	d.Policy.RoleGroups = []string{"cn=openexclusa-admins, " + v.DN("Gruppen")}
+	if _, _, err := d.Membership(unter, rolle, true); err == nil {
+		t.Fatal("eine Gruppe als Konto behandelt")
+	}
+	rolleDN, unterDN := v.DN("OpenExclusa-Admins"), v.DN("Drucker 1. OG")
+	v.mu.Lock()
+	v.finde(rolleDN).member = append(v.finde(rolleDN).member, v.finde(unterDN))
+	v.mu.Unlock()
+	for _, act := range []ad.Action{ad.Grant, ad.Revoke} {
+		for name, g := range map[string][]byte{"Rollengruppe": rolle, "verschachtelt": unter} {
+			if _, _, err := d.Permit(act, eva, g); !errors.Is(err, ad.ErrRoleGroup) {
+				t.Errorf("%s (%d): %v", name, act, err)
+			}
+			if _, _, err := d.Permit(act, nil, g); !errors.Is(err, ad.ErrRoleGroup) {
+				t.Errorf("%s ohne Konto (%d): %v", name, act, err)
+			}
+		}
+	}
+	if _, _, err := d.Membership(eva, rolle, true); !errors.Is(err, ad.ErrRoleGroup) {
+		t.Errorf("Mitgliedschaft in der Rollengruppe: %v", err)
+	}
+	// Mitglieder, direkt (tom.dachs) und über die verschachtelte Gruppe
+	// (ina.kranich hat „Drucker 1. OG“): geschützt, jede Änderung scheitert.
+	for _, login := range []string{"tom.dachs", "ina.kranich"} {
+		if ok, _ := geschuetzt(login); !ok {
+			t.Errorf("%s: Mitglied der Rollengruppe nicht geschützt", login)
+		}
+	}
+	if _, err := d.Apply(tom, ad.Password, "Neues-Kennwort-2026!", true); !errors.Is(err, ad.ErrProtected) {
+		t.Errorf("Kennwort für ein Mitglied der Rollengruppe: %v", err)
+	}
+	if _, err := d.Apply(tom, ad.Unlock, "", false); !errors.Is(err, ad.ErrProtected) {
+		t.Errorf("Entsperren: %v", err)
+	}
+	if _, _, err := d.Update(tom, map[string]string{"titel": "Chef"}); !errors.Is(err, ad.ErrProtected) {
+		t.Errorf("Angaben: %v", err)
+	}
+	if _, err := d.Move(tom, guid("Vertrieb")); !errors.Is(err, ad.ErrProtected) {
+		t.Errorf("Verschieben: %v", err)
+	}
+	// Anlegen mit der Rollengruppe: abgelehnt, bevor etwas entsteht.
+	neu := ad.NewAccount{OUGUID: guid("Vertrieb"), GivenName: "Rita", Surname: "Rolle", Login: "rita.rolle", UPNSuffix: b.Suffix,
+		Password: "Neues-Kennwort-2026!", Enabled: true, Groups: [][]byte{guid("Laufwerk Vertrieb"), rolle}}
+	if _, err := d.Create(neu); !errors.Is(err, ad.ErrRoleGroup) {
+		t.Errorf("Anlegen mit Rollengruppe: %v", err)
+	}
+	if l, _ := d.Search([]string{b.Basis}, ad.Filter{Text: "rita.rolle"}); len(l) != 0 {
+		t.Error("Anlegen mit Rollengruppe hinterlässt ein Konto")
+	}
+	d.Policy.RoleGroups = nil
+	v.mu.Lock()
+	r := v.finde(rolleDN)
+	r.member = r.member[:len(r.member)-1]
+	v.mu.Unlock()
+
+	// Schutzliste: Konto, OU und Gruppe.
+	shield := func(entries ...ad.ShieldEntry) *ad.Directory {
+		return &ad.Directory{Conn: d.Conn, BaseDN: d.BaseDN, BindDN: d.BindDN, Policy: ad.Policy{Shield: entries, MailDomains: []string{b.Suffix}}}
+	}
+	s := shield(ad.ShieldEntry{Kind: ad.ShieldAccount, GUID: konto("werkstatt-pc"), Name: "Terminal"},
+		ad.ShieldEntry{Kind: ad.ShieldOU, GUID: guid("Werkstatt"), Name: "Werkstatt"},
+		ad.ShieldEntry{Kind: ad.ShieldGroup, GUID: guid("Buchhaltung Lesen"), Name: "Buchhaltung"})
+	for login, want := range map[string]bool{"werkstatt-pc": true, "nele.graf": true, "murat.demir": true, "hanna.lerche": true, "eva.fuchs": false} {
+		a, err := s.Account(konto(login))
+		if err != nil || a.Protected != want {
+			t.Errorf("Schutzliste, %s: geschützt=%v (%s) %v, erwartet %v", login, a.Protected, a.ProtectReason, err, want)
+		}
+	}
+	for _, act := range []ad.Action{ad.Grant, ad.Revoke} {
+		if _, _, err := s.Permit(act, eva, guid("Buchhaltung Lesen")); !errors.Is(err, ad.ErrShieldGroup) {
+			t.Errorf("Gruppe der Schutzliste (%d): %v", act, err)
+		}
+	}
+	if _, err := s.Move(eva, guid("Werkstatt")); !errors.Is(err, ad.ErrShieldOU) {
+		t.Errorf("Verschieben in die geschützte OU: %v", err)
+	}
+	neu.Groups, neu.OUGUID = nil, guid("Werkstatt")
+	if _, err := s.Create(neu); !errors.Is(err, ad.ErrShieldOU) {
+		t.Errorf("Anlegen in der geschützten OU: %v", err)
+	}
+	in, err := s.ProtectedIn(v.DN("Mitarbeitende"))
+	if err != nil || in.Accounts < 8 {
+		t.Errorf("Geschütztes in Mitarbeitende: %+v %v", in, err)
+	}
+	if l, err := s.Recognized([]string{v.DN("Mitarbeitende")}); err != nil || len(l) < 8 {
+		t.Errorf("Merkmale: %v %v", l, err)
+	} else {
+		for _, f := range l {
+			if f.State != "ok" || (f.Key == "spn" && f.Count != 1) || (f.Key == "gruppen" && f.Count != 1) {
+				t.Errorf("Merkmal %+v", f)
+			}
+		}
+	}
+
+	// „Protected Users“: Entfernen gesperrt, Aufnehmen nicht, und das Mitglied bleibt änderbar.
+	hanna, pu := konto("hanna.lerche"), guid("Protected Users")
+	if _, _, err := d.Permit(ad.Revoke, hanna, pu); !errors.Is(err, ad.ErrKeepMember) {
+		t.Errorf("Entfernen aus Protected Users: %v", err)
+	}
+	if _, _, err := d.Membership(hanna, pu, false); !errors.Is(err, ad.ErrKeepMember) {
+		t.Errorf("Mitgliedschaft in Protected Users entfernen: %v", err)
+	}
+	if _, _, err := d.Permit(ad.Grant, eva, pu); err != nil {
+		t.Errorf("Aufnehmen in Protected Users: %v", err)
+	}
+	if _, _, err := d.Permit(ad.Modify, hanna, nil); err != nil {
+		t.Errorf("Konto in Protected Users ändern: %v", err)
+	}
+
+	// UPN-Endung und Mail-Domäne.
+	if l, err := d.UPNSuffixes(v.DN("Vertrieb")); err != nil || len(l) != 1 || l[0] != b.Suffix {
+		t.Errorf("UPN-Endungen: %v %v", l, err)
+	}
+	neu.OUGUID, neu.UPNSuffix = guid("Vertrieb"), "fremd.example"
+	if _, err := s.Create(neu); !errors.Is(err, ad.ErrUPNSuffix) {
+		t.Errorf("Anlegen mit fremder UPN-Endung: %v", err)
+	}
+	neu.UPNSuffix, neu.Mail = b.Suffix, "rita@fremd.example"
+	if _, err := s.Create(neu); !errors.Is(err, ad.ErrMailDomain) {
+		t.Errorf("Anlegen mit fremder Mail-Domäne: %v", err)
+	}
+	if _, err := d.Create(neu); !errors.Is(err, ad.ErrMailDomain) {
+		t.Errorf("Anlegen mit Mail ohne eingetragene Domäne: %v", err)
+	}
+	if l, _ := d.Search([]string{b.Basis}, ad.Filter{Text: "rita.rolle"}); len(l) != 0 {
+		t.Error("abgelehntes Anlegen hinterlässt ein Konto")
+	}
+	if _, _, err := s.Update(eva, map[string]string{"mail": "eva@fremd.example"}); !errors.Is(err, ad.ErrMailDomain) {
+		t.Errorf("Pflege mit fremder Mail-Domäne: %v", err)
+	}
+	neu.Mail = "Rita.Rolle@" + strings.ToUpper(b.Suffix)
+	a, err := s.Create(neu)
+	if err != nil || a.Mail == "" || a.UPN != "rita.rolle@"+b.Suffix {
+		t.Errorf("Anlegen mit erlaubter Endung und Domäne: %+v %v", a, err)
 	}
 }
