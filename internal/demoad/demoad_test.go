@@ -474,3 +474,28 @@ func TestJederWegFragtDenSchutz(t *testing.T) {
 		t.Errorf("geschütztes Konto verändert: %+v → %+v (%v)", vorher, nachher, err)
 	}
 }
+
+// Eine Gruppe, die in einer OU der Schutzliste liegt, wird nicht vergeben
+// und nicht entfernt.
+func TestGruppeInGeschuetzterOU(t *testing.T) {
+	v, b := NeuesBeispiel("Dienst-Kennwort-2026!")
+	d, _ := verbinden(t, v, b)
+	ou, err := d.ByGUIDDN(v.DN("Gruppen"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := d.ByGUIDDN(v.DN("Drucker 1. OG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.Permit(ad.Grant, nil, g); err != nil {
+		t.Fatalf("ohne Schutzliste: %v", err)
+	}
+	s := &ad.Directory{Conn: d.Conn, BaseDN: d.BaseDN, BindDN: d.BindDN,
+		Policy: ad.Policy{Shield: []ad.ShieldEntry{{Kind: ad.ShieldOU, GUID: ou, Name: "Gruppen"}}}}
+	for _, act := range []ad.Action{ad.Grant, ad.Revoke} {
+		if _, _, err := s.Permit(act, nil, g); !errors.Is(err, ad.ErrShieldGroup) {
+			t.Errorf("Gruppe in geschützter OU (%d): %v", act, err)
+		}
+	}
+}
