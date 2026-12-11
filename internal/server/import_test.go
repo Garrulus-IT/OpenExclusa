@@ -272,7 +272,7 @@ func TestImportAPI(t *testing.T) {
 	// Audit: ein Eintrag je Import mit Zahlen und Prüfsumme, ohne Inhalt der Datei.
 	f.expectAudit(t, "mitteilung.import", "eintritte märz.csv", `"angelegt": 3`)
 	var details string
-	f.owner.QueryRow(ctx, `SELECT details::text FROM openexclusa.audit_log WHERE tenant_id = $1 AND action = 'mitteilung.import' ORDER BY id LIMIT 1`, tenant).Scan(&details)
+	f.owner.QueryRow(ctx, `SELECT details::text FROM openexclusa.audit_log WHERE tenant_id = $1 AND action = 'mitteilung.import' AND details->>'datei' = 'eintritte märz.csv' ORDER BY id LIMIT 1`, tenant).Scan(&details)
 	if strings.Contains(details, "Import") || strings.Contains(details, "Jäger") || strings.Contains(details, "hr\\") || !strings.Contains(details, `"sha256"`) ||
 		!strings.Contains(details, `"fehler": 5`) || !strings.Contains(details, `"nicht_gewaehlt": 1`) {
 		t.Errorf("Audit-Eintrag: %s", details)
