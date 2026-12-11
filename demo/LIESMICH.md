@@ -19,6 +19,8 @@ Die Klick-Demo ist das echte OpenExclusa im Browser, kein Nachbau:
   nimmt OpenExclusa dort niemanden mehr auf.
 - **Gruppen:** Unter „Gruppen“ zeigt jede Gruppe, wer Zugriff hat; am Konto steht unter „Alle Gruppen mit Weg“,
   warum. Leere und ungenutzte Gruppen sind gekennzeichnet.
+- **Befristung:** Beim Hinzufügen einer Gruppe lässt sich ein letzter Tag eintragen; die Befristung steht dann unter
+  „Vorgänge“ am Konto.
 - **Import:** Pia Personal (HR) lädt unter Mitteilungen › „Aus Datei“ eine CSV-Datei hoch; die Kennungen „40“
   (Vertrieb) und „T-10“ (Technik) führen zur Einheit. Für die Technik ist keine Leitung eingetragen: Die Mitteilung
   dazu liegt unter „Zu klären“, Sam Service kann sie an eine Person weiterleiten.

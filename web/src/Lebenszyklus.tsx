@@ -8,14 +8,14 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { datum, useT, useTexte } from "./texte";
 import { useFrage, useMeldung } from "./Verwaltung";
-import { ouPfad, type Freigabe, type OU } from "./Verzeichnis";
+import { ouPfad, rdn, type Freigabe, type OU } from "./Verzeichnis";
 import { Zst } from "./Zustand";
 
 export interface Vorgang {
   id: string;
   konto_id: string;
   konto: string;
-  art: "austritt" | "wechsel";
+  art: "austritt" | "wechsel" | "gruppe_weg";
   faellig_am: string;
   daten: Record<string, unknown>;
   status: "geplant" | "laeuft" | "erledigt" | "fehler" | "abgebrochen";
@@ -120,7 +120,10 @@ export function Vorgaenge(p: { mandant: string; kontoId?: string; darf: boolean;
           <li key={v.id} className="reihe zwischen">
             <span>
               <strong>{t("leben.art_" + v.art)}</strong>
-              {!p.kontoId && " · " + v.konto} · {t("leben.am", v.faellig_am)}
+              {!p.kontoId && " · " + v.konto}
+              {v.art === "gruppe_weg" && typeof v.daten.gruppe_dn === "string"
+                ? " · " + rdn(v.daten.gruppe_dn) + " · " + t("leben.befristet_bis", String(v.daten.bis ?? ""))
+                : " · " + t("leben.am", v.faellig_am)}
               {v.art === "wechsel" && typeof v.daten.ziel_dn === "string" && " → " + ouPfad(v.daten.ziel_dn)}
               <small className="block leise">
                 {t("leben.geplant_von", v.von || "–", datum(v.erstellt_am, sprache))}

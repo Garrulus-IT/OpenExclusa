@@ -1383,5 +1383,10 @@
   "gruppen.warum": "All groups with path (why does this person have it?)",
   "gruppen.warum_text": "All groups the account is an effective member of, including through nested groups, each with the shortest path. The primary group (usually “Domain Users”) is not recorded as a membership by the directory and is therefore missing.",
   "gruppen.wirksam": "{1} groups in effect, {2} of them through nested groups.",
-  "gruppen.k_geschuetzt": "protected"
+  "gruppen.k_geschuetzt": "protected",
+  "ad.gruppe_bis": "until (last day, optional)",
+  "ad.gruppe_bis_hinweis": "With a day under “until” the membership ends by itself afterwards. Removing the group by hand cancels this.",
+  "ad.ok_gruppe_befristet": "Added to the group, time-limited until {1}.",
+  "leben.art_gruppe_weg": "Time-limited group",
+  "leben.befristet_bis": "until {1}, removed afterwards"
 }

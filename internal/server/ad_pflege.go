@@ -152,6 +152,9 @@ func (s *Server) handleADMembership(w http.ResponseWriter, r *http.Request) {
 		Gruppe string `json:"gruppe_id"`
 		Aktion string `json:"aktion"` // hinzu oder weg
 		Grund  string `json:"grund"`
+		// Bis: letzter Tag der Mitgliedschaft (nur bei „hinzu“); am Tag
+		// danach nimmt der Hintergrundlauf die Gruppe wieder weg.
+		Bis string `json:"bis,omitempty"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -161,11 +164,31 @@ func (s *Server) handleADMembership(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
 		return
 	}
+	var until time.Time
+	if in.Bis != "" {
+		day, err := time.ParseInLocation(dayFormat, in.Bis, berlin())
+		today := todayBerlin()
+		switch {
+		case in.Aktion != "hinzu" || err != nil:
+			writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
+			return
+		case day.Before(today) || day.After(today.AddDate(3, 0, 0)):
+			writeError(w, http.StatusBadRequest, "Der letzte Tag einer befristeten Mitgliedschaft liegt zwischen heute und in drei Jahren.")
+			return
+		}
+		until = day
+	}
 	c, a, ok := s.adWriteContext(w, r, "ad gruppe")
 	if !ok {
 		return
 	}
 	defer c.close()
+	// Befristen plant einen Vorgang; das dürfen wie beim Austritt nur
+	// Verwalter und Admins, keine eigenen Rollen.
+	if in.Bis != "" && !c.canWrite() {
+		writeError(w, http.StatusForbidden, "Befristen dürfen nur Verwalter und Admins.")
+		return
+	}
 	ge, err := c.dir.ByGUID(group, []string{"objectClass"})
 	if err != nil {
 		adFail(w, "ad gruppe", err)
@@ -189,10 +212,37 @@ func (s *Server) handleADMembership(w http.ResponseWriter, r *http.Request) {
 	if s.gateWrite(w, r, c, "gruppe", a, in) {
 		return
 	}
+	userID := sessionFrom(r.Context()).UserID
+	// Erst planen, dann schreiben: Ist für diese Gruppe schon ein Ende
+	// geplant, ändert sich im Verzeichnis nichts.
+	var planned string
+	if in.Bis != "" {
+		data := map[string]any{"gruppe": strings.ToLower(ad.GUIDString(group)), "gruppe_dn": ge.DN, "bis": in.Bis}
+		if in.Grund != "" {
+			data["grund"] = in.Grund
+		}
+		planned, err = s.planOperation(r.Context(), userID, c, a, "gruppe_weg", until.AddDate(0, 0, 1), data)
+		var ae *apiError
+		if errors.As(err, &ae) && ae.status == http.StatusConflict {
+			writeError(w, http.StatusConflict, "Für diese Gruppe ist schon ein Ende geplant. Bitte zuerst die geplante Befristung abbrechen.")
+			return
+		}
+		if err != nil {
+			writeDBError(w, "ad gruppe", err)
+			return
+		}
+	}
 	after, g, err := c.dir.Membership(guid, group, in.Aktion == "hinzu")
 	if err != nil {
+		if planned != "" {
+			s.cancelOperation(r.Context(), userID, planned)
+		}
 		adFail(w, "ad gruppe", err)
 		return
+	}
+	// Von Hand entfernt: eine geplante Befristung dieser Gruppe hat sich erledigt.
+	if in.Aktion == "weg" {
+		s.cancelGroupEnd(r.Context(), userID, c.Tenant, guid, group)
 	}
 	action := "ad.konto.gruppe_hinzu"
 	if in.Aktion == "weg" {
@@ -202,8 +252,11 @@ func (s *Server) handleADMembership(w http.ResponseWriter, r *http.Request) {
 	if in.Grund != "" {
 		d["grund"] = in.Grund
 	}
-	s.adProtocol(r.Context(), sessionFrom(r.Context()).UserID, c.Tenant, action, d)
-	writeJSON(w, http.StatusOK, map[string]any{"konto": after})
+	if in.Bis != "" {
+		d["bis"], d["vorgang"] = in.Bis, planned
+	}
+	s.adProtocol(r.Context(), userID, c.Tenant, action, d)
+	writeJSON(w, http.StatusOK, map[string]any{"konto": after, "vorgang": planned})
 }
 
 // handleADExit: Austritt in einem Schritt. Ablaufdatum setzen (Ende des

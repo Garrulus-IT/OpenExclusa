@@ -1383,5 +1383,10 @@
   "gruppen.warum": "Alle Gruppen mit Weg (Warum hat die Person das?)",
   "gruppen.warum_text": "Alle Gruppen, in denen das Konto wirksam Mitglied ist, auch über verschachtelte Gruppen, je mit dem kürzesten Weg. Die primäre Gruppe (meist „Domänen-Benutzer“) führt das Verzeichnis nicht als Mitgliedschaft und fehlt deshalb.",
   "gruppen.wirksam": "{1} Gruppen wirksam, davon {2} über verschachtelte Gruppen.",
-  "gruppen.k_geschuetzt": "geschützt"
+  "gruppen.k_geschuetzt": "geschützt",
+  "ad.gruppe_bis": "bis (letzter Tag, freiwillig)",
+  "ad.gruppe_bis_hinweis": "Mit einem Tag bei „bis“ endet die Mitgliedschaft danach von selbst. Entfernen von Hand bricht das ab.",
+  "ad.ok_gruppe_befristet": "Zur Gruppe hinzugefügt, befristet bis {1}.",
+  "leben.art_gruppe_weg": "Befristete Gruppe",
+  "leben.befristet_bis": "bis {1}, danach entfernt"
 }

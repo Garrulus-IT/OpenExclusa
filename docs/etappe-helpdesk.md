@@ -13,7 +13,7 @@ Zustände: **fertig** (gebaut, geprüft, im Zweig), **Server fertig** (Datenbank
 | A3 | Gruppe berechtigen | fertig |
 | A4 | „Wer hat Zugriff auf …?“ | fertig (Seite „Gruppen“, Mitglieder samt verschachtelter Gruppen mit Weg; außerhalb der Freigaben nur gezählt) |
 | A5 | „Warum hat die Person das?“ | fertig (am Konto „Alle Gruppen mit Weg“) |
-| A6 | Befristete Mitgliedschaft | offen |
+| A6 | Befristete Mitgliedschaft | fertig (Feld „bis“ beim Hinzufügen; Vorgang „gruppe_weg“ am Tag danach; Migration 0022) |
 | A7 | Gruppen mit Besitzer | offen |
 | A8 | Rezertifizierung durch die Leitung | offen |
 | A9 | Berechtigungsantrag für Bestandskonten | offen |
@@ -29,12 +29,21 @@ Zustände: **fertig** (gebaut, geprüft, im Zweig), **Server fertig** (Datenbank
 - Gruppen anlegen: nur Admins, Name mit einstellbarem Präfix (ab Werk `OE-`), nur in OUs mit Freigabe „Ändern“, Sicherheitsgruppe oder Verteiler. Das Dienstkonto braucht das Recht, in der OU Gruppen anzulegen (`tools/ad/rechte-delegieren.ps1`, Modus `GruppenAnlegen`; am Windows-AD ungeprüft).
 - Gruppe berechtigen: Die Gruppe wird einer festen oder eigenen Rolle zugeordnet. Ab dann ändert OpenExclusa ihre Mitglieder nicht mehr; wer hinein soll, wird im AD aufgenommen.
 
-### Vorschlag für A6 bis A10 (noch nicht gebaut)
+### Festlegungen zu A6
+
+- Eine Befristung ist ein geplanter Vorgang der Art `gruppe_weg` (wie Austritt und Wechsel): planen nur Verwalter
+  und Admins, keine eigenen Rollen; ausgeführt im Namen der planenden Person, solange sie Verwalter oder Admin ist;
+  `Membership` fragt den Schutz unmittelbar vor dem Schreiben.
+- „bis“ ist der letzte Tag der Mitgliedschaft (heute bis in drei Jahren); entfernt wird am Tag danach.
+- Entfernen von Hand bricht eine geplante Befristung derselben Gruppe ab. Höchstens 5000 offene Befristungen je
+  Mandant.
+- Abweichung: Block A hat damit zwei Migrationen (0021, 0022), weil 0021 auf Philipps Wort schon auf `main` liegt
+  und nicht mehr geändert wird.
+
+### Vorschlag für A7 bis A10 (noch nicht gebaut)
 
 - A7 (Besitzer) und A10 (Verteiler) hängen an der Seite „Gruppen“ an; „ungenutzt“ zählt Gruppen mit Besitzer dann
   nicht mehr mit.
-- A6: Tabelle für befristete Mitgliedschaften, entfernt vom vorhandenen Hintergrundlauf der Vorgänge über
-  `ad.Permit`, im Namen der Person, die befristet hat.
 - A7 bis A9 hängen zusammen: Ein Berechtigungsantrag für ein Bestandskonto geht an den Besitzer der Gruppe, sonst an
   die IT; die Rezertifizierung legt der Leitung die Mitgliedschaften ihrer Einheit zur Entscheidung vor.
 

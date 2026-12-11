@@ -147,4 +147,6 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 	t.Run("EigeneRollen", func(t *testing.T) { f.probeEigeneRollen(t, env, base, ous, groups) })
 	// 11. Gruppen ansehen: Mitglieder, Wege, leere und ungenutzte Gruppen.
 	t.Run("GruppenAnsicht", func(t *testing.T) { f.probeGruppenAnsicht(t, env, base, ous, groups) })
+	// 12. Befristete Mitgliedschaft.
+	t.Run("Befristung", func(t *testing.T) { f.probeBefristung(t, env, base, ous, groups) })
 }

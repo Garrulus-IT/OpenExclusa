@@ -712,5 +712,9 @@
   "Unbekannte Rolle.": "Unknown role.",
   "Der Name ist für eine neue Gruppe nicht zulässig: 1 bis 64 Zeichen, Buchstaben, Ziffern, Leerzeichen, Punkt, Bindestrich und Unterstrich, und kein Name, der im Verzeichnis eine besondere Bedeutung hat.": "The name is not allowed for a new group: 1 to 64 characters, letters, digits, spaces, dot, hyphen and underscore, and no name that has a special meaning in the directory.",
   "Eine Gruppe oder ein Konto mit diesem Namen gibt es im Verzeichnis schon.": "A group or account with this name already exists in the directory.",
-  "Unbekannte Art der Gruppe.": "Unknown kind of group."
+  "Unbekannte Art der Gruppe.": "Unknown kind of group.",
+  "Der letzte Tag einer befristeten Mitgliedschaft liegt zwischen heute und in drei Jahren.": "The last day of a time-limited membership lies between today and three years from now.",
+  "Befristen dürfen nur Verwalter und Admins.": "Only managers and admins may set a time limit.",
+  "Für diese Gruppe ist schon ein Ende geplant. Bitte zuerst die geplante Befristung abbrechen.": "An end is already planned for this group. Please cancel the planned time limit first.",
+  "Höchstens 5000 offene Befristungen je Mandant.": "At most 5000 open time limits per tenant."
 }

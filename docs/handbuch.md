@@ -103,6 +103,12 @@ und Schlüssel erzeugt es selbst. Einzelheiten und Betrieb ohne Internet in `dep
   Anmeldename per Mail an die Person oder die Vorgesetzten, nie das Kennwort.
 - **Pflegen:** im Konto „Angaben bearbeiten“, „Ablaufdatum setzen“ (letzter gültiger Tag), Gruppen hinzufügen oder
   entfernen.
+- **Befristete Mitgliedschaft** (Verwalter und Admins): beim Hinzufügen einer Gruppe unter „bis“ den letzten Tag
+  eintragen. Am Tag danach nimmt der Hintergrundlauf die Gruppe wieder weg, im Namen der Person, die befristet hat,
+  und nur, wenn sie dann noch Verwalter oder Admin ist und der Schutz es zulässt (sonst steht der Vorgang auf
+  „Fehler“ mit Grund, und die Gruppe bleibt). Die Befristung steht unter „Vorgänge“ am Konto und auf „Heute“ und
+  lässt sich dort abbrechen; wer die Gruppe vorher von Hand entfernt, bricht sie damit ebenfalls ab. Mit Vier-Augen
+  gilt das Datum erst, wenn die zweite Person bestätigt.
 - **Gruppen** (eigener Punkt in der Leiste, für alle mit Zugriff aufs Verzeichnis, nur ansehen): alle Gruppen der
   freigegebenen OUs mit Art, Zahl der Mitglieder und Kennzeichen „geschützt“, „Rolle in OpenExclusa“, „leer“ und
   „ungenutzt“ (leer, in keiner Vorlage, keinem Katalogeintrag und keinem Funktionspostfach, ohne Rolle und nicht
@@ -395,7 +401,7 @@ Mail-Domänen der Anbindung.
 
 `ad.konto.entsperrt`, `ad.konto.kennwort_gesetzt`, `ad.konto.deaktiviert`, `ad.konto.aktiviert`, `ad.konto.angelegt`,
 `ad.konto.geaendert` (alte und neue Werte), `ad.konto.ablauf_gesetzt`, `ad.konto.gruppe_hinzu|gruppe_weg`,
-`ad.konto.wechsel`, `ad.konto.austritt` (auch automatisch, im Namen der planenden Person), `ad.vorgang.geplant|abgebrochen`,
+`ad.konto.wechsel`, `ad.konto.austritt` (auch automatisch, im Namen der planenden Person), `ad.konto.gruppe_weg` mit `befristet_bis` (Ende einer Befristung), `ad.vorgang.geplant|abgebrochen`,
 `ad.konto.fehlgeschlagen.*` (mit Grund, auch wenn der Schutz ablehnt), `ad.schutz.eingetragen|entfernt`,
 `ad.maildomaene.eingetragen|entfernt`, `ad.freigabe.warnung_bestaetigt`,
 `ad.rolle.angelegt|geaendert|entfernt|zugewiesen|entzogen`, `ad.gruppe.angelegt|fehlgeschlagen|berechtigt|entzogen|praefix`,

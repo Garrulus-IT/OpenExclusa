@@ -223,6 +223,30 @@ func (s *Server) planOperation(ctx context.Context, userID string, c *adContext,
 	return id, err
 }
 
+// cancelOperation bricht einen eben geplanten Vorgang ab (wenn der Schritt
+// im Verzeichnis danach scheitert).
+func (s *Server) cancelOperation(ctx context.Context, userID, id string) {
+	if err := s.withUser(ctx, userID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `SELECT openexclusa.ad_vorgang_abbrechen($1)`, id)
+		return err
+	}); err != nil {
+		slog.Warn("vorgang abbrechen", "id", id, "fehler", err)
+	}
+}
+
+// cancelGroupEnd bricht die geplante Befristung einer Gruppe an einem Konto
+// ab, wenn die Gruppe schon vorher entfernt wurde.
+func (s *Server) cancelGroupEnd(ctx context.Context, userID, tenant string, account, group []byte) {
+	if err := s.withUser(ctx, userID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `SELECT openexclusa.ad_vorgang_abbrechen(v.id) FROM openexclusa.ad_vorgaenge v
+			WHERE v.tenant_id = $1 AND v.konto_guid = $2 AND v.art = 'gruppe_weg' AND v.status = 'geplant' AND v.daten->>'gruppe' = $3`,
+			tenant, account, strings.ToLower(ad.GUIDString(group)))
+		return err
+	}); err != nil {
+		slog.Warn("befristung abbrechen", "fehler", err)
+	}
+}
+
 func (s *Server) handleADMove(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		OU     string `json:"ou_id"`
@@ -575,6 +599,42 @@ func (s *Server) runOperation(ctx context.Context, id, tenant, dirID, creator, k
 		s.recordProtocol(ctx, creator, c, "wechsel", a, todayBerlin(), protokoll.Inhalt{Von: dnPath(res.From), Nach: dnPath(res.To),
 			GruppenDazu: dnNames(res.Added), GruppenWeg: dnNames(res.Removed), Hinweise: res.Failed, Grund: str(data["grund"]), Automatisch: true})
 		return "ad.konto.wechsel", out, nil
+	case "gruppe_weg":
+		group, err := ad.ParseGUID(str(data["gruppe"]))
+		if err != nil {
+			return "", nil, err
+		}
+		out := map[string]any{"konto": a.DN, "gruppe": str(data["gruppe_dn"]), "befristet_bis": str(data["bis"])}
+		g, err := c.dir.GroupByGUID(group)
+		if errors.Is(err, ad.ErrNotFound) {
+			// Die Gruppe gibt es nicht mehr: nichts zu entfernen.
+			out["ergebnis"] = "gruppe_fehlt"
+			return "ad.konto.gruppe_weg", out, nil
+		}
+		if err != nil {
+			return "", out, err
+		}
+		out["gruppe"] = g.DN
+		if !c.inScope(g.DN, true) {
+			return "", out, ad.ErrOutside
+		}
+		member := false
+		for _, x := range a.Groups {
+			member = member || strings.EqualFold(x, g.DN)
+		}
+		if !member {
+			out["ergebnis"] = "schon_entfernt"
+			return "ad.konto.gruppe_weg", out, nil
+		}
+		// Membership fragt den Schutz unmittelbar vor dem Schreiben: Ist die
+		// Gruppe inzwischen eine Gruppe mit Rolle, bleibt alles, wie es ist.
+		if _, _, err := c.dir.Membership(guid, group, false); err != nil {
+			return "", out, err
+		}
+		if str(data["grund"]) != "" {
+			out["grund"] = str(data["grund"])
+		}
+		return "ad.konto.gruppe_weg", out, nil
 	}
 	return "", nil, errors.New("unbekannter Vorgang")
 }

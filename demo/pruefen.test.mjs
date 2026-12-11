@@ -436,6 +436,20 @@ test("Sam Service: Wer hat Zugriff auf eine Gruppe, und warum hat Mira sie?", as
   await p.waitForSelector(".mitglieder-liste >> text=Mira Specht");
 });
 
+test("Sam Service befristet eine Gruppe; der Vorgang steht am Konto", async () => {
+  await alsPerson("Sam Service");
+  const mandant = JSON.parse((await api("GET", "/api/v1/ich")).text).mandanten[0].id;
+  const konto = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=mira.specht`)).text).konten.find((x) => x.anmeldename === "mira.specht");
+  const gruppe = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/gruppen`)).text).gruppen.find((g) => g.name === "VPN");
+  const bis = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+  const r = await api("POST", `/api/v1/ad/${mandant}/konten/${konto.id}/gruppen`, { gruppe_id: gruppe.id, aktion: "hinzu", bis, grund: "Messe" });
+  assert.equal(r.status, 200, r.text);
+  const v = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/vorgaenge?konto=${konto.id}`)).text).vorgaenge.find((x) => x.art === "gruppe_weg");
+  assert.ok(v && v.status === "geplant" && v.daten.bis === bis, JSON.stringify(v));
+  await p.goto(BASE + "/konten/" + konto.id);
+  await p.waitForSelector("text=Befristete Gruppe", { timeout: 20000 });
+});
+
 test("Zurücksetzen: frischer Stand", async () => {
   p.once("dialog", (d) => d.accept());
   await p.locator("#oc-demo button", { hasText: "Zurücksetzen" }).click();

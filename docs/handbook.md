@@ -102,6 +102,12 @@ and the key itself. Details and offline operation in `deploy/docker/LIESMICH.md`
   from releases, never privileged ones). Without a password you get a suggestion, shown once. On request the logon
   name is mailed to the person or the manager, never the password.
 - **Maintain:** "edit details", "set expiry date" (last valid day), add or remove groups.
+- **Time-limited membership** (managers and admins): when adding a group, enter the last day under "until". On the
+  day after, the background run removes the group again, on behalf of the person who set the limit, and only if that
+  person is still a manager or admin and the protection allows it (otherwise the operation shows "error" with the
+  reason and the group stays). The limit is listed under "Operations" on the account and on "Today" and can be
+  cancelled there; removing the group by hand before then cancels it too. With four eyes the date only applies once
+  the second person has confirmed.
 - **Groups** (own entry in the sidebar, for everyone with directory access, read-only): all groups of the released
   OUs with type, number of members and the marks "protected", "role in OpenExclusa", "empty" and "unused" (empty, in
   no template, catalogue entry or shared mailbox, no role and not protected; OpenExclusa cannot see whether file or
@@ -381,7 +387,7 @@ after it has been corrected. It writes mail addresses only from the mail domains
 
 `ad.konto.entsperrt`, `ad.konto.kennwort_gesetzt`, `ad.konto.deaktiviert`, `ad.konto.aktiviert`, `ad.konto.angelegt`,
 `ad.konto.geaendert` (old and new values), `ad.konto.ablauf_gesetzt`, `ad.konto.gruppe_hinzu|gruppe_weg`,
-`ad.konto.wechsel`, `ad.konto.austritt` (also automatic, in the name of the planning person),
+`ad.konto.wechsel`, `ad.konto.austritt` (also automatic, in the name of the planning person), `ad.konto.gruppe_weg` with `befristet_bis` (end of a time limit),
 `ad.vorgang.geplant|abgebrochen`, `ad.konto.fehlgeschlagen.*` (with the reason, also when the protection refuses),
 `ad.schutz.eingetragen|entfernt`, `ad.maildomaene.eingetragen|entfernt`, `ad.freigabe.warnung_bestaetigt`,
 `ad.rolle.angelegt|geaendert|entfernt|zugewiesen|entzogen`, `ad.gruppe.angelegt|fehlgeschlagen|berechtigt|entzogen|praefix`,
