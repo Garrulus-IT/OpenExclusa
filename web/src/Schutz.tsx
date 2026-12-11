@@ -28,10 +28,19 @@ interface Objekt {
   art: "gruppe" | "konto" | "ou";
 }
 
+interface Merkmal {
+  schluessel: string;
+  treffer: number;
+  mehr: boolean;
+  zustand: "ok" | "ungeprueft";
+  hinweis?: string;
+}
+
 interface Antwort {
   eintraege: Eintrag[];
   verbunden: boolean;
   darf_aendern: boolean;
+  merkmale?: Merkmal[];
 }
 
 /** Lesbarer Ort eines Objekts: die OUs von oben nach unten. */
@@ -221,6 +230,37 @@ export function SchutzEinstellungen({ mandant }: { mandant: string }) {
         </div>
       )}
       {anzeige}
+
+      <h3>{t("schutz.selbst")}</h3>
+      <p className="leise">{t("schutz.selbst_text")}</p>
+      {daten.merkmale ? (
+        <ul className="pruef-liste merkmal-liste">
+          {daten.merkmale.map((m) => (
+            <li key={m.schluessel} className={m.zustand === "ok" ? "" : "pruef-ungeprueft"}>
+              {m.zustand === "ok" ? (
+                <span className="merkmal-zahl">
+                  {m.mehr ? t("schutz.treffer_mehr", m.treffer) : m.treffer === 1 ? t("schutz.treffer_1") : t("schutz.treffer_n", m.treffer)}
+                </span>
+              ) : (
+                <span className="zst">
+                  <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+                    <rect x="1.5" y="1.5" width="9" height="9" fill="none" strokeDasharray="2 1.5" strokeWidth="1.4" />
+                  </svg>
+                  {t("ad.pruef_ungeprueft")}
+                </span>
+              )}
+              <span>
+                <strong>{t("schutz.m_" + m.schluessel)}</strong>
+                <span className="hinweis-zeile">{t("schutz.m_" + m.schluessel + "_text")}</span>
+                {m.zustand !== "ok" && <span className="hinweis-zeile">{t("schutz.m_ungeprueft", m.hinweis ?? "")}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hinweis-text">{t("schutz.selbst_ohne")}</p>
+      )}
+      <p className="leise">{t("schutz.grenzen")}</p>
       {element}
     </section>
   );

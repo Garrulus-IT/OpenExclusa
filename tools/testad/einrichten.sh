@@ -104,6 +104,26 @@ st user add pia.primaer 'Pia!Test-2026-ad' --given-name=Pia --surname=Primaer --
 st group addmembers "Schutz-Primaer" pia.primaer
 st user setprimarygroup pia.primaer "Schutz-Primaer"
 
+# Konten, die OpenExclusa an Merkmalen von selbst als geschützt erkennen soll:
+# Dienstkonto mit SPN, Delegierung in drei Spielarten, Mitglied von DnsAdmins
+# (auch über eine eigene Gruppe), Replikationsrecht an der Domäne direkt und
+# über eine Gruppe (das Recht selbst wird weiter unten erteilt).
+for u in svc-web del.jeder del.protokoll del.dienst dora.dns nils.netz rita.direkt rudi.gruppe; do
+  st user add $u "Merkmal!Test-2026-ad" --userou="OU=Test" --use-username-as-cn
+done
+st spn add HTTP/web.bs.test svc-web
+st delegation for-any-service del.jeder on
+st delegation for-any-protocol del.protokoll on
+st delegation add-service del.dienst HTTP/web.bs.test
+# Ohne DNS-Dienst legt Samba die Gruppe DnsAdmins nicht an.
+$SAMBA_TOOL group add "DnsAdmins" -H /var/lib/samba/private/sam.ldb >/dev/null 2>&1 || true
+st group addmembers "DnsAdmins" dora.dns
+st group add "Netz-Admins" --groupou="OU=Gruppen"
+st group addmembers "DnsAdmins" "Netz-Admins"
+st group addmembers "Netz-Admins" nils.netz
+st group add "Abgleich" --groupou="OU=Gruppen"
+st group addmembers "Abgleich" rudi.gruppe
+
 # max.dachs sperren: lockoutTime direkt setzen (Samba zählt Fehlversuche
 # über LDAP-Binds nicht zuverlässig).
 cat > "$DIR/sperre.ldif" <<LDIF
@@ -126,6 +146,21 @@ subs=[int.from_bytes(bytes(b[8+4*i:12+4*i]),'little') for i in range(cnt)]
 print('S-%d-%d-%s'%(rev,auth,'-'.join(map(str,subs))))
 PY
 )
+
+# Replikationsrecht (DS-Replication-Get-Changes-All) am Domänenkopf für ein
+# Konto und für eine Gruppe.
+sidvon() {
+  ldapsearch -LLL -o ldif-wrap=no -H ldaps://127.0.0.1 -x -D "Administrator@bs.test" -w "$ADMINPW" -b "$BASE" \
+    "(sAMAccountName=$1)" objectSid | awk '/^objectSid::/{print $2}' | base64 -d | python3 -c '
+import sys
+b=sys.stdin.buffer.read()
+subs=[int.from_bytes(b[8+4*i:12+4*i],"little") for i in range(b[1])]
+print("S-%d-%d-%s"%(b[0],int.from_bytes(b[2:8],"big"),"-".join(map(str,subs))))'
+}
+for WER in rita.direkt Abgleich; do
+  $SAMBA_TOOL dsacl set -H /var/lib/samba/private/sam.ldb --objectdn="$BASE" \
+    --sddl="(OA;;CR;1131f6ad-9c07-11d1-f79f-00c04fc2dcd2;;$(sidvon $WER))" >/dev/null
+done
 
 USER=bf967aba-0de6-11d0-a285-00aa003049e2
 GROUP=bf967a9c-0de6-11d0-a285-00aa003049e2

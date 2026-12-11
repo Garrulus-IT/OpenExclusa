@@ -236,7 +236,7 @@ func dnWertig(name string) bool {
 
 func binaer(name string) bool {
 	switch strings.ToLower(name) {
-	case "objectguid", "objectsid", "tokengroups":
+	case "objectguid", "objectsid", "tokengroups", "ntsecuritydescriptor":
 		return true
 	}
 	return false
@@ -329,6 +329,14 @@ func (v *Verzeichnis) werte(e *eintrag, name string, gebunden *eintrag) (string,
 		return "allowedChildClassesEffective", []string{"user", "group", "organizationalUnit"}
 	case "unicodepwd":
 		return "unicodePwd", nil
+	case "ntsecuritydescriptor":
+		if e != v.kopf {
+			return "nTSecurityDescriptor", nil
+		}
+		return "nTSecurityDescriptor", []string{v.zugriffsliste()}
+	case "oe-replikation":
+		// Merker des Beispiel-AD, kein Attribut zum Lesen.
+		return name, nil
 	}
 	if w := e.attr[strings.ToLower(name)]; w != nil {
 		return w.Name, w.Vals
@@ -366,10 +374,14 @@ func (v *Verzeichnis) suche(id int64, op *ber.Packet, gebunden *eintrag) []*ber.
 		r.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, "", "dn"))
 		al := ber.Encode(ber.ClassUniversal, ber.TypeConstructed, ber.TagSequence, nil, "Attribute")
 		al.AppendChild(attribut("defaultNamingContext", []string{v.kopf.dn()}))
+		al.AppendChild(attribut("configurationNamingContext", []string{v.konfiguration()}))
 		al.AppendChild(attribut("dnsHostName", []string{"dc1.beispiel.example"}))
 		r.AppendChild(al)
 		p.AppendChild(r)
 		return []*ber.Packet{p, ergebnis(id, 5, rcOK, "")}
+	}
+	if out, ok := v.rechteSuche(id, basis); ok {
+		return out
 	}
 	if b = v.finde(basis); b == nil {
 		return []*ber.Packet{ergebnis(id, 5, rcNoSuchObject, "0000208D: NameErr: DSID-03100241, problem 2001 (NO_OBJECT)")}

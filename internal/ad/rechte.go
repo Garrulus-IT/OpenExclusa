@@ -91,6 +91,8 @@ func (d *Directory) CheckRights(releases []ReleaseInfo) (Report, error) {
 			r.Checks = append(r.Checks, Check{Key: "domaene", Title: "Keine Rechte am Domänenkopf", Scope: d.BaseDN, State: "ok"})
 		}
 	}
+	// Schutz: Lässt sich feststellen, wer das Replikationsrecht hat?
+	r.Checks = append(r.Checks, d.ReplicationCheck())
 	for _, rel := range releases {
 		if !rel.Write {
 			if _, err := d.searchOne(rel.DN, ldap.ScopeBaseObject, "(objectClass=*)", []string{"objectGUID"}); err != nil {

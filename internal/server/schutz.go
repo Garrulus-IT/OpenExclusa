@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -155,7 +156,17 @@ func (s *Server) handleShieldList(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"eintraege": list, "verbunden": c.dir != nil, "darf_aendern": c.Role == "admin" && c.DirID != ""})
+	out := map[string]any{"eintraege": list, "verbunden": c.dir != nil, "darf_aendern": c.Role == "admin" && c.DirID != ""}
+	// Was OpenExclusa von selbst erkennt, mit der Zahl der Konten in den
+	// freigegebenen OUs je Merkmal.
+	if c.dir != nil {
+		if m, err := c.dir.Recognized(c.scope(false)); err == nil {
+			out["merkmale"] = m
+		} else {
+			slog.Warn("schutz merkmale", "fehler", err)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // handleShieldCreate trägt ein Objekt ein (nur Admins). Art und Name kommen

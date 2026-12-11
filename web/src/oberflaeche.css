@@ -3298,3 +3298,7 @@ details.einklappbar[open] > summary::after {
     grid-column: 1;
   }
 }
+.merkmal-zahl {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}

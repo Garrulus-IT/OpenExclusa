@@ -460,3 +460,99 @@ func (f *fixture) probeSchutzliste(t *testing.T, env, base string, ous, groups m
 		}
 	}
 }
+
+// Merkmale: Dienstkonten (SPN), Konten mit Delegierung, Mitglieder von
+// DnsAdmins (auch über eine eigene Gruppe) und Konten mit Replikationsrecht
+// an der Domäne (direkt und über eine Gruppe) erkennt OpenExclusa von selbst.
+func (f *fixture) probeMerkmale(t *testing.T, env, base string, ous, groups map[string]string) {
+	p := strings.Split(env, "|")
+	admin, verw := f.login("A"), f.login("V")
+	if id, _ := adObjekt(t, p, "(sAMAccountName=svc-web)"); id == "" {
+		t.Skip("Test-AD ohne Konten für die Merkmale (tools/testad/einrichten.sh neu laufen lassen)")
+	}
+	for login, grund := range map[string]string{
+		"svc-web":       "servicePrincipalName",
+		"del.jeder":     "Delegierung",
+		"del.protokoll": "Delegierung",
+		"del.dienst":    "Delegierung",
+		"dora.dns":      "DnsAdmins",
+		"nils.netz":     "DnsAdmins",
+		"rita.direkt":   "Replikationsrecht",
+		"rudi.gruppe":   "Replikationsrecht",
+	} {
+		id, _ := adObjekt(t, p, "(sAMAccountName="+login+")")
+		_, b := verw.get(base + "/konten/" + id)
+		if !strings.Contains(b, `"geschuetzt":true`) || !strings.Contains(b, `"darf_aendern":false`) || !strings.Contains(b, grund) {
+			t.Errorf("%s nicht als geschützt erkannt (%s): %s", login, grund, b)
+		}
+		for _, c := range []*client{verw, admin} {
+			if code, b := c.do(http.MethodPost, base+"/konten/"+id+"/kennwort", map[string]any{"kennwort": "Uebernahme!2026-xy"}); code != http.StatusForbidden {
+				t.Errorf("Kennwort für %s (%s): %d %s", login, c.who, code, b)
+			}
+			if code, b := c.do(http.MethodPost, base+"/konten/"+id+"/entsperren", map[string]any{}); code != http.StatusForbidden {
+				t.Errorf("Entsperren von %s (%s): %d %s", login, c.who, code, b)
+			}
+		}
+	}
+	// In der Liste erkennt man Dienstkonten und Delegierung ohne weitere Abfrage.
+	for _, login := range []string{"svc-web", "del.jeder", "del.protokoll", "del.dienst"} {
+		if _, b := verw.get(base + "/konten?q=" + login); !strings.Contains(b, `"geschuetzt":true`) {
+			t.Errorf("%s in der Liste nicht als geschützt: %s", login, b)
+		}
+	}
+	// Gruppen, über die man an diese Rechte käme, werden nicht vergeben.
+	eva, _ := adObjekt(t, p, "(sAMAccountName=eva.fuchs)")
+	if _, b := verw.get(base + "/gruppen"); strings.Contains(b, "Netz-Admins") || strings.Contains(b, `"Abgleich"`) {
+		t.Errorf("Gruppe mit weitreichenden Rechten zur Auswahl angeboten: %s", b)
+	}
+	for _, name := range []string{"Netz-Admins", "Abgleich"} {
+		g, _ := adObjekt(t, p, "(&(objectClass=group)(cn="+name+"))")
+		for _, c := range []*client{verw, admin} {
+			if code, b := c.do(http.MethodPost, base+"/konten/"+eva+"/gruppen", map[string]any{"gruppe_id": g, "aktion": "hinzu"}); code < 400 {
+				t.Errorf("%s vergeben (%s): %d %s", name, c.who, code, b)
+				c.do(http.MethodPost, base+"/konten/"+eva+"/gruppen", map[string]any{"gruppe_id": g, "aktion": "weg"})
+			}
+		}
+		code, b := verw.do(http.MethodPost, base+"/konten", map[string]any{"ou_id": ous["OU=Test,"], "vorname": "Mia", "nachname": "Merkmal",
+			"anmeldename": "mia.merkmal", "upn_suffix": "bs.test", "aktiv": true, "gruppen": []string{g}})
+		if code < 400 {
+			t.Errorf("Anlegen mit %s: %d %s", name, code, b)
+		}
+		if id, dn := adObjekt(t, p, "(sAMAccountName=mia.merkmal)"); id != "" {
+			deleteTestAccount(t, p, dn)
+			t.Errorf("Anlegen mit %s hinterlässt ein Konto", name)
+		}
+	}
+	if _, b := verw.get(base + "/konten/" + eva); !strings.Contains(b, `"geschuetzt":false`) {
+		t.Errorf("eva.fuchs ist geschützt, ohne betroffen zu sein: %s", b)
+	}
+	// Die Seite „Schutz“ nennt je Merkmal die Zahl der Konten in den Freigaben.
+	_, b := admin.get(base + "/schutz")
+	var s struct {
+		Merkmale []struct {
+			Schluessel string
+			Treffer    int
+			Zustand    string
+		}
+	}
+	json.Unmarshal([]byte(b), &s)
+	zahl := map[string]int{}
+	for _, m := range s.Merkmale {
+		zahl[m.Schluessel] = m.Treffer
+		if m.Zustand != "ok" {
+			t.Errorf("Merkmal %s: Zustand %s", m.Schluessel, m.Zustand)
+		}
+	}
+	for k, min := range map[string]int{"spn": 1, "delegierung": 3, "gruppen_name": 2, "replikation": 2, "gruppen": 1} {
+		if zahl[k] < min {
+			t.Errorf("Merkmal %s: %d Treffer, erwartet mindestens %d (%s)", k, zahl[k], min, b)
+		}
+	}
+	if zahl["spn"] > 3 || zahl["replikation"] > 4 {
+		t.Errorf("Merkmale zählen zu viel: %s", b)
+	}
+	// Die Rechteprüfung sagt, ob sich das Replikationsrecht feststellen ließ.
+	if _, b := admin.get(base + "/rechte"); !strings.Contains(b, `"schluessel":"schutz_replikation"`) {
+		t.Errorf("Rechteprüfung ohne den Prüfpunkt zum Replikationsrecht: %s", b)
+	}
+}

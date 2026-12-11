@@ -650,5 +650,14 @@
   "Die Gruppe steht auf der Schutzliste: OpenExclusa vergibt und entfernt sie nicht.": "The group is on the protection list: OpenExclusa neither grants nor removes it.",
   "Die Organisationseinheit steht auf der Schutzliste: OpenExclusa legt dort nichts an und verschiebt nichts dorthin": "The organizational unit is on the protection list: OpenExclusa creates nothing there and moves nothing into it",
   "Die Organisationseinheit steht auf der Schutzliste: OpenExclusa legt dort nichts an und verschiebt nichts dorthin.": "The organizational unit is on the protection list: OpenExclusa creates nothing there and moves nothing into it.",
-  "Schutzliste: {1}": "Protection list: {1}"
+  "Schutzliste: {1}": "Protection list: {1}",
+  "Dienstkonto (servicePrincipalName gesetzt)": "service account (servicePrincipalName set)",
+  "Konto mit Delegierung": "account with delegation",
+  "Replikationsrecht an der Domäne": "replication right on the domain",
+  "Hyper-V-Administratoren": "Hyper-V Administrators",
+  "Replikationsrecht an der Domäne erkennbar": "Replication right on the domain can be determined",
+  "Konfiguration des Verzeichnisses nicht lesbar": "Configuration of the directory not readable",
+  "Zugriffsliste des Domänenkopfs nicht lesbar": "Access control list of the domain head not readable",
+  "Erweitertes Recht {1} im Verzeichnis nicht gefunden": "Extended right {1} not found in the directory",
+  "{1}. Konten, die das Replikationsrecht nur über einen eigenen Eintrag haben (zum Beispiel für den Abgleich mit einem Cloud-Verzeichnis), erkennt OpenExclusa deshalb nicht von selbst: bitte in die Schutzliste eintragen. Alle anderen Merkmale gelten weiter.": "{1}. OpenExclusa therefore does not recognize accounts on its own that hold the replication right only through an entry of their own (for example for synchronization with a cloud directory): please add them to the protection list. All other features still apply."
 }

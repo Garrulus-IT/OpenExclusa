@@ -38,13 +38,15 @@ const (
 // Konten mit diesen RIDs am Ende ihrer SID oder in diesen Gruppen gelten als
 // geschützt: Administrator, krbtgt, Domänen-, Schema-, Organisations-Admins,
 // Administratoren, Konten-, Server-, Druck-, Sicherungs-Operatoren,
-// Richtlinien-Ersteller, Schlüssel-Admins, Domänencontroller.
+// Richtlinien-Ersteller, Schlüssel-Admins, Domänencontroller,
+// Hyper-V-Administratoren (eingebaut, S-1-5-32-578). Weitere Merkmale stehen
+// in merkmale.go.
 var privilegedRIDs = map[uint32]string{
 	500: "Administrator", 502: "krbtgt", 512: "Domänen-Admins", 516: "Domänencontroller", 518: "Schema-Admins",
 	519: "Organisations-Admins", 520: "Richtlinien-Ersteller", 521: "Schreibgeschützte Domänencontroller",
 	526: "Schlüssel-Admins", 527: "Organisations-Schlüssel-Admins",
 	544: "Administratoren", 548: "Konten-Operatoren", 549: "Server-Operatoren", 550: "Druck-Operatoren",
-	551: "Sicherungs-Operatoren",
+	551: "Sicherungs-Operatoren", 578: "Hyper-V-Administratoren",
 }
 
 // Account ist ein Benutzerkonto, wie die Oberfläche es zeigt.
@@ -92,7 +94,8 @@ type OU struct {
 var accountAttrs = []string{"objectGUID", "distinguishedName", "sAMAccountName", "userPrincipalName", "displayName", "cn",
 	"givenName", "sn", "mail", "title", "department", "telephoneNumber", "description", "manager", "userAccountControl",
 	"lockoutTime", "pwdLastSet", "lastLogonTimestamp", "accountExpires", "whenCreated", "memberOf", "adminCount", "objectSid", "objectClass",
-	"physicalDeliveryOfficeName", "mobile", "msDS-UserPasswordExpiryTimeComputed", "employeeID", "primaryGroupID"}
+	"physicalDeliveryOfficeName", "mobile", "msDS-UserPasswordExpiryTimeComputed", "employeeID", "primaryGroupID",
+	"servicePrincipalName", "msDS-AllowedToDelegateTo"}
 
 // GUIDString formatiert die 16 Bytes der objectGUID wie im AD
 // (erste drei Gruppen little-endian).
@@ -230,6 +233,16 @@ func toAccount(e *ldap.Entry) Account {
 			a.Protected, a.ProtectReason = true, name
 		}
 	}
+	// Dienstkonten und Konten mit Delegierung: Wer ihr Kennwort setzt, handelt
+	// danach mit den Rechten des Dienstes oder im Namen anderer.
+	if !a.Protected {
+		switch {
+		case len(e.GetAttributeValues("servicePrincipalName")) > 0:
+			a.Protected, a.ProtectReason = true, "Dienstkonto (servicePrincipalName gesetzt)"
+		case uac&(uacTrustedForDelegation|uacTrustedToAuthForDelegation) != 0, len(e.GetAttributeValues("msDS-AllowedToDelegateTo")) > 0:
+			a.Protected, a.ProtectReason = true, "Konto mit Delegierung"
+		}
+	}
 	return a
 }
 
@@ -260,6 +273,7 @@ type Directory struct {
 	Policy Policy
 
 	shieldCache *shieldState
+	replCache   *replState
 }
 
 func (d *Directory) searchOne(base string, scope int, filter string, attrs []string) (*ldap.Entry, error) {

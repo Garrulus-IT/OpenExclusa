@@ -131,4 +131,7 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 
 	// 5. Schutzliste der Anbindung.
 	t.Run("Schutzliste", func(t *testing.T) { f.probeSchutzliste(t, env, base, ous, groups) })
+
+	// 6. Merkmale, die OpenExclusa von selbst erkennt.
+	t.Run("Merkmale", func(t *testing.T) { f.probeMerkmale(t, env, base, ous, groups) })
 }

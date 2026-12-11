@@ -231,24 +231,44 @@ func (d *Directory) protect(a *Account, e *ldap.Entry, guid []byte) error {
 	if a.Protected {
 		return nil
 	}
-	if name, err := d.privilegedMembership(guid); err != nil {
+	te, err := d.ByGUID(guid, []string{"tokenGroups"})
+	if err != nil {
 		return err
-	} else if name != "" {
-		a.Protected, a.ProtectReason = true, name
-		return nil
+	}
+	token := te.GetRawAttributeValues("tokenGroups")
+	for _, sid := range token {
+		if name := privilegedSID(sid); name != "" {
+			a.Protected, a.ProtectReason = true, name
+			return nil
+		}
 	}
 	st, err := d.shield()
 	if err != nil {
 		return err
 	}
-	if len(d.Policy.RoleGroups) == 0 && len(st.groups) == 0 {
-		return nil
-	}
 	groups, err := d.memberships(e)
 	if err != nil {
 		return err
 	}
+	// Replikationsrecht an der Domäne: selbst oder über eine Gruppe.
+	sids := append([][]byte{e.GetRawAttributeValue("objectSid")}, token...)
 	for _, g := range groups {
+		sids = append(sids, g.GetRawAttributeValue("objectSid"))
+	}
+	if d.replicationHolder(sids...) {
+		a.Protected, a.ProtectReason = true, "Replikationsrecht an der Domäne"
+		return nil
+	}
+	for _, g := range groups {
+		// Über die primäre Gruppe oder ein Verzeichnis ohne tokenGroups.
+		if name := privilegedSID(g.GetRawAttributeValue("objectSid")); name != "" {
+			a.Protected, a.ProtectReason = true, name
+			return nil
+		}
+		if name := privilegedName(g); name != "" {
+			a.Protected, a.ProtectReason = true, name
+			return nil
+		}
 		if d.isRoleGroupDN(g.DN) {
 			a.Protected, a.ProtectReason = true, "Mitglied einer Gruppe mit Rechten in OpenExclusa"
 			return nil
@@ -334,14 +354,23 @@ func (d *Directory) groupVerdict(e *ldap.Entry, grant bool) error {
 		// bleibt möglich: So lässt sich ein Fehlgriff zurücknehmen.
 		return nil
 	}
-	sids := e.GetRawAttributeValues("tokenGroups")
+	if privilegedName(e) != "" {
+		return ErrPrivGroup
+	}
+	sids := append([][]byte{sid}, e.GetRawAttributeValues("tokenGroups")...)
 	for _, p := range parents {
+		if privilegedName(p) != "" {
+			return ErrPrivGroup
+		}
 		sids = append(sids, p.GetRawAttributeValue("objectSid"))
 	}
 	for _, s := range sids {
 		if privilegedSID(s) != "" {
 			return ErrPrivGroup
 		}
+	}
+	if d.replicationHolder(sids...) {
+		return ErrPrivGroup
 	}
 	if e.GetAttributeValue("adminCount") == "1" {
 		return ErrPrivGroup

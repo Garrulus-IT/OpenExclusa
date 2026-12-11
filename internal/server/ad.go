@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/garrulus-it/openexclusa/internal/ad"
+	"github.com/garrulus-it/openexclusa/internal/i18n"
 	"github.com/garrulus-it/openexclusa/internal/protokoll"
 )
 
@@ -486,6 +487,10 @@ func (s *Server) handleADRights(w http.ResponseWriter, r *http.Request) {
 		adFail(w, "ad rechte", err)
 		return
 	}
+	for i := range rep.Checks {
+		rep.Checks[i].Title = i18n.Meldung(langOf(w), rep.Checks[i].Title)
+		rep.Checks[i].Detail = i18n.Meldung(langOf(w), rep.Checks[i].Detail)
+	}
 	writeJSON(w, http.StatusOK, rep)
 }
 
@@ -569,7 +574,9 @@ func (s *Server) handleADAccount(w http.ResponseWriter, r *http.Request) {
 	case !c.inScope(a.DN, true):
 		reason = "Die OU ist nur zum Lesen freigegeben."
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"konto": a, "darf_aendern": reason == "", "grund": reason, "rolle": c.Role})
+	// Grund und Schutzgrund in der Sprache der Oberfläche.
+	a.ProtectReason = i18n.Meldung(langOf(w), a.ProtectReason)
+	writeJSON(w, http.StatusOK, map[string]any{"konto": a, "darf_aendern": reason == "", "grund": i18n.Meldung(langOf(w), reason), "rolle": c.Role})
 }
 
 func (s *Server) handleADChange(w http.ResponseWriter, r *http.Request) {
