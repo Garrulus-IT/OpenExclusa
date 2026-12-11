@@ -293,6 +293,9 @@ func (v *Verzeichnis) werte(e *eintrag, name string, gebunden *eintrag) (string,
 		return "manager", []string{e.manager.dn()}
 	case "tokengroups":
 		var out []string
+		if v.OhneTokenGroups {
+			return "tokenGroups", nil
+		}
 		for _, g := range v.alleGruppen(e) {
 			if g.sid != nil {
 				out = append(out, string(g.sid))

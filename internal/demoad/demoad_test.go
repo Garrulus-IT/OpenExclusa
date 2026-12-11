@@ -366,3 +366,36 @@ func TestSchutzImBeispiel(t *testing.T) {
 		t.Errorf("Anlegen mit erlaubter Endung und Domäne: %+v %v", a, err)
 	}
 }
+
+// Ein Verzeichnis ohne tokenGroups: Der Schutz ergibt sich dann aus der
+// Gruppenkette, für Konten wie für Gruppen.
+func TestSchutzOhneTokenGroups(t *testing.T) {
+	v, b := NeuesBeispiel("Dienst-Kennwort-2026!")
+	d, _ := verbinden(t, v, b)
+	l, err := d.Search([]string{b.Basis}, ad.Filter{Text: "eva.fuchs"})
+	if err != nil || len(l) != 1 {
+		t.Fatalf("eva.fuchs: %v %d", err, len(l))
+	}
+	eva, _ := ad.ParseGUID(l[0].GUID)
+	drucker, err := d.ByGUIDDN(v.DN("Drucker 1. OG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	usersDN, evaDN, druckerDN := "CN=Users,"+b.Basis, l[0].DN, v.DN("Drucker 1. OG")
+	if a, err := d.Account(eva); err != nil || a.Protected {
+		t.Fatalf("vorher: %+v %v", a, err)
+	}
+	// Die Schema-Admins (RID 518) haben im Beispiel kein eigenes Recht an
+	// der Domäne: Der Schutz kommt hier allein aus der Kennung der Gruppe.
+	v.mu.Lock()
+	v.OhneTokenGroups = true
+	schema := v.gruppe(v.finde(usersDN), "Schema Admins", 518, "")
+	schema.member = append(schema.member, v.finde(evaDN), v.finde(druckerDN))
+	v.mu.Unlock()
+	if a, err := d.Account(eva); err != nil || !a.Protected || a.ProtectReason != "Schema-Admins" {
+		t.Errorf("Mitglied der Schema-Admins ohne tokenGroups nicht geschützt: %+v %v", a, err)
+	}
+	if _, _, err := d.Permit(ad.Grant, nil, drucker); !errors.Is(err, ad.ErrPrivGroup) {
+		t.Errorf("Gruppe in den Schema-Admins ohne tokenGroups vergebbar: %v", err)
+	}
+}

@@ -71,6 +71,9 @@ type Verzeichnis struct {
 	// Geaendert wird nach jeder schreibenden Operation aufgerufen (ohne
 	// Sperre), etwa um den Stand zu speichern.
 	Geaendert func()
+	// OhneTokenGroups: verhält sich wie ein Verzeichnis, das tokenGroups
+	// nicht ausrechnet (für Tests des Schutzes über die Gruppenkette).
+	OhneTokenGroups bool
 }
 
 func (v *Verzeichnis) now() time.Time {
