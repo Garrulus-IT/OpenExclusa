@@ -24,7 +24,8 @@ func TestWeiterleitenAnPerson(t *testing.T) {
 	f.person(t, "C15", "IT", "antrag")
 	f.person(t, "Z", "IT", "antrag")
 	f.leitung(t, "IT", dnVertrieb, "C15", "2020-01-01", "")
-	f.leitung(t, "IT", dnLogistik, "X", "2020-01-01", "") // Leitung mit gesperrtem Konto: gilt als keine Leitung
+	f.leitung(t, "IT", dnLogistik, "X", "2020-01-01", "")
+	t.Cleanup(func() { f.exec(ctx, `DELETE FROM openexclusa.ad_leitungen WHERE tenant_id = $1 AND dn = $2`, tenant, dnLogistik) }) // Leitung mit gesperrtem Konto: gilt als keine Leitung
 	pa, verw, admin, leser, chef, ziel, fremd := f.login("P"), f.login("V"), f.login("A"), f.login("L"), f.login("C15"), f.login("Z"), f.login("G")
 	base, antraege := "/api/v1/mitteilungen/"+tenant, "/api/v1/antraege/"+tenant
 
