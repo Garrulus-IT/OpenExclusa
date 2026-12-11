@@ -177,3 +177,114 @@ func tenantName(f *fixture, id string) string {
 	}
 	return id
 }
+
+// Mail-Domänen der Anbindung: wer sie sieht und pflegt, die Vorgabe aus den
+// Anmeldedomänen und die Grenzen der Tabelle.
+func TestMailDomaenenRechte(t *testing.T) {
+	f := shared(t)
+	ctx := context.Background()
+	it, werkstatt := f.tenants["IT"], f.tenants["Werkstatt"]
+	t.Cleanup(func() {
+		f.exec(ctx, `DELETE FROM openexclusa.ad_mail_domaenen WHERE tenant_id IN ($1, $2)`, it, werkstatt)
+		f.exec(ctx, `DELETE FROM openexclusa.directory_domains WHERE domain LIKE '%.maildomaene.example'`)
+		f.exec(ctx, `UPDATE openexclusa.directories SET ad_verwaltung = false WHERE id = $1`, f.dirs["IT"])
+	})
+	f.exec(ctx, `DELETE FROM openexclusa.ad_mail_domaenen WHERE tenant_id IN ($1, $2)`, it, werkstatt)
+	insert := func(who, tenant, dir, domain string) error {
+		return f.asUser(ctx, who, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `INSERT INTO openexclusa.ad_mail_domaenen (directory_id, tenant_id, domain) VALUES ($1, $2, $3)`, dir, tenant, domain)
+			return err
+		})
+	}
+	if err := insert("A", it, f.dirs["IT"], "firma.example"); err != nil {
+		t.Fatalf("Admin trägt ein: %v", err)
+	}
+	if err := insert("G", werkstatt, f.dirs["Werkstatt"], "werkstatt.example"); err != nil {
+		t.Fatalf("Admin der Werkstatt trägt ein: %v", err)
+	}
+	for name, err := range map[string]error{
+		"Verwalter":                insert("V", it, f.dirs["IT"], "v.example"),
+		"Leser":                    insert("L", it, f.dirs["IT"], "l.example"),
+		"Admin des Untermandanten": insert("U", it, f.dirs["IT"], "u.example"),
+		"Admin des Nachbarn":       insert("G", it, f.dirs["IT"], "g.example"),
+		"fremde Anbindung":         insert("A", it, f.dirs["Werkstatt"], "a.example"),
+		"Großschreibung":           insert("A", it, f.dirs["IT"], "Firma2.example"),
+		"ohne Punkt":               insert("A", it, f.dirs["IT"], "localhost"),
+		"mit Adresse":              insert("A", it, f.dirs["IT"], "x@firma.example"),
+		"doppelt":                  insert("A", it, f.dirs["IT"], "firma.example"),
+	} {
+		if err == nil {
+			t.Errorf("%s: Mail-Domäne eingetragen", name)
+		}
+	}
+	for who, want := range map[string]int{"H": 2, "A": 1, "V": 1, "L": 0, "U": 0, "G": 1, "B": 0, "X": 0} {
+		var n int
+		f.asUser(ctx, who, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM openexclusa.ad_mail_domaenen`).Scan(&n)
+		})
+		if n != want {
+			t.Errorf("%s sieht %d Mail-Domänen, erwartet %d", who, n, want)
+		}
+	}
+	for _, who := range []string{"V", "L", "U", "G", "B", "X"} {
+		var n int64
+		f.asUser(ctx, who, func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `DELETE FROM openexclusa.ad_mail_domaenen WHERE tenant_id = $1`, it)
+			n = tag.RowsAffected()
+			return err
+		})
+		if n != 0 {
+			t.Errorf("%s entfernt %d Mail-Domänen", who, n)
+		}
+	}
+	// Der Dienst liest die Domänen der Anbindung, die der Mandant für die
+	// Kontenverwaltung nutzt, und nur die.
+	var n int
+	f.svc.QueryRow(ctx, `SELECT count(*) FROM openexclusa.ad_mail_domaenen_fuer($1)`, it).Scan(&n)
+	if n != 0 {
+		t.Errorf("Dienst liest %d Domänen ohne gewählte Anbindung", n)
+	}
+	f.exec(ctx, `UPDATE openexclusa.directories SET ad_verwaltung = true WHERE id = $1`, f.dirs["IT"])
+	f.svc.QueryRow(ctx, `SELECT count(*) FROM openexclusa.ad_mail_domaenen_fuer($1)`, it).Scan(&n)
+	if n != 1 {
+		t.Errorf("Dienst liest %d Domänen, erwartet 1", n)
+	}
+	f.svc.QueryRow(ctx, `SELECT count(*) FROM openexclusa.ad_mail_domaenen_fuer($1)`, f.tenants["Labor"]).Scan(&n)
+	if n != 0 {
+		t.Errorf("Dienst liest für den Untermandanten %d Domänen der Anbindung von oben", n)
+	}
+	// Vorgabe: die freigegebenen Anmeldedomänen, nur wenn noch nichts eingetragen ist, nur für Admins.
+	vorgabe := func(who string) (int, error) {
+		var n int
+		err := f.asUser(ctx, who, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT openexclusa.ad_mail_domaenen_vorgabe($1)`, f.dirs["IT"]).Scan(&n)
+		})
+		return n, err
+	}
+	for _, who := range []string{"V", "L", "U", "G", "B"} {
+		if _, err := vorgabe(who); err == nil {
+			t.Errorf("%s setzt die Vorgabe", who)
+		}
+	}
+	if n, err := vorgabe("A"); err != nil || n != 0 {
+		t.Errorf("Vorgabe trotz vorhandener Einträge: %d %v", n, err)
+	}
+	f.exec(ctx, `DELETE FROM openexclusa.ad_mail_domaenen WHERE directory_id = $1`, f.dirs["IT"])
+	// Die Domäne eines Untermandanten ist erst „beantragt“; der Betreiber gibt sie frei.
+	for _, d := range []string{"eins.maildomaene.example", "zwei.maildomaene.example"} {
+		if err := f.exec(ctx, `INSERT INTO openexclusa.directory_domains (domain, directory_id, tenant_id) VALUES ($1, $2, $3)`, d, f.dirs["IT"], it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.exec(ctx, `UPDATE openexclusa.directory_domains SET status = 'freigegeben', decided_at = now() WHERE domain = 'eins.maildomaene.example'`); err != nil {
+		t.Fatal(err)
+	}
+	n, err := vorgabe("A")
+	var da, beantragt bool
+	f.owner.QueryRow(ctx, `SELECT bool_or(domain = 'eins.maildomaene.example'), bool_or(domain = 'zwei.maildomaene.example')
+		FROM openexclusa.ad_mail_domaenen WHERE directory_id = $1`, f.dirs["IT"]).Scan(&da, &beantragt)
+	if err != nil || n < 1 || !da || beantragt {
+		t.Errorf("Vorgabe: %d %v (freigegebene Domäne da: %v, beantragte da: %v)", n, err, da, beantragt)
+	}
+	f.expectAudit(t, "ad.maildomaene.eingetragen", "eins.maildomaene.example", "")
+}

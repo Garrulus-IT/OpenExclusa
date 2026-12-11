@@ -102,3 +102,109 @@ CREATE FUNCTION openexclusa.ad_schutz_wirksam(p_tenant uuid)
 $$;
 REVOKE ALL ON FUNCTION openexclusa.ad_schutz_wirksam(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION openexclusa.ad_schutz_wirksam(uuid) TO openexclusa_app, openexclusa_dienst;
+
+-- Mail-Domänen je Anbindung: Nur aus diesen Domänen schreibt OpenExclusa
+-- Mail-Adressen an Konten (andere Programme ordnen Konten über die Adresse
+-- zu). Admins pflegen die Liste unter Verwaltung › Active Directory.
+CREATE TABLE openexclusa.ad_mail_domaenen (
+    directory_id uuid NOT NULL REFERENCES openexclusa.directories (id) ON DELETE CASCADE,
+    tenant_id uuid NOT NULL REFERENCES openexclusa.tenants (id) ON DELETE CASCADE,
+    domain text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    PRIMARY KEY (directory_id, domain),
+    CONSTRAINT ad_mail_domaenen_domain_check CHECK (char_length(domain) <= 253
+        AND domain ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$')
+);
+CREATE INDEX ad_mail_domaenen_tenant ON openexclusa.ad_mail_domaenen (tenant_id);
+
+ALTER TABLE openexclusa.ad_mail_domaenen ENABLE ROW LEVEL SECURITY;
+CREATE POLICY ad_mail_domaenen_select ON openexclusa.ad_mail_domaenen FOR SELECT TO openexclusa_app
+    USING (tenant_id IN (SELECT openexclusa.tenants_with_role(ARRAY['admin', 'verwalter'])));
+CREATE POLICY ad_mail_domaenen_insert ON openexclusa.ad_mail_domaenen FOR INSERT TO openexclusa_app
+    WITH CHECK (tenant_id IN (SELECT openexclusa.admin_tenants())
+                AND directory_id IN (SELECT d.id FROM openexclusa.directories d WHERE d.tenant_id = ad_mail_domaenen.tenant_id AND d.kind = 'ldap'));
+CREATE POLICY ad_mail_domaenen_delete ON openexclusa.ad_mail_domaenen FOR DELETE TO openexclusa_app
+    USING (tenant_id IN (SELECT openexclusa.admin_tenants()));
+GRANT SELECT, DELETE ON openexclusa.ad_mail_domaenen TO openexclusa_app;
+GRANT INSERT (directory_id, tenant_id, domain) ON openexclusa.ad_mail_domaenen TO openexclusa_app;
+
+CREATE FUNCTION openexclusa.ad_mail_domaenen_audit() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'openexclusa'
+    AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF (SELECT count(*) FROM openexclusa.ad_mail_domaenen WHERE directory_id = NEW.directory_id) > 100 THEN
+            RAISE EXCEPTION 'Höchstens 100 Mail-Domänen je Anbindung.' USING ERRCODE = '23514';
+        END IF;
+        PERFORM openexclusa.audit_write(NEW.tenant_id, 'ad.maildomaene.eingetragen', jsonb_build_object('anbindung', NEW.directory_id, 'domaene', NEW.domain));
+        RETURN NEW;
+    END IF;
+    IF EXISTS (SELECT 1 FROM openexclusa.tenants t WHERE t.id = OLD.tenant_id) THEN
+        PERFORM openexclusa.audit_write(OLD.tenant_id, 'ad.maildomaene.entfernt', jsonb_build_object('anbindung', OLD.directory_id, 'domaene', OLD.domain));
+    END IF;
+    RETURN OLD;
+END
+$$;
+REVOKE ALL ON FUNCTION openexclusa.ad_mail_domaenen_audit() FROM PUBLIC;
+
+-- Vorgabe beim Update: die Anmeldedomänen jeder LDAP-Anbindung. Vor dem
+-- Trigger, damit das Update nicht für jede Domäne einen Audit-Eintrag ohne
+-- handelnde Person schreibt.
+INSERT INTO openexclusa.ad_mail_domaenen (directory_id, tenant_id, domain)
+SELECT d.id, d.tenant_id, dd.domain
+  FROM openexclusa.directory_domains dd
+  JOIN openexclusa.directories d ON d.id = dd.directory_id
+ WHERE d.kind = 'ldap' AND dd.status = 'freigegeben'
+   AND dd.domain ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+ON CONFLICT DO NOTHING;
+
+CREATE TRIGGER ad_mail_domaenen_audit_insert AFTER INSERT ON openexclusa.ad_mail_domaenen
+    FOR EACH ROW EXECUTE FUNCTION openexclusa.ad_mail_domaenen_audit();
+CREATE TRIGGER ad_mail_domaenen_audit_delete BEFORE DELETE ON openexclusa.ad_mail_domaenen
+    FOR EACH ROW EXECUTE FUNCTION openexclusa.ad_mail_domaenen_audit();
+
+-- Dieselbe Vorgabe für eine Anbindung, die erst nach dem Update für die
+-- Kontenverwaltung gewählt wird und noch keine Mail-Domäne hat (nur Admins
+-- des Mandanten der Anbindung).
+CREATE FUNCTION openexclusa.ad_mail_domaenen_vorgabe(p_directory uuid) RETURNS integer
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'openexclusa'
+    AS $$
+DECLARE
+    n integer;
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM openexclusa.directories d WHERE d.id = p_directory AND d.kind = 'ldap'
+                      AND d.tenant_id IN (SELECT openexclusa.admin_tenants())) THEN
+        RAISE EXCEPTION 'keine Berechtigung' USING ERRCODE = '42501';
+    END IF;
+    IF EXISTS (SELECT 1 FROM openexclusa.ad_mail_domaenen WHERE directory_id = p_directory) THEN
+        RETURN 0;
+    END IF;
+    INSERT INTO openexclusa.ad_mail_domaenen (directory_id, tenant_id, domain)
+    SELECT d.id, d.tenant_id, dd.domain
+      FROM openexclusa.directory_domains dd
+      JOIN openexclusa.directories d ON d.id = dd.directory_id
+     WHERE d.id = p_directory AND dd.status = 'freigegeben'
+       AND dd.domain ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+    ON CONFLICT DO NOTHING;
+    GET DIAGNOSTICS n = ROW_COUNT;
+    RETURN n;
+END
+$$;
+REVOKE ALL ON FUNCTION openexclusa.ad_mail_domaenen_vorgabe(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION openexclusa.ad_mail_domaenen_vorgabe(uuid) TO openexclusa_app;
+
+-- Für den Dienst: die Mail-Domänen der Anbindung, die der Mandant für die
+-- Kontenverwaltung nutzt.
+CREATE FUNCTION openexclusa.ad_mail_domaenen_fuer(p_tenant uuid) RETURNS SETOF text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'pg_catalog', 'openexclusa'
+    AS $$
+    SELECT m.domain
+      FROM openexclusa.ad_mail_domaenen m
+      JOIN openexclusa.directories d ON d.id = m.directory_id
+     WHERE d.tenant_id = p_tenant AND d.ad_verwaltung
+$$;
+REVOKE ALL ON FUNCTION openexclusa.ad_mail_domaenen_fuer(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION openexclusa.ad_mail_domaenen_fuer(uuid) TO openexclusa_dienst;

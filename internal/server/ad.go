@@ -228,6 +228,10 @@ func adFail(w http.ResponseWriter, where string, err error) {
 		writeError(w, http.StatusForbidden, ad.ErrShieldGroup.Error()+".")
 	case errors.Is(err, ad.ErrShieldOU):
 		writeError(w, http.StatusForbidden, ad.ErrShieldOU.Error()+".")
+	case errors.Is(err, ad.ErrUPNSuffix):
+		writeError(w, http.StatusBadRequest, ad.ErrUPNSuffix.Error()+".")
+	case errors.Is(err, ad.ErrMailDomain):
+		writeError(w, http.StatusBadRequest, ad.ErrMailDomain.Error()+".")
 	case errors.Is(err, ad.ErrKeepMember):
 		writeError(w, http.StatusForbidden, ad.ErrKeepMember.Error()+".")
 	case errors.Is(err, ad.ErrPrivGroup):
@@ -310,6 +314,11 @@ func (s *Server) handleADDirectorySet(w http.ResponseWriter, r *http.Request) {
 			}
 			if tag.RowsAffected() != 1 {
 				return errNotFound
+			}
+			// Hat die Anbindung noch keine Mail-Domänen: ihre Anmeldedomänen
+			// als Vorgabe.
+			if _, err := tx.Exec(r.Context(), `SELECT openexclusa.ad_mail_domaenen_vorgabe($1)`, in.Verzeichnis); err != nil {
+				return err
 			}
 		}
 		_, err := tx.Exec(r.Context(), `INSERT INTO openexclusa.audit_log (tenant_id, action, details) VALUES ($1, 'ad.anbindung.gesetzt', jsonb_build_object('anbindung', $2::text))`,

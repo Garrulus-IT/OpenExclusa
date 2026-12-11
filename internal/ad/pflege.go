@@ -55,6 +55,11 @@ func (d *Directory) Update(guid []byte, values map[string]string) (Account, map[
 		if v == cur[k] {
 			continue
 		}
+		if k == "mail" {
+			if err := d.checkMail(v); err != nil {
+				return a, nil, err
+			}
+		}
 		changes[k] = [2]string{cur[k], v}
 		if v == "" {
 			m.Replace(attr, []string{})
@@ -154,6 +159,11 @@ func (d *Directory) Move(user, targetOU []byte) (Account, error) {
 		return a, err
 	} else if in {
 		return a, ErrShieldOU
+	}
+	// Die UPN-Endung des Kontos muss auch am neuen Ort gelten (eine Endung
+	// kann nur für die bisherige OU eingetragen sein).
+	if err := d.checkUPNSuffix(upnSuffix(a.UPN), ou.DN); err != nil {
+		return a, err
 	}
 	parent := a.DN
 	if i := rdnEnd(a.DN); i > 0 {

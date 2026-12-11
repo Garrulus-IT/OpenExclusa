@@ -265,3 +265,97 @@ export function SchutzEinstellungen({ mandant }: { mandant: string }) {
     </section>
   );
 }
+
+/** Mail-Domänen der Anbindung und die UPN-Endungen, die das Verzeichnis kennt. */
+export function MailDomaenen({ mandant, verbunden }: { mandant: string; verbunden: boolean }) {
+  const t = useT();
+  const { ausfuehren, anzeige } = useMeldung(t);
+  const { fragen, element } = useFrage();
+  const [daten, setDaten] = useState<{ domaenen: string[]; darf_aendern: boolean } | null>(null);
+  const [endungen, setEndungen] = useState<string[] | null>(null);
+  const [neu, setNeu] = useState("");
+  const laden = useCallback(async () => {
+    setDaten(await api("GET", `/api/v1/ad/${mandant}/mail-domaenen`));
+  }, [mandant]);
+  useEffect(() => {
+    laden().catch(() => setDaten(null));
+  }, [laden]);
+  useEffect(() => {
+    if (!verbunden) return;
+    api<{ endungen: string[] }>("GET", `/api/v1/ad/${mandant}/upn-endungen`)
+      .then((r) => setEndungen(r.endungen))
+      .catch(() => setEndungen(null));
+  }, [mandant, verbunden]);
+  if (!daten) return null;
+  const speichern = (liste: string[], ok: string) =>
+    ausfuehren(async () => {
+      await api("PUT", `/api/v1/ad/${mandant}/mail-domaenen`, { domaenen: liste });
+      setNeu("");
+      await laden();
+    }, ok);
+  return (
+    <section className="panel" id="adressen">
+      <h2>{t("adressen.titel")}</h2>
+      <p className="leise">{t("adressen.text")}</p>
+      <h3>{t("adressen.mail", daten.domaenen.length)}</h3>
+      {daten.domaenen.length === 0 ? (
+        <p className="hinweis-text">{t("adressen.mail_leer")}</p>
+      ) : (
+        <ul className="domaenen-liste">
+          {daten.domaenen.map((d) => (
+            <li key={d}>
+              <span className="mono">@{d}</span>
+              {daten.darf_aendern && (
+                <button
+                  className="klein"
+                  aria-label={t("adressen.mail_weg_name", d)}
+                  onClick={() =>
+                    fragen(t("adressen.mail_frage_weg", d), t("ad.entfernen"), () =>
+                      void speichern(
+                        daten.domaenen.filter((x) => x !== d),
+                        t("adressen.mail_entfernt"),
+                      ),
+                    )
+                  }
+                >
+                  {t("ad.entfernen")}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {daten.darf_aendern && (
+        <form
+          className="schutz-suche"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void speichern([...daten.domaenen, neu], t("adressen.mail_eingetragen"));
+          }}
+        >
+          <label className="feld">
+            <span>{t("adressen.mail_neu")}</span>
+            <input value={neu} maxLength={253} required placeholder="firma.example" onChange={(e) => setNeu(e.target.value)} />
+            <small className="leise">{t("adressen.mail_hinweis")}</small>
+          </label>
+          <button className="knopf">{t("adressen.mail_eintragen")}</button>
+        </form>
+      )}
+      {anzeige}
+      <h3>{t("adressen.upn")}</h3>
+      <p className="leise">{t("adressen.upn_text")}</p>
+      {endungen ? (
+        <ul className="domaenen-liste">
+          {endungen.map((d) => (
+            <li key={d}>
+              <span className="mono">@{d}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hinweis-text">{t("adressen.upn_ohne")}</p>
+      )}
+      {element}
+    </section>
+  );
+}

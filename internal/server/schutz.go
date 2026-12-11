@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,15 +63,25 @@ func (s *Server) adPolicy(ctx context.Context, tenant string) (ad.Policy, error)
 	if err != nil {
 		return p, err
 	}
-	defer rows.Close()
 	for rows.Next() {
 		var e ad.ShieldEntry
 		if err := rows.Scan(&e.Kind, &e.GUID, &e.Name); err != nil {
+			rows.Close()
 			return p, err
 		}
 		p.Shield = append(p.Shield, e)
 	}
-	return p, rows.Err()
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return p, err
+	}
+	// Mail-Domänen der Anbindung des Mandanten.
+	rows, err = s.svc.Query(ctx, `SELECT openexclusa.ad_mail_domaenen_fuer($1)`, tenant)
+	if err != nil {
+		return p, err
+	}
+	p.MailDomains, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	return p, err
 }
 
 // newDirectory macht aus einer angemeldeten Verbindung das Verzeichnis mit
@@ -92,6 +103,9 @@ func (s *Server) schutzRoutes(mux *http.ServeMux, protected func(http.HandlerFun
 	mux.Handle("POST /api/v1/ad/{mandant}/schutz", protected(s.handleShieldCreate))
 	mux.Handle("DELETE /api/v1/ad/{mandant}/schutz/{id}", protected(s.handleShieldDelete))
 	mux.Handle("GET /api/v1/ad/{mandant}/schutz/suche", protected(s.handleShieldSearch))
+	mux.Handle("GET /api/v1/ad/{mandant}/mail-domaenen", protected(s.handleMailDomainsGet))
+	mux.Handle("PUT /api/v1/ad/{mandant}/mail-domaenen", protected(s.handleMailDomainsPut))
+	mux.Handle("GET /api/v1/ad/{mandant}/upn-endungen", protected(s.handleUPNSuffixes))
 }
 
 type schutzEintrag struct {
@@ -291,4 +305,151 @@ func (s *Server) handleShieldSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"objekte": list})
+}
+
+// ---- Mail-Domänen und UPN-Endungen -------------------------------------------
+
+var mailDomainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+
+// handleMailDomainsGet: die Mail-Domänen der Anbindung (Admins und Verwalter).
+func (s *Server) handleMailDomainsGet(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), false)
+	if err != nil {
+		adFail(w, "mail-domaenen", err)
+		return
+	}
+	if !c.canWrite() {
+		writeError(w, http.StatusForbidden, "Keine Berechtigung.")
+		return
+	}
+	out := []string{}
+	if c.DirID != "" {
+		err = s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+			rows, err := tx.Query(r.Context(), `SELECT domain FROM openexclusa.ad_mail_domaenen WHERE directory_id = $1 ORDER BY domain`, c.DirID)
+			if err != nil {
+				return err
+			}
+			out, err = pgx.CollectRows(rows, pgx.RowTo[string])
+			return err
+		})
+		if err != nil {
+			writeDBError(w, "mail-domaenen", err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"domaenen": out, "darf_aendern": c.Role == "admin" && c.DirID != ""})
+}
+
+// handleMailDomainsPut ersetzt die Liste (nur Admins).
+func (s *Server) handleMailDomainsPut(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	var in struct {
+		Domaenen []string `json:"domaenen"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if len(in.Domaenen) > 100 {
+		writeError(w, http.StatusBadRequest, "Höchstens 100 Mail-Domänen je Anbindung.")
+		return
+	}
+	want := map[string]bool{}
+	for _, d := range in.Domaenen {
+		d = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(d), "@")))
+		if d == "" {
+			continue
+		}
+		if len(d) > 253 || !mailDomainPattern.MatchString(d) {
+			writeError(w, http.StatusBadRequest, "Das ist keine gültige Domäne: "+cutUTF8(d, 80))
+			return
+		}
+		want[d] = true
+	}
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), false)
+	if err == nil && c.Role != "admin" {
+		err = &apiError{http.StatusForbidden, "Keine Berechtigung."}
+	}
+	if err == nil && c.DirID == "" {
+		err = errNoDirectory
+	}
+	if err != nil {
+		adFail(w, "mail-domaenen", err)
+		return
+	}
+	err = s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(r.Context(), `SELECT domain FROM openexclusa.ad_mail_domaenen WHERE directory_id = $1`, c.DirID)
+		if err != nil {
+			return err
+		}
+		have, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, d := range have {
+			if want[d] {
+				delete(want, d)
+				continue
+			}
+			if _, err := tx.Exec(r.Context(), `DELETE FROM openexclusa.ad_mail_domaenen WHERE directory_id = $1 AND domain = $2`, c.DirID, d); err != nil {
+				return err
+			}
+		}
+		for d := range want {
+			if _, err := tx.Exec(r.Context(), `INSERT INTO openexclusa.ad_mail_domaenen (directory_id, tenant_id, domain) VALUES ($1, $2, $3)`,
+				c.DirID, c.Tenant, d); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		writeDBError(w, "mail-domaenen", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"zustand": "ok"})
+}
+
+// handleUPNSuffixes: die UPN-Endungen, die das Verzeichnis für Konten in der
+// OU kennt (ohne ou_id: für die ganze Domäne). Für Verwalter und Admins.
+func (s *Server) handleUPNSuffixes(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
+	if err != nil {
+		adFail(w, "upn-endungen", err)
+		return
+	}
+	defer c.close()
+	if c.dir == nil {
+		adFail(w, "upn-endungen", errNoDirectory)
+		return
+	}
+	if !c.canWrite() {
+		writeError(w, http.StatusForbidden, "Keine Berechtigung.")
+		return
+	}
+	dn := ""
+	if q := r.URL.Query().Get("ou_id"); q != "" {
+		guid, err := ad.ParseGUID(q)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "Ungültige ID.")
+			return
+		}
+		ou, err := c.dir.OUByGUID(guid)
+		if err != nil {
+			adFail(w, "upn-endungen", err)
+			return
+		}
+		if !c.inScope(ou.DN, false) {
+			adFail(w, "upn-endungen", ad.ErrOutside)
+			return
+		}
+		dn = ou.DN
+	}
+	list, err := c.dir.UPNSuffixes(dn)
+	if err != nil {
+		adFail(w, "upn-endungen", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"endungen": list})
 }

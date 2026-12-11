@@ -3,6 +3,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -30,6 +31,9 @@ type adVorlage struct {
 	Aktiv        bool       `json:"aktiv"`
 	GueltigAb    string     `json:"gueltig_ab"`
 	GruppenOhne  []ad.Group `json:"gruppen_ohne"`
+	// UPNUnzulaessig: Die gespeicherte UPN-Endung kennt das Verzeichnis für
+	// diese OU nicht (mehr); beim Anlegen damit lehnt der Server ab.
+	UPNUnzulaessig bool `json:"upn_unzulaessig,omitempty"`
 }
 
 func (s *Server) handleADTemplates(w http.ResponseWriter, r *http.Request) {
@@ -79,6 +83,7 @@ func (s *Server) handleADTemplates(w http.ResponseWriter, r *http.Request) {
 		x.v.OU = ad.GUIDString(x.ou)
 		if o, err := c.dir.OUByGUID(x.ou); err == nil {
 			x.v.DN, x.v.Gefunden = o.DN, true
+			x.v.UPNUnzulaessig = errors.Is(c.dir.CheckUPNSuffix(x.v.UPNSuffix, o.DN), ad.ErrUPNSuffix)
 		}
 		x.v.GueltigAb = x.ab.Format(dayFormat)
 		x.v.Gruppen, x.v.GruppenOhne = []ad.Group{}, []ad.Group{}
@@ -151,6 +156,11 @@ func (s *Server) handleADTemplatePut(w http.ResponseWriter, r *http.Request) {
 	}
 	if !c.inScope(o.DN, true) {
 		adFail(w, "ad vorlage", ad.ErrOutside)
+		return
+	}
+	// UPN-Endung: nur, was das Verzeichnis für die Domäne oder diese OU kennt.
+	if err := c.dir.CheckUPNSuffix(in.UPNSuffix, o.DN); err != nil {
+		adFail(w, "ad vorlage", err)
 		return
 	}
 	groups := [][]byte{}

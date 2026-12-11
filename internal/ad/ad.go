@@ -586,6 +586,12 @@ func (d *Directory) Create(n NewAccount) (Account, error) {
 	} else if in {
 		return Account{}, ErrShieldOU
 	}
+	if err := d.checkUPNSuffix(n.UPNSuffix, ou.DN); err != nil {
+		return Account{}, err
+	}
+	if err := d.checkMail(n.Mail); err != nil {
+		return Account{}, err
+	}
 	// Gruppen prüfen, bevor etwas entsteht: Eine Gruppe, die nicht vergeben
 	// werden darf, soll kein halb angelegtes Konto hinterlassen.
 	for _, g := range n.Groups {

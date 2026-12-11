@@ -663,5 +663,11 @@
   "Die OU der Domänencontroller gibt OpenExclusa nicht frei.": "OpenExclusa does not release the OU of the domain controllers.",
   "Diesen Ort gibt OpenExclusa zum Ändern nur nach ausdrücklicher Bestätigung frei: Dort liegen in den meisten Domänen Konten und Gruppen mit weitreichenden Rechten.": "OpenExclusa releases this location for changes only after explicit confirmation: in most domains it holds accounts and groups with far-reaching rights.",
   "Aus dieser Gruppe entfernt OpenExclusa niemanden: Die Mitgliedschaft schützt das Konto": "OpenExclusa removes nobody from this group: membership protects the account",
-  "Aus dieser Gruppe entfernt OpenExclusa niemanden: Die Mitgliedschaft schützt das Konto.": "OpenExclusa removes nobody from this group: membership protects the account."
+  "Aus dieser Gruppe entfernt OpenExclusa niemanden: Die Mitgliedschaft schützt das Konto.": "OpenExclusa removes nobody from this group: membership protects the account.",
+  "Das ist keine gültige Domäne: {1}": "This is not a valid domain: {1}",
+  "Höchstens 100 Mail-Domänen je Anbindung.": "At most 100 mail domains per connection.",
+  "Diese UPN-Endung kennt das Verzeichnis nicht: Erlaubt sind der Name der Domäne und die Endungen, die im Verzeichnis für die Gesamtstruktur oder für die Organisationseinheit eingetragen sind": "The directory does not know this UPN suffix: allowed are the name of the domain and the suffixes registered in the directory for the forest or for the organizational unit",
+  "Diese UPN-Endung kennt das Verzeichnis nicht: Erlaubt sind der Name der Domäne und die Endungen, die im Verzeichnis für die Gesamtstruktur oder für die Organisationseinheit eingetragen sind.": "The directory does not know this UPN suffix: allowed are the name of the domain and the suffixes registered in the directory for the forest or for the organizational unit.",
+  "Die Domäne dieser Mail-Adresse ist für die Anbindung nicht eingetragen (Verwaltung › Active Directory › Mail-Domänen)": "The domain of this mail address is not registered for the connection (Administration › Active Directory › Mail domains)",
+  "Die Domäne dieser Mail-Adresse ist für die Anbindung nicht eingetragen (Verwaltung › Active Directory › Mail-Domänen).": "The domain of this mail address is not registered for the connection (Administration › Active Directory › Mail domains)."
 }

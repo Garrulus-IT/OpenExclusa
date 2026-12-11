@@ -33,6 +33,23 @@ func adObjekt(t *testing.T, p []string, filter string) (string, string) {
 	return ad.GUIDString(res.Entries[0].GetRawAttributeValue("objectGUID")), res.Entries[0].DN
 }
 
+// ohneDrossel hebt für eine Probe die Grenze der Drosselung an (die Proben
+// ändern mehr, als ein Mensch in einer Minute schafft) und setzt den Zähler
+// zurück.
+func (f *fixture) ohneDrossel(t *testing.T) {
+	t.Helper()
+	tenant := f.tenants["IT"]
+	if err := f.exec(context.Background(), `INSERT INTO openexclusa.ad_sicherheit (tenant_id, drossel_minute, drossel_stunde) VALUES ($1, 1000, 10000)
+		ON CONFLICT (tenant_id) DO UPDATE SET vier_augen = '{}', drossel_minute = 1000, drossel_stunde = 10000`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	f.srv.writes = newWriteGate()
+	t.Cleanup(func() {
+		f.exec(context.Background(), `DELETE FROM openexclusa.ad_sicherheit WHERE tenant_id = $1`, tenant)
+		f.srv.writes = newWriteGate()
+	})
+}
+
 // Rollengruppen: Gruppen, die in OpenExclusa eine Rolle vergeben, und alles,
 // was verschachtelt in ihnen liegt, vergibt und entfernt niemand über
 // OpenExclusa; ihre Mitglieder sind geschützt, auch wenn sie sich noch nie
@@ -40,6 +57,7 @@ func adObjekt(t *testing.T, p []string, filter string) (string, string) {
 // ein Konto anfasst, und was vor der Zuordnung schon wartete (Vier-Augen,
 // geplanter Wechsel, gespeicherte Vorlage, Katalog).
 func (f *fixture) probeRollengruppen(t *testing.T, env, base string, ous, groups map[string]string) {
+	f.ohneDrossel(t)
 	ctx := context.Background()
 	p := strings.Split(env, "|")
 	tenant := f.tenants["IT"]
@@ -316,6 +334,7 @@ func (f *fixture) probeRollengruppen(t *testing.T, env, base string, ous, groups
 // fasst OpenExclusa nicht an; eingetragene Gruppen vergibt und entfernt es
 // nicht; in eine eingetragene OU legt es nichts an und verschiebt nichts.
 func (f *fixture) probeSchutzliste(t *testing.T, env, base string, ous, groups map[string]string) {
+	f.ohneDrossel(t)
 	ctx := context.Background()
 	p := strings.Split(env, "|")
 	tenant := f.tenants["IT"]
@@ -465,6 +484,7 @@ func (f *fixture) probeSchutzliste(t *testing.T, env, base string, ous, groups m
 // DnsAdmins (auch über eine eigene Gruppe) und Konten mit Replikationsrecht
 // an der Domäne (direkt und über eine Gruppe) erkennt OpenExclusa von selbst.
 func (f *fixture) probeMerkmale(t *testing.T, env, base string, ous, groups map[string]string) {
+	f.ohneDrossel(t)
 	p := strings.Split(env, "|")
 	admin, verw := f.login("A"), f.login("V")
 	if id, _ := adObjekt(t, p, "(sAMAccountName=svc-web)"); id == "" {
@@ -562,6 +582,7 @@ func (f *fixture) probeMerkmale(t *testing.T, env, base string, ous, groups map[
 // (mit Audit-Eintrag); vor dem Freigeben nennt es die Zahl der geschützten
 // Konten und Gruppen in der OU.
 func (f *fixture) probeFreigaben(t *testing.T, env, base string, ous, groups map[string]string) {
+	f.ohneDrossel(t)
 	ctx := context.Background()
 	p := strings.Split(env, "|")
 	tenant := f.tenants["IT"]
@@ -707,6 +728,7 @@ func freigabeID(t *testing.T, f *fixture, tenant, ou string) string {
 // niemanden, auch nicht beim Austritt. Die Mitgliedschaft allein macht das
 // Konto aber nicht zu einem geschützten Konto.
 func (f *fixture) probeEntfernen(t *testing.T, env, base string, ous, groups map[string]string) {
+	f.ohneDrossel(t)
 	ctx := context.Background()
 	p := strings.Split(env, "|")
 	tenant := f.tenants["IT"]
@@ -763,4 +785,176 @@ func (f *fixture) probeEntfernen(t *testing.T, env, base string, ous, groups map
 	// Für die nächste Probe wieder aktivieren und das Ablaufdatum nehmen.
 	verw.do(http.MethodPost, base+"/konten/"+paul+"/aktivieren", map[string]any{})
 	verw.do(http.MethodPost, base+"/konten/"+paul+"/ablauf", map[string]any{"datum": ""})
+}
+
+// UPN-Endung und Mail-Adresse: OpenExclusa schreibt nur Endungen, die das
+// Verzeichnis kennt (Domäne, Gesamtstruktur, OU), und nur Adressen aus den
+// Mail-Domänen der Anbindung: beim Anlegen, bei der Pflege, beim Wechsel und
+// in Vorlagen.
+func (f *fixture) probeAdressen(t *testing.T, env, base string, ous, groups map[string]string) {
+	f.ohneDrossel(t)
+	ctx := context.Background()
+	p := strings.Split(env, "|")
+	tenant := f.tenants["IT"]
+	admin, verw := f.login("A"), f.login("V")
+	var dir string
+	f.owner.QueryRow(ctx, `SELECT id::text FROM openexclusa.directories WHERE tenant_id = $1 AND ad_verwaltung`, tenant).Scan(&dir)
+	t.Cleanup(func() {
+		f.exec(ctx, `DELETE FROM openexclusa.ad_mail_domaenen WHERE directory_id = $1`, dir)
+		f.exec(ctx, `DELETE FROM openexclusa.ad_vorlagen WHERE tenant_id = $1`, tenant)
+	})
+	// Endungen, wie das Verzeichnis sie nennt.
+	code, b := verw.get(base + "/upn-endungen")
+	if code != http.StatusOK || !strings.Contains(b, `"bs.test"`) || strings.Contains(b, "zweite.example") {
+		t.Fatalf("Endungen der Domäne: %d %s", code, b)
+	}
+	if !strings.Contains(b, "firma.example") {
+		t.Skip("Test-AD ohne zusätzliche UPN-Endungen (tools/testad/einrichten.sh neu laufen lassen)")
+	}
+	if code, b := verw.get(base + "/upn-endungen?ou_id=" + ous["OU=Zweite,"]); code != http.StatusOK || !strings.Contains(b, "zweite.example") || !strings.Contains(b, "firma.example") {
+		t.Errorf("Endungen der OU: %d %s", code, b)
+	}
+	if code, _ := f.login("L").get(base + "/upn-endungen"); code != http.StatusForbidden {
+		t.Errorf("Leser liest die Endungen: %d", code)
+	}
+	anlegen := func(c *client, ou, login, suffix, mail string) (int, string) {
+		body := map[string]any{"ou_id": ous[ou], "vorname": "Udo", "nachname": login, "anmeldename": login, "upn_suffix": suffix, "aktiv": true}
+		if mail != "" {
+			body["mail"] = mail
+		}
+		return c.do(http.MethodPost, base+"/konten", body)
+	}
+	weg := func(login string) bool {
+		id, dn := adObjekt(t, p, "(sAMAccountName="+login+")")
+		if id != "" {
+			deleteTestAccount(t, p, dn)
+		}
+		return id != ""
+	}
+	for _, c := range []*client{verw, admin} {
+		for name, x := range map[string][2]string{"erfunden": {"OU=Test,", "boese.example"}, "nur für eine andere OU": {"OU=Test,", "zweite.example"},
+			"Teil einer erlaubten": {"OU=Test,", "x.bs.test"}} {
+			code, b := anlegen(c, x[0], "udo.upn", x[1], "")
+			if code != http.StatusBadRequest || !strings.Contains(b, "UPN-Endung") {
+				t.Errorf("Anlegen mit Endung %s (%s, %s): %d %s", x[1], name, c.who, code, b)
+			}
+			if weg("udo.upn") {
+				t.Errorf("Anlegen mit Endung %s hinterlässt ein Konto", x[1])
+			}
+		}
+	}
+	for login, x := range map[string][2]string{"udo.wald": {"OU=Test,", "FIRMA.example"}, "udo.zweit": {"OU=Zweite,", "zweite.example"}} {
+		code, b := anlegen(verw, x[0], login, x[1], "")
+		if code != http.StatusCreated {
+			t.Errorf("Anlegen mit erlaubter Endung %s: %d %s", x[1], code, b)
+		}
+		t.Cleanup(func() { weg(login) })
+	}
+	// Wechsel: Die Endung „zweite.example“ gilt nur in der OU „Zweite“.
+	zweit, _ := adObjekt(t, p, "(sAMAccountName=udo.zweit)")
+	if code, b := verw.do(http.MethodPost, base+"/konten/"+zweit+"/wechsel", map[string]any{"ou_id": ous["OU=Test,"]}); code != http.StatusBadRequest || !strings.Contains(b, "UPN-Endung") {
+		t.Errorf("Wechsel mit Endung, die am Ziel nicht gilt: %d %s", code, b)
+	}
+	if _, dn := adObjekt(t, p, "(sAMAccountName=udo.zweit)"); !strings.Contains(dn, "OU=Zweite") {
+		t.Errorf("Wechsel trotzdem ausgeführt: %s", dn)
+	}
+	wald, _ := adObjekt(t, p, "(sAMAccountName=udo.wald)")
+	if code, b := verw.do(http.MethodPost, base+"/konten/"+wald+"/wechsel", map[string]any{"ou_id": ous["OU=Zweite,"]}); code != http.StatusOK {
+		t.Errorf("Wechsel mit Endung der Gesamtstruktur: %d %s", code, b)
+	}
+	// Vorlagen: beim Speichern geprüft; eine alte mit unzulässiger Endung
+	// bleibt, ist gekennzeichnet, und das Anlegen damit scheitert (siehe oben).
+	if code, b := admin.do(http.MethodPut, base+"/vorlagen", map[string]any{"ou_id": ous["OU=Test,"], "upn_suffix": "boese.example", "aktiv": true}); code != http.StatusBadRequest {
+		t.Errorf("Vorlage mit erfundener Endung: %d %s", code, b)
+	}
+	if code, b := admin.do(http.MethodPut, base+"/vorlagen", map[string]any{"ou_id": ous["OU=Zweite,"], "upn_suffix": "zweite.example", "aktiv": true}); code != http.StatusOK {
+		t.Errorf("Vorlage mit Endung der OU: %d %s", code, b)
+	}
+	rawTest, _ := ad.ParseGUID(ous["OU=Test,"])
+	if err := f.exec(ctx, `INSERT INTO openexclusa.ad_vorlagen (tenant_id, directory_id, ou_guid, dn, upn_suffix) VALUES ($1, $2, $3, 'OU=Test', 'alt.example')`,
+		tenant, dir, rawTest); err != nil {
+		t.Fatal(err)
+	}
+	_, b = admin.get(base + "/vorlagen")
+	var vl struct {
+		Vorlagen []struct {
+			UPN   string `json:"upn_suffix"`
+			Uebel bool   `json:"upn_unzulaessig"`
+		}
+	}
+	json.Unmarshal([]byte(b), &vl)
+	gesehen := 0
+	for _, v := range vl.Vorlagen {
+		if v.Uebel != (v.UPN == "alt.example") {
+			t.Errorf("Vorlage mit Endung %q: unzulässig=%v", v.UPN, v.Uebel)
+		}
+		gesehen++
+	}
+	if gesehen != 2 {
+		t.Errorf("Vorlagen: %s", b)
+	}
+
+	// Mail-Domänen: ohne Eintrag keine Adresse; Admins pflegen die Liste.
+	base2 := base + "/mail-domaenen"
+	if code, b := anlegen(verw, "OU=Test,", "udo.mail", "bs.test", "udo.mail@bs.test"); code != http.StatusBadRequest || !strings.Contains(b, "Mail-Adresse") {
+		t.Errorf("Mail ohne eingetragene Domäne: %d %s", code, b)
+	}
+	if weg("udo.mail") {
+		t.Error("Anlegen mit unzulässiger Mail hinterlässt ein Konto")
+	}
+	for who, want := range map[string]int{"V": http.StatusForbidden, "L": http.StatusForbidden, "G": http.StatusNotFound} {
+		if code, _ := f.login(who).do(http.MethodPut, base2, map[string]any{"domaenen": []string{"boese.example"}}); code != want {
+			t.Errorf("%s pflegt Mail-Domänen: %d", who, code)
+		}
+	}
+	for _, bad := range []string{"keine domäne", "x", "a..b", "-a.example", strings.Repeat("a", 64) + ".example"} {
+		if code, b := admin.do(http.MethodPut, base2, map[string]any{"domaenen": []string{"bs.test", bad}}); code != http.StatusBadRequest {
+			t.Errorf("ungültige Domäne %q: %d %s", bad, code, b)
+		}
+	}
+	if code, b := admin.do(http.MethodPut, base2, map[string]any{"domaenen": []string{" BS.test ", "@firma.example", "bs.test", ""}}); code != http.StatusOK {
+		t.Fatalf("Mail-Domänen setzen: %d %s", code, b)
+	}
+	if code, b := verw.get(base2); code != http.StatusOK || !strings.Contains(b, `"domaenen":["bs.test","firma.example"]`) || !strings.Contains(b, `"darf_aendern":false`) {
+		t.Errorf("Mail-Domänen lesen: %d %s", code, b)
+	}
+	if code, _ := f.login("L").get(base2); code != http.StatusForbidden {
+		t.Errorf("Leser liest Mail-Domänen: %d", code)
+	}
+	f.expectAudit(t, "ad.maildomaene.eingetragen", "firma.example", "")
+	for _, mail := range []string{"udo@fremd.example", "udo@bs.test.fremd.example", "udo@xbs.test", "udo", "@bs.test", "udo@"} {
+		if code, b := anlegen(verw, "OU=Test,", "udo.mail", "bs.test", mail); code != http.StatusBadRequest {
+			t.Errorf("Anlegen mit Mail %q: %d %s", mail, code, b)
+		}
+		if weg("udo.mail") {
+			t.Errorf("Anlegen mit Mail %q hinterlässt ein Konto", mail)
+		}
+	}
+	if code, b := anlegen(verw, "OU=Test,", "udo.mail", "bs.test", "Udo.Mail@BS.test"); code != http.StatusCreated {
+		t.Fatalf("Anlegen mit erlaubter Mail: %d %s", code, b)
+	}
+	t.Cleanup(func() { weg("udo.mail") })
+	udo, _ := adObjekt(t, p, "(sAMAccountName=udo.mail)")
+	for _, c := range []*client{verw, admin} {
+		if code, b := c.do(http.MethodPatch, base+"/konten/"+udo, map[string]any{"felder": map[string]string{"mail": "chef@fremd.example"}}); code != http.StatusBadRequest {
+			t.Errorf("Pflege: fremde Mail-Domäne (%s): %d %s", c.who, code, b)
+		}
+	}
+	if _, b := admin.get(base + "/konten/" + udo); strings.Contains(b, "fremd.example") {
+		t.Errorf("fremde Adresse geschrieben: %s", b)
+	}
+	if code, b := verw.do(http.MethodPatch, base+"/konten/"+udo, map[string]any{"felder": map[string]string{"mail": "udo@firma.example", "titel": "Probe"}}); code != http.StatusOK {
+		t.Errorf("Pflege: erlaubte Mail-Domäne: %d %s", code, b)
+	}
+	if code, b := verw.do(http.MethodPatch, base+"/konten/"+udo, map[string]any{"felder": map[string]string{"mail": ""}}); code != http.StatusOK {
+		t.Errorf("Pflege: Adresse löschen: %d %s", code, b)
+	}
+	// Entfernt der Admin eine Domäne, gilt das sofort.
+	if code, b := admin.do(http.MethodPut, base2, map[string]any{"domaenen": []string{"bs.test"}}); code != http.StatusOK {
+		t.Fatalf("Mail-Domäne entfernen: %d %s", code, b)
+	}
+	f.expectAudit(t, "ad.maildomaene.entfernt", "firma.example", "")
+	if code, b := verw.do(http.MethodPatch, base+"/konten/"+udo, map[string]any{"felder": map[string]string{"mail": "udo@firma.example"}}); code != http.StatusBadRequest {
+		t.Errorf("Pflege nach dem Entfernen der Domäne: %d %s", code, b)
+	}
 }

@@ -49,6 +49,9 @@ type Policy struct {
 	// Gruppe ist. Eingetragene Gruppen, Gruppen in ihnen und Gruppen in
 	// eingetragenen OUs werden nicht vergeben und nicht entfernt.
 	Shield []ShieldEntry
+	// MailDomains: Domänen, aus denen OpenExclusa Mail-Adressen an Konten
+	// schreibt (siehe adressen.go). Leer: keine.
+	MailDomains []string
 }
 
 // ShieldEntry ist ein Eintrag der Schutzliste. Er hängt an der objectGUID:

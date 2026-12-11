@@ -140,4 +140,7 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 
 	// 8. Entfernen aus Gruppen, die ein Konto schützen.
 	t.Run("Entfernen", func(t *testing.T) { f.probeEntfernen(t, env, base, ous, groups) })
+
+	// 9. UPN-Endung und Mail-Adresse.
+	t.Run("Adressen", func(t *testing.T) { f.probeAdressen(t, env, base, ous, groups) })
 }

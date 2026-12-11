@@ -139,6 +139,20 @@ lockoutTime: 133000000000000000
 LDIF
 ldapmodify -H ldaps://127.0.0.1 -x -D "Administrator@bs.test" -w "$ADMINPW" -f "$DIR/sperre.ldif" >/dev/null
 
+# UPN-Endungen: eine für die Gesamtstruktur, eine nur für die OU „Zweite“.
+cat > "$DIR/upn.ldif" <<LDIF
+dn: CN=Partitions,CN=Configuration,$BASE
+changetype: modify
+add: uPNSuffixes
+uPNSuffixes: firma.example
+
+dn: $ZWEITOU
+changetype: modify
+add: uPNSuffixes
+uPNSuffixes: zweite.example
+LDIF
+ldapmodify -H ldaps://127.0.0.1 -x -D "Administrator@bs.test" -w "$ADMINPW" -f "$DIR/upn.ldif" >/dev/null
+
 SID=$(ldapsearch -LLL -o ldif-wrap=no -H ldaps://127.0.0.1 -x -D "Administrator@bs.test" -w "$ADMINPW" -b "$BASE" \
   "(sAMAccountName=svc-exclusa)" objectSid | awk '/^objectSid::/{print $2}' | base64 -d | od -An -tu1 | tr -s ' \n' ' ')
 # objectSid binär → S-1-5-21-...

@@ -3313,3 +3313,23 @@ details.einklappbar[open] > summary::after {
 dialog p + p {
   margin-top: var(--a3);
 }
+.domaenen-liste {
+  list-style: none;
+  padding: 0;
+  margin: var(--a2) 0 var(--a3);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--a2);
+}
+.domaenen-liste li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--a2);
+  padding: var(--a1) var(--a2) var(--a1) var(--a3);
+  border: 1px solid var(--linie);
+  border-radius: var(--r);
+  background: var(--flaeche);
+}
+.domaenen-liste li:not(:has(button)) {
+  padding-right: var(--a3);
+}

@@ -17,7 +17,7 @@ import { Bestaetigungen, OhneAntrag, SicherheitEinstellungen } from "./Sicherhei
 import { DienstleisterVerwaltung, OffeneAuftraege, PostfachZugriff } from "./Auftraege";
 import { Personenakte } from "./Personenakte";
 import { AnbindungenVerwaltung, KontoProtokolle } from "./Protokolle";
-import { SchutzEinstellungen } from "./Schutz";
+import { MailDomaenen, SchutzEinstellungen } from "./Schutz";
 import { useFrage, useMeldung } from "./Verwaltung";
 
 export interface AdKonto {
@@ -847,6 +847,8 @@ interface Vorlage {
   aktiv: boolean;
   gueltig_ab: string;
   gruppen_ohne: Gruppe[];
+  /** Die UPN-Endung kennt das Verzeichnis für diese OU nicht (mehr). */
+  upn_unzulaessig?: boolean;
 }
 
 /** Wirksame Vorlage einer OU an einem Tag (vom Server zusammengeführt). */
@@ -966,6 +968,22 @@ export function Eintritt({ mandant }: { mandant: string }) {
   useEffect(() => {
     if (!f.ou_id && schreibOUs[0]) setF((x) => ({ ...x, ou_id: schreibOUs[0]!.id }));
   }, [schreibOUs, f.ou_id]);
+  // UPN-Endungen, die das Verzeichnis für die gewählte OU kennt, und die
+  // Mail-Domänen der Anbindung: Der Server lässt nur diese zu.
+  const [endungen, setEndungen] = useState<string[]>([]);
+  const [mailDomaenen, setMailDomaenen] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!status?.verbunden || !f.ou_id) return;
+    api<{ endungen: string[] }>("GET", `/api/v1/ad/${mandant}/upn-endungen?ou_id=${f.ou_id}`)
+      .then((r) => setEndungen(r.endungen))
+      .catch(() => setEndungen([]));
+  }, [status, mandant, f.ou_id]);
+  useEffect(() => {
+    if (!status?.anbindung) return;
+    api<{ domaenen: string[] }>("GET", `/api/v1/ad/${mandant}/mail-domaenen`)
+      .then((r) => setMailDomaenen(r.domaenen))
+      .catch(() => setMailDomaenen(null));
+  }, [status, mandant]);
   const [vorbild, setVorbild] = useState("");
   // Vorbelegung aus einem Antrag der Vorgesetzten.
   const antragId = new URLSearchParams(window.location.search).get("antrag") ?? "";
@@ -1164,12 +1182,30 @@ export function Eintritt({ mandant }: { mandant: string }) {
             </label>
             <label className="feld">
               <span>{t("ad.upn_suffix")}</span>
-              <input value={f.upn_suffix} onChange={(e) => setze("upn_suffix", e.target.value)} maxLength={200} />
-              <small className="leise">{f.anmeldename && f.upn_suffix ? f.anmeldename + "@" + f.upn_suffix : ""}</small>
+              {endungen.length > 0 ? (
+                <select value={f.upn_suffix.toLowerCase()} onChange={(e) => setze("upn_suffix", e.target.value)}>
+                  {!endungen.includes(f.upn_suffix.toLowerCase()) && <option value={f.upn_suffix.toLowerCase()}>{f.upn_suffix || "–"}</option>}
+                  {endungen.map((x) => (
+                    <option key={x} value={x}>
+                      {x}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input value={f.upn_suffix} onChange={(e) => setze("upn_suffix", e.target.value)} maxLength={200} />
+              )}
+              <small className="leise">
+                {f.upn_suffix && endungen.length > 0 && !endungen.includes(f.upn_suffix.toLowerCase())
+                  ? t("ad.upn_unbekannt")
+                  : f.anmeldename && f.upn_suffix
+                    ? f.anmeldename + "@" + f.upn_suffix
+                    : ""}
+              </small>
             </label>
             <label className="feld">
               <span>{t("ad.mail")}</span>
               <input type="email" value={f.mail} onChange={(e) => setze("mail", e.target.value)} maxLength={200} />
+              {mailDomaenen && <small className="leise">{mailDomaenen.length > 0 ? t("ad.mail_domaenen_erlaubt", mailDomaenen.map((d) => "@" + d).join(", ")) : t("ad.mail_domaenen_keine")}</small>}
             </label>
             <label className="feld">
               <span>{t("ad.telefon")}</span>
@@ -1596,6 +1632,7 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
       )}
 
       {status.anbindung && status.rolle !== "leser" && <SchutzEinstellungen mandant={mandant} />}
+      {status.anbindung && status.rolle !== "leser" && <MailDomaenen mandant={mandant} verbunden={!!status.verbunden} />}
 
       {status.anbindung && ous && <Vorlagen mandant={mandant} ous={ous} freigaben={status.freigaben} />}
       {status.anbindung && <Namensregel mandant={mandant} />}
@@ -1719,7 +1756,19 @@ function Vorlagen({ mandant, ous, freigaben }: { mandant: string; ous: OU[]; fre
                       <small className="block leise">{t("ad.ohne_geerbt", v.gruppen_ohne.map((g) => g.name).join(", "))}</small>
                     )}
                   </td>
-                  <td>{[v.titel, v.abteilung, v.upn_suffix && "@" + v.upn_suffix, v.aktiv ? t("ad.sofort_aktiv") : ""].filter(Boolean).join(" · ") || "–"}</td>
+                  <td>
+                    {[v.titel, v.abteilung, v.upn_suffix && "@" + v.upn_suffix, v.aktiv ? t("ad.sofort_aktiv") : ""].filter(Boolean).join(" · ") || "–"}
+                    {v.upn_unzulaessig && (
+                      <span className="hinweis-zeile">
+                        <span className="zst ad-warn umbrechen kopfbuendig">
+                          <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+                            <path d="M6 1l5 10H1z" />
+                          </svg>
+                          <span>{t("ad.vorlage_upn_unzulaessig", v.upn_suffix)}</span>
+                        </span>
+                      </span>
+                    )}
+                  </td>
                   <td>
                     <div className="reihe">
                       <button className="klein" onClick={() => bearbeite(v)}>
