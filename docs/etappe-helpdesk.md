@@ -15,7 +15,7 @@ Zustände: **fertig** (gebaut, geprüft, im Zweig), **Server fertig** (Datenbank
 | A5 | „Warum hat die Person das?“ | fertig (am Konto „Alle Gruppen mit Weg“) |
 | A6 | Befristete Mitgliedschaft | fertig (Feld „bis“ beim Hinzufügen; Vorgang „gruppe_weg“ am Tag danach; Migration 0022) |
 | A7 | Gruppen mit Besitzer | fertig (Besitzer je Gruppe, Aufnahmen als Anfrage, Zustimmung führt im Namen der anfragenden Person aus; Migration 0023) |
-| A8 | Rezertifizierung durch die Leitung | offen |
+| A8 | Rezertifizierung durch die Leitung | fertig (Runden mit Frist; Leitungen entscheiden je Mitgliedschaft; Verwalter und Admins führen Entfernungen aus; Migration 0024) |
 | A9 | Berechtigungsantrag für Bestandskonten | offen |
 | A10 | Verteilerlisten pflegen | offen |
 | A11 | Leere und verwaiste Gruppen | fertig (Kennzeichen und Filter „leer“, „ungenutzt“ auf der Seite „Gruppen“; Löschen bleibt im AD) |
@@ -52,11 +52,24 @@ Zustände: **fertig** (gebaut, geprüft, im Zweig), **Server fertig** (Datenbank
   fehlt noch (gehört zu B15).
 - Abweichung: dritte Migration in Block A (0023), aus demselben Grund wie 0022.
 
-### Vorschlag für A8 bis A10 (noch nicht gebaut)
+### Festlegungen zu A8
+
+- Eine Runde erfasst die direkten Mitgliedschaften in vergebbaren Gruppen (in OUs mit Freigabe „Ändern“, nicht
+  privilegiert, ohne Rolle); geschützte Konten bleiben außen vor. Höchstens 10000 Konten und 20000 Mitgliedschaften je
+  Runde, 20 offene Runden je Mandant. Verschachtelte Mitgliedschaften entscheidet die Leitung nicht (sie ändern sich
+  an der Gruppe, nicht am Konto).
+- Zuständig ist die Leitung wie bei Anträgen (nächste OU nach oben mit Leitung, Stichtag Start der Runde). Mehrere
+  Leitungen einer Einheit entscheiden je für sich; sind sie uneinig, bleibt die Mitgliedschaft.
+- Entscheiden entfernt nichts. Entfernen führen Verwalter und Admins aus, ohne Vier-Augen und ohne Drosselung (die
+  Leitung hat entschieden, die IT bestätigt mit dem Ausführen); der Schutz wird je Mitgliedschaft unmittelbar vor dem
+  Schreiben geprüft. Eigene Rollen führen nicht aus. Eine Befristung derselben Gruppe wird dabei abgebrochen.
+- Unbeantwortetes bleibt bestehen; es gibt keine automatische Entfernung nach der Frist.
+- Abweichung: vierte Migration in Block A (0024), aus demselben Grund wie 0022.
+
+### Vorschlag für A9 und A10 (noch nicht gebaut)
 
 - A10 (Verteiler) hängt an der Seite „Gruppen“ an.
-- A8 und A9 bauen auf A7 auf: Ein Berechtigungsantrag für ein Bestandskonto geht an den Besitzer der Gruppe, sonst an
-  die IT; die Rezertifizierung legt der Leitung die Mitgliedschaften ihrer Einheit zur Entscheidung vor.
+- A9 baut auf A7 auf: Ein Berechtigungsantrag für ein Bestandskonto geht an den Besitzer der Gruppe, sonst an die IT.
 
 ## B Anruf am Helpdesk
 

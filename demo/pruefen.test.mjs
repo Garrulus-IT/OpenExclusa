@@ -466,6 +466,27 @@ test("Eva Fuchs stimmt als Besitzerin einer Aufnahme zu", async () => {
   assert.ok(d.konto.gruppen.some((g) => g.startsWith("CN=CRM Benutzer,")), JSON.stringify(d.konto.gruppen));
 });
 
+test("Eva Fuchs entscheidet in der Rezertifizierung, Sam führt aus", async () => {
+  await alsPerson("Eva Fuchs");
+  const mandant = JSON.parse((await api("GET", "/api/v1/ich")).text).mandanten[0].id;
+  await p.goto(BASE + "/antraege");
+  await p.waitForSelector("#rezert >> text=Berechtigungen bestätigen: Quartal 4", { timeout: 20000 });
+  const d = JSON.parse((await api("GET", `/api/v1/rezert/${mandant}`)).text);
+  const x = d.posten.find((y) => y.gruppe_dn.startsWith("CN=Drucker Erdgeschoss,") && !y.entscheidung);
+  assert.ok(x, JSON.stringify(d.posten.slice(0, 3)));
+  await p.locator(`#rezert button[aria-label="„Drucker Erdgeschoss“ für ${x.konto_name} entfernen"]`).click();
+  await p.waitForSelector("#rezert >> text=Zum Entfernen vorgemerkt.", { timeout: 20000 });
+  await alsPerson("Sam Service");
+  await p.goto(BASE + "/");
+  await p.waitForSelector("#rezert-heute >> text=Quartal 4", { timeout: 20000 });
+  const runde = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/rezert`)).text).runden[0];
+  const r = await api("POST", `/api/v1/ad/${mandant}/rezert/${runde.id}/ausfuehren`);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(JSON.parse(r.text).ergebnis.entfernt, 1, r.text);
+  const k = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten/${x.konto_id}`)).text);
+  assert.ok(!k.konto.gruppen.some((g) => g.startsWith("CN=Drucker Erdgeschoss,")), JSON.stringify(k.konto.gruppen));
+});
+
 test("Zurücksetzen: frischer Stand", async () => {
   p.once("dialog", (d) => d.accept());
   await p.locator("#oc-demo button", { hasText: "Zurücksetzen" }).click();

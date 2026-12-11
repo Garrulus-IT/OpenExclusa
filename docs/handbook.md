@@ -115,6 +115,16 @@ and the key itself. Details and offline operation in `deploy/docker/LIESMICH.md`
   protection allows it; the approval replaces four eyes. Nobody decides on their own request. Requests expire after
   14 days and can be withdrawn. Removing needs no approval. Groups from templates when creating accounts and on moves
   come without a request because an admin set the template.
+- **Recertification:** under Administration › Active Directory an admin starts a round with a name and a deadline
+  (at most one year), optionally for only some of the OUs released for changes. OpenExclusa records which assignable
+  groups each account has directly (leaving out protected accounts and privileged groups) and presents them to the
+  responsible unit head (as with requests: the nearest OU upwards with a unit head). Accounts without a responsible
+  unit head are only counted. Unit heads see their list on "Today" or under "Requests" and choose "Keep" or "Remove"
+  for each membership, or "Keep all open"; if mail to unit heads is switched on, they get a mail. Nothing changes in
+  AD at this point. Managers and admins see the progress per unit head (on "Today" while the round is running) and
+  run the removals with their own rights and the protection checks, at most 500 per run. If two unit heads of the
+  same unit disagree, the membership stays. Whatever nobody answers stays as it is. Only an admin can close a round;
+  after that nobody can decide any more. Every decision and every removal is in the log.
 - **Groups** (own entry in the sidebar, for everyone with directory access, read-only): all groups of the released
   OUs with type, number of members and the marks "protected", "role in OpenExclusa", "empty" and "unused" (empty, in
   no template, catalogue entry or shared mailbox, no role and not protected; OpenExclusa cannot see whether file or

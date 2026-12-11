@@ -729,5 +729,14 @@
   "Der letzte Tag der Befristung ist schon vorbei; die Aufnahme ist nicht ausgeführt.": "The last day of the time limit has already passed; the addition was not carried out.",
   "Höchstens 10 Besitzer je Gruppe.": "At most 10 owners per group.",
   "Höchstens 2000 offene Anfragen an Besitzer je Mandant.": "At most 2000 open requests to owners per tenant.",
-  "Ungültiger Text": "Invalid text"
+  "Ungültiger Text": "Invalid text",
+  "Die Frist liegt zwischen heute und in einem Jahr.": "The deadline lies between today and one year from now.",
+  "Eine Rezertifizierung umfasst nur OUs mit Freigabe „Ändern“.": "A recertification covers only OUs released for changes.",
+  "Es gibt keine OU mit Freigabe „Ändern“.": "There is no OU released for changes.",
+  "Es gibt keine Mitgliedschaft, die eine Leitung bestätigen könnte (keine Leitungen eingetragen oder keine vergebbaren Gruppen).": "There is no membership a unit head could confirm (no unit heads set or no assignable groups).",
+  "Höchstens 20 offene Runden je Mandant.": "At most 20 open rounds per tenant.",
+  "Höchstens 20000 Mitgliedschaften je Runde.": "At most 20000 memberships per round.",
+  "Konto oder Gruppe nicht gefunden.": "Account or group not found.",
+  "Die Gruppe liegt nicht mehr in einer OU mit Freigabe „Ändern“.": "The group is no longer in an OU released for changes.",
+  "Das Verzeichnis hat die Änderung abgelehnt.": "The directory refused the change."
 }

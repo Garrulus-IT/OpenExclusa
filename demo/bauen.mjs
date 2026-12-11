@@ -301,6 +301,10 @@ async function personen(basis, ad) {
   const lea = (await sam.rufe("GET", `/api/v1/ad/${mandant}/konten?q=lea.amsel`)).konten.find((k) => k.anmeldename === "lea.amsel");
   await sam.rufe("POST", `/api/v1/ad/${mandant}/konten/${lea.id}/gruppen`, { gruppe_id: g("CRM Benutzer"), aktion: "hinzu", grund: "Unterstützt den Vertrieb im Projekt Nord" });
 
+  // Rezertifizierung: eine laufende Runde; Eva Fuchs bestätigt die Gruppen
+  // ihres Vertriebs.
+  await admin.rufe("POST", `/api/v1/ad/${mandant}/rezert`, { titel: "Quartal 4", frist: tag(14) });
+
   // Eintrittsmeldungen von HR: eine mögliche Dublette (zu
   // klären), eine bei der Leitung, eine eingereicht mit Sonderwunsch, eine
   // angenommen.

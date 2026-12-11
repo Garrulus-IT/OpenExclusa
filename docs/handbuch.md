@@ -117,6 +117,17 @@ und Schlüssel erzeugt es selbst. Einzelheiten und Betrieb ohne Internet in `dep
   entscheidet nie dieselbe Person. Anfragen verfallen nach 14 Tagen und lassen sich zurückziehen. Entfernen braucht
   keine Zustimmung. Gruppen aus Vorlagen beim Anlegen und beim Wechsel kommen ohne Anfrage, weil ein Admin die
   Vorlage festgelegt hat.
+- **Rezertifizierung:** Ein Admin startet unter Verwaltung › Active Directory eine Runde mit Bezeichnung und Frist
+  (höchstens ein Jahr), wahlweise nur für einen Teil der OUs mit Freigabe „Ändern“. OpenExclusa hält fest, welche
+  vergebbaren Gruppen jedes Konto direkt hat (ohne geschützte Konten und privilegierte Gruppen), und legt sie der
+  zuständigen Leitung vor (wie bei Anträgen: die nächste OU nach oben mit Leitung). Konten ohne zuständige Leitung
+  werden nur gezählt. Leitungen sehen ihre Liste auf „Heute“ oder unter „Anträge“ und wählen je Mitgliedschaft
+  „Behalten“ oder „Entfernen“, auch „Alle offenen behalten“; ist das Mailen an Leitungen eingeschaltet, kommt eine
+  Mail. Im AD ändert sich dabei nichts. Verwalter und Admins sehen den Stand je Leitung (auf „Heute“, solange die
+  Runde läuft) und führen die Entfernungen aus, mit ihren Rechten und den Prüfungen des Schutzes, je Aufruf höchstens
+  500. Sind sich zwei Leitungen derselben Einheit uneinig, bleibt die Mitgliedschaft. Was niemand beantwortet, bleibt,
+  wie es ist. Abschließen kann nur ein Admin; danach entscheidet niemand mehr. Jede Entscheidung und jede Entfernung
+  steht im Protokoll.
 - **Gruppen** (eigener Punkt in der Leiste, für alle mit Zugriff aufs Verzeichnis, nur ansehen): alle Gruppen der
   freigegebenen OUs mit Art, Zahl der Mitglieder und Kennzeichen „geschützt“, „Rolle in OpenExclusa“, „leer“ und
   „ungenutzt“ (leer, in keiner Vorlage, keinem Katalogeintrag und keinem Funktionspostfach, ohne Rolle und nicht

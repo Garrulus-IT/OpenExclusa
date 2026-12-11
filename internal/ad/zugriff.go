@@ -258,3 +258,39 @@ func (d *Directory) GroupOverview(bases []string, limit int) ([]GroupInfo, error
 	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out, nil
 }
+
+// AllAccounts liest alle Benutzerkonten unter den angegebenen DNs, mit ihren
+// unmittelbaren Gruppen und dem schnellen Schutz (wie Search), höchstens max.
+// more: Es gibt mehr Konten.
+func (d *Directory) AllAccounts(bases []string, max int) ([]Account, bool, error) {
+	seen := map[string]bool{}
+	var out []Account
+	for _, b := range bases {
+		res, err := d.Conn.SearchWithPaging(ldap.NewSearchRequest(b, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, max+1, 120, false,
+			"(&(objectCategory=person)(objectClass=user))", accountAttrs, nil), 500)
+		if err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
+			if ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject) {
+				continue
+			}
+			return nil, false, explain(err)
+		}
+		if res == nil {
+			continue
+		}
+		for _, e := range res.Entries {
+			a := toAccount(e)
+			if seen[a.GUID] {
+				continue
+			}
+			if len(out) >= max {
+				return out, true, nil
+			}
+			if err := d.quick(&a); err != nil {
+				return nil, false, err
+			}
+			seen[a.GUID] = true
+			out = append(out, a)
+		}
+	}
+	return out, false, nil
+}

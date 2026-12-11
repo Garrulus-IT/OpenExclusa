@@ -151,4 +151,6 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 	t.Run("Befristung", func(t *testing.T) { f.probeBefristung(t, env, base, ous, groups) })
 	// 13. Gruppen mit Besitzer.
 	t.Run("Besitzer", func(t *testing.T) { f.probeBesitzer(t, env, base, ous, groups) })
+	// 14. Rezertifizierung durch die Leitung.
+	t.Run("Rezert", func(t *testing.T) { f.probeRezert(t, env, base, ous, groups) })
 }

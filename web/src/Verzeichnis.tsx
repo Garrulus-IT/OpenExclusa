@@ -21,6 +21,7 @@ import { MailDomaenen, SchutzEinstellungen } from "./Schutz";
 import { RollenUndGruppen } from "./Rollen";
 import { GruppenWege } from "./Gruppen";
 import { BesitzAnfragen } from "./Besitz";
+import { RezertLeitung, RezertVerwaltung } from "./Rezert";
 import { useFrage, useMeldung } from "./Verwaltung";
 
 export interface AdKonto {
@@ -286,6 +287,8 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
       )}
       {status.anbindung && <Bestaetigungen mandant={mandant} rolle={status.rolle} />}
       <BesitzAnfragen mandant={mandant} />
+      <RezertLeitung mandant={mandant} />
+      {status.anbindung && status.rolle !== "leser" && <RezertVerwaltung mandant={mandant} admin={status.rolle === "admin"} freigaben={status.freigaben} heute />}
       {status.anbindung && <Vorgaenge mandant={mandant} darf={status.rolle !== "leser"} panel />}
       {status.anbindung && <OffeneAuftraege mandant={mandant} darf={status.rolle !== "leser"} />}
       {gesperrt && gesperrt.length > 0 && (
@@ -1694,6 +1697,7 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
       {status.anbindung && status.rolle !== "leser" && <SchutzEinstellungen mandant={mandant} />}
       {status.anbindung && status.rolle !== "leser" && <MailDomaenen mandant={mandant} verbunden={!!status.verbunden} />}
       {status.anbindung && status.rolle === "admin" && <RollenUndGruppen mandant={mandant} freigaben={status.freigaben} verbunden={!!status.verbunden} />}
+      {status.anbindung && status.rolle !== "leser" && <RezertVerwaltung mandant={mandant} admin={status.rolle === "admin"} freigaben={status.freigaben} />}
 
       {status.anbindung && ous && <Vorlagen mandant={mandant} ous={ous} freigaben={status.freigaben} />}
       {status.anbindung && <Namensregel mandant={mandant} />}

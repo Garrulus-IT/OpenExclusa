@@ -3593,3 +3593,32 @@ fieldset.wahl-gruppe legend {
 .besitz-liste + h2 {
   margin-top: var(--a4);
 }
+
+/* Rezertifizierung */
+.rezert-runde + .rezert-runde {
+  margin-top: var(--a4);
+  padding-top: var(--a3);
+  border-top: 1px solid var(--linie);
+}
+.rezert-liste > li {
+  padding: var(--a2) 0;
+  border-bottom: 1px solid var(--linie);
+}
+.rezert-liste > li:last-child {
+  border-bottom: 0;
+}
+.rezert-liste > li > ul {
+  margin-top: var(--a1);
+  gap: var(--a1);
+}
+.rezert-liste > li > ul > li {
+  padding-left: var(--a3);
+  flex-wrap: wrap;
+}
+.rezert-liste button[aria-pressed="true"] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.rezert-start {
+  margin-bottom: var(--a3);
+}

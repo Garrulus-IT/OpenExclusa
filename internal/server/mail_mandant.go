@@ -81,7 +81,7 @@ func (s *Server) handleTenantMailGet(w http.ResponseWriter, r *http.Request) {
 		rows.Close()
 		templates := []tenantMailTemplate{}
 		for _, kind := range []string{"antrag.neu", "antrag.erledigt", "antrag.abgelehnt", "konto.zugang", "mitteilung.leitung",
-			"mitteilung.erinnerung", "mitteilung.eskalation", "mitteilung.klaeren", "antrag.rueckfrage", "antrag.angenommen"} {
+			"mitteilung.erinnerung", "mitteilung.eskalation", "mitteilung.klaeren", "antrag.rueckfrage", "antrag.angenommen", "rezert.start"} {
 			for _, lang := range []string{"de", "en"} {
 				t := tenantMailTemplate{Art: kind, Sprache: lang, Betreff: mailDefaults[kind][lang].Subject, Text: mailDefaults[kind][lang].Body,
 					Felder: append([]string{"produkt", "link"}, mailKinds[kind]...)}

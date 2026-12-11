@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/garrulus-it/openexclusa/internal/ad"
+	"github.com/garrulus-it/openexclusa/internal/i18n"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -263,6 +264,7 @@ func (s *Server) handleGroupRequests(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Ungültige ID.")
 		return
 	}
+	lang := langOf(w)
 	s.handle(w, r, "ad anfragen", func(ctx context.Context, tx pgx.Tx) (int, any, error) {
 		rows, err := tx.Query(ctx, `SELECT id::text, sicht, gruppe_dn, gruppe_guid, konto_dn, konto_guid, konto_name, daten, status,
 			beantragt_von, beantragt_am, entschieden_von, entschieden_am, ergebnis, besitzer FROM openexclusa.ad_gruppen_anfragen_liste($1)`, tenant)
@@ -279,6 +281,10 @@ func (s *Server) handleGroupRequests(w http.ResponseWriter, r *http.Request) {
 				return 0, nil, err
 			}
 			x.GroupID, x.AccountID = ad.GUIDString(g), ad.GUIDString(k)
+			// Fehlertexte in der Sprache der Oberfläche.
+			if f, ok := x.Result["fehler"].(string); ok {
+				x.Result["fehler"] = i18n.Meldung(lang, f)
+			}
 			out = append(out, x)
 		}
 		return http.StatusOK, map[string]any{"anfragen": out}, rows.Err()

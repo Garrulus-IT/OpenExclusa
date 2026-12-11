@@ -21,6 +21,8 @@ Die Klick-Demo ist das echte OpenExclusa im Browser, kein Nachbau:
   warum. Leere und ungenutzte Gruppen sind gekennzeichnet.
 - **Besitzer:** Eva Fuchs besitzt die Gruppe „CRM Benutzer“. Sam Service hat Lea Amsel dafür angefragt; Eva stimmt unter
   „Anträge“ zu, dann nimmt OpenExclusa Lea im Namen von Sam auf.
+- **Rezertifizierung:** Die Runde „Quartal 4“ läuft. Eva Fuchs entscheidet unter „Anträge“ je Mitgliedschaft ihres
+  Vertriebs „Behalten“ oder „Entfernen“; Sam Service führt die Entfernungen auf „Heute“ aus.
 - **Befristung:** Beim Hinzufügen einer Gruppe lässt sich ein letzter Tag eintragen; die Befristung steht dann unter
   „Vorgänge“ am Konto.
 - **Import:** Pia Personal (HR) lädt unter Mitteilungen › „Aus Datei“ eine CSV-Datei hoch; die Kennungen „40“
