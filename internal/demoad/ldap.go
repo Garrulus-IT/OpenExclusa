@@ -933,8 +933,11 @@ func (v *Verzeichnis) lege(op *ber.Packet, gebunden *eintrag) error {
 		namen[strings.ToLower(n)] = n
 	}
 	klassen := attrs["objectclass"]
+	if enthaelt(klassen, "group") {
+		return v.legeGruppe(eltern, d.RDNs[0].Attributes[0].Value, attrs)
+	}
 	if !enthaelt(klassen, "user") || enthaelt(klassen, "computer") {
-		return fehler(rcUnwilling, "Demo: nur Benutzerkonten")
+		return fehler(rcUnwilling, "Demo: nur Benutzerkonten und Gruppen")
 	}
 	login := ""
 	if l := attrs["samaccountname"]; len(l) == 1 {
@@ -977,6 +980,31 @@ func (v *Verzeichnis) lege(op *ber.Packet, gebunden *eintrag) error {
 	if e.uac()&uacDisabled == 0 {
 		e.set("userAccountControl", strconv.FormatInt(e.uac()|uacDisabled, 10))
 	}
+	return nil
+}
+
+// legeGruppe: eine leere Gruppe; der Anmeldename ist wie im AD eindeutig.
+func (v *Verzeichnis) legeGruppe(eltern *eintrag, cn string, attrs map[string][]string) error {
+	login := cn
+	if l := attrs["samaccountname"]; len(l) == 1 {
+		login = l[0]
+	}
+	for _, x := range v.alle {
+		if strings.EqualFold(x.get("sAMAccountName"), login) {
+			return fehler(rcExists, "00000524: UpdErr: problem 6005 (ENTRY_EXISTS) sAMAccountName")
+		}
+	}
+	text := ""
+	if b := attrs["description"]; len(b) == 1 {
+		text = b[0]
+	}
+	e := v.gruppe(eltern, cn, 0, text)
+	e.set("sAMAccountName", login)
+	if t := attrs["grouptype"]; len(t) == 1 {
+		e.set("groupType", t[0])
+	}
+	e.set("whenCreated", genTime(v.now()))
+	v.geaendert(e)
 	return nil
 }
 

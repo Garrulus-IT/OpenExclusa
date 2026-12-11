@@ -377,6 +377,48 @@ test("Import aus einer Datei und Weiterleiten an eine Person", async () => {
   assert.equal(danach.vorgang, "bei_leitung");
 });
 
+test("Emil Empfang (eigene Rolle) setzt ein Kennwort, mehr nicht", async () => {
+  await alsPerson("Emil Empfang");
+  const mandant = JSON.parse((await api("GET", "/api/v1/ich")).text).mandanten[0].id;
+  const status = JSON.parse((await api("GET", `/api/v1/ad/${mandant}`)).text);
+  assert.equal(status.rolle, "leser");
+  assert.deepEqual(status.aktionen, ["entsperren", "kennwort"]);
+  const k = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=mira.specht`)).text).konten.find((x) => x.anmeldename === "mira.specht");
+  let r = await api("POST", `/api/v1/ad/${mandant}/konten/${k.id}/kennwort`, { kennwort: "Empfang-setzt-2026!x", wechseln: true });
+  assert.equal(r.status, 200, r.text);
+  for (const [pfad, body] of [["deaktivieren", {}], ["austritt", { grund: "Probe" }], ["gruppen", { gruppe_id: k.id, aktion: "hinzu" }]]) {
+    r = await api("POST", `/api/v1/ad/${mandant}/konten/${k.id}/${pfad}`, body);
+    assert.ok(r.status === 403 || r.status === 404, `${pfad}: ${r.status} ${r.text}`);
+  }
+  // Geschützte Konten bleiben auch für die eigene Rolle tabu.
+  const tom = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=tom.dachs`)).text).konten.find((x) => x.anmeldename === "tom.dachs");
+  r = await api("POST", `/api/v1/ad/${mandant}/konten/${tom.id}/kennwort`, { kennwort: "Empfang-setzt-2026!x" });
+  assert.equal(r.status, 403, r.text);
+  for (const pfad of ["rollen", "berechtigte-gruppen"]) assert.equal((await api("GET", `/api/v1/ad/${mandant}/${pfad}`)).status, 404, pfad);
+  // In der Oberfläche: nur die erlaubten Knöpfe.
+  await p.goto(BASE + "/konten/" + k.id);
+  await p.waitForSelector("button:has-text('Kennwort setzen')", { timeout: 20000 });
+  assert.equal(await p.locator("button", { hasText: /^Deaktivieren$/ }).count(), 0);
+  assert.equal(await p.locator("button", { hasText: /^Austritt$/ }).count(), 0);
+});
+
+test("Alex Admin sieht die eigene Rolle und die Gruppe mit Rolle; OpenExclusa befüllt sie nicht", async () => {
+  await alsPerson("Alex Admin");
+  const mandant = JSON.parse((await api("GET", "/api/v1/ich")).text).mandanten[0].id;
+  const rollen = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/rollen`)).text).rollen;
+  assert.equal(rollen[0].name, "Empfang");
+  assert.ok(rollen[0].personen.some((x) => x.name === "Emil Empfang" && x.quelle === "hand"));
+  const zu = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/berechtigte-gruppen`)).text).gruppen;
+  assert.ok(zu.some((g) => /^CN=OE-Empfang,/.test(g.gruppe_dn) && g.eigene_rolle === "Empfang"), JSON.stringify(zu));
+  const gruppe = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/schutz/suche?q=OE-Empfang`)).text).objekte.find((o) => o.art === "gruppe");
+  const k = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=mira.specht`)).text).konten.find((x) => x.anmeldename === "mira.specht");
+  const r = await api("POST", `/api/v1/ad/${mandant}/konten/${k.id}/gruppen`, { gruppe_id: gruppe.id, aktion: "hinzu" });
+  assert.equal(r.status, 403, r.text);
+  await p.goto(BASE + "/verwaltung/ad");
+  await p.waitForSelector("#rollen h3:has-text('Empfang')", { timeout: 20000 });
+  await p.waitForSelector("#berechtigte-gruppen td:has-text('OE-Empfang')");
+});
+
 test("Zurücksetzen: frischer Stand", async () => {
   p.once("dialog", (d) => d.accept());
   await p.locator("#oc-demo button", { hasText: "Zurücksetzen" }).click();

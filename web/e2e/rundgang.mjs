@@ -120,6 +120,13 @@ if (process.env.OE_AD) {
       const o = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/schutz/suche?q=${encodeURIComponent(q)}`)).text).objekte?.[0];
       if (o) await api("POST", `/api/v1/ad/${mandant}/schutz`, { objekt_id: o.id, grund });
     }
+    // Eigene Rolle, eine hier angelegte Gruppe und ihre Zuordnung zur Rolle.
+    const rolle = JSON.parse((await api("POST", `/api/v1/ad/${mandant}/rollen`, {
+      name: "Empfang", beschreibung: "Entsperren und Kennwort setzen für die Verwaltung", aktionen: ["entsperren", "kennwort"], ou_ids: [ou("OU=Test,")],
+    })).text).id;
+    await api("POST", `/api/v1/ad/${mandant}/gruppen`, { ou_id: ou("OU=Gruppen,"), name: "OE-Empfang", beschreibung: "Empfang, darf entsperren" });
+    const neu = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/gruppen`)).text).gruppen.find((x) => x.name === "OE-Empfang")?.id;
+    if (rolle && neu) await api("POST", `/api/v1/ad/${mandant}/berechtigte-gruppen`, { gruppe_id: neu, eigene_rolle_id: rolle });
     // Import: eine Kennung und eine Mitteilung für eine Einheit ohne Leitung.
     await api("POST", `/api/v1/mitteilungen/${mandant}/kennungen`, { kennung: "40", einheit_id: ou("OU=Abteilung A,") });
     await api("POST", `/api/v1/mitteilungen/${mandant}`, { daten: { vorname: "Ole", nachname: "Ohne", beginn: "2027-03-01" }, einheit_id: ou("OU=Zweite,") });
@@ -135,7 +142,7 @@ const kontoEva = process.env.OE_AD ? (JSON.parse((await api("GET", `/api/v1/ad/$
 const vorgang = (JSON.parse((await api("GET", `/api/v1/antraege/${mandant}`)).text).antraege ?? []).find((a) => a.mitteilung_id)?.id;
 const seiten = (
   (process.env.OE_SEITEN ??
-    "/,/konten," + (kontoEva ? "/konten/" + kontoEva + "," : "") + "/eintritt,/organisation,/mitteilungen,/mitteilungen#import,/mitteilungen#maske,/mitteilungen#person,/antraege,/protokolle,/verwaltung/ad,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber") +
+    "/,/konten," + (kontoEva ? "/konten/" + kontoEva + "," : "") + "/eintritt,/organisation,/mitteilungen,/mitteilungen#import,/mitteilungen#maske,/mitteilungen#person,/antraege,/protokolle,/verwaltung/ad,/verwaltung/ad#rollen,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber") +
   (vorgang ? ",/antraege/" + vorgang : "")
 )
   .split(",")
@@ -173,9 +180,20 @@ for (const breite of [1360, 390]) {
           await page.locator(".person-suche button.knopf").click();
           await page.waitForTimeout(400);
         }
+      } else if (zustand === "rollen") {
+        await page.locator("#rollen > button.knopf").click();
+        await page.fill("#rollen form input", "Personalbüro");
+        await page.locator("#rollen form input[type=checkbox]").first().check();
       }
       const name = `${s.replace(/[\/#]/g, "_") || "_start"}-${thema}-${breite}`;
       await page.screenshot({ path: `${aus}/${name}.png`, fullPage: true });
+      if (zustand === "rollen") {
+        for (const teil of ["rollen", "gruppe-anlegen", "berechtigte-gruppen"]) {
+          const el = page.locator("#" + teil);
+          if (await el.count()) await el.screenshot({ path: `${aus}/${name}-${teil}.png` });
+          else befunde.push(`${name}: Abschnitt ${teil} fehlt`);
+        }
+      }
       const quer = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       if (quer > 1) befunde.push(`${name}: Querscrollen ${quer} px`);
       await page.evaluate(axe);

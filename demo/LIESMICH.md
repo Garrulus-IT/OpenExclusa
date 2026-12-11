@@ -14,6 +14,9 @@ Die Klick-Demo ist das echte OpenExclusa im Browser, kein Nachbau:
   `pruefen.test.mjs`). Der Server spricht es über dieselben Wege an wie ein
   echtes AD (`internal/ad`, `internal/verzeichnis`); nur das Wählen ins Netz ist ersetzt. Sein Stand liegt in der
   Datenbank (Tabelle `demo.verzeichnis`) und bleibt mit ihr erhalten.
+- **Eigene Rolle:** Emil Empfang hat die Rolle Leser und dazu die eigene Rolle „Empfang“: entsperren und Kennwort
+  setzen, sonst nichts. Die Gruppe „OE-Empfang“ ist aus OpenExclusa angelegt und derselben Rolle zugeordnet; seitdem
+  nimmt OpenExclusa dort niemanden mehr auf.
 - **Import:** Pia Personal (HR) lädt unter Mitteilungen › „Aus Datei“ eine CSV-Datei hoch; die Kennungen „40“
   (Vertrieb) und „T-10“ (Technik) führen zur Einheit. Für die Technik ist keine Leitung eingetragen: Die Mitteilung
   dazu liegt unter „Zu klären“, Sam Service kann sie an eine Person weiterleiten.
@@ -34,7 +37,7 @@ Braucht Go und Node wie das Programm. Ablauf:
 1. Die Oberfläche wird gebaut.
 2. Das Programm (für diesen Rechner) migriert eine PGlite-Datenbank über einen lokalen Socket und richtet sie ein (Hauptmandant „Beispiel GmbH“, Alex Admin als Betreiber).
 3. `openexclusa-demo anlegen` erzeugt das Beispiel-AD und seine Zertifikate; der Stand kommt in `demo.verzeichnis`.
-4. `openexclusa-demo starten` ist der Server der Demo mit HTTP statt Service Worker. Über die API entstehen die Personen (Alex Admin, Sam Service, Robin Prüfer, Eva Fuchs, alle mit zweitem Faktor), die Anbindung, Freigaben, Vorlagen (eine mit späterem Stichtag), eine Leitung, Vier-Augen für Austritte, ein Dienstleister, zwei Funktionspostfächer, ein Antrag, ein geplanter Wechsel und ein Austritt, der auf die zweite Person wartet. Daten relativ zum Tag des Baus.
+4. `openexclusa-demo starten` ist der Server der Demo mit HTTP statt Service Worker. Über die API entstehen die Personen (Alex Admin, Sam Service, Robin Prüfer, Eva Fuchs, Pia Personal, Emil Empfang, alle mit zweitem Faktor), die Anbindung, Freigaben, Vorlagen (eine mit späterem Stichtag), eine Leitung, Vier-Augen für Austritte, ein Dienstleister, zwei Funktionspostfächer, ein Antrag, ein geplanter Wechsel und ein Austritt, der auf die zweite Person wartet. Daten relativ zum Tag des Baus.
 5. Der Stand der Datenbank wird gespeichert (`_demo/daten.tar.gz`), dazu kommen der Server als WebAssembly, PGlite und der Service Worker.
 
 Ergebnis in `demo/ausgabe/`, etwa 14 MB. Die großen Dateien liegen schon gepackt vor, der Service Worker entpackt sie

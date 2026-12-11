@@ -19,6 +19,21 @@ operation are covered in `installation.md` and `betrieb.md` (German).
 Roles apply to a tenant and everything below it. Assign them under Administration › Accounts or through a directory
 group (Administration › Directory, group → role). Admins and managers sign in with a second factor.
 
+### Custom roles
+
+The gap between reader and manager is often too wide: the front desk should unlock accounts but not create them. An
+admin creates a named role under Administration › Active Directory › Custom roles and ticks what it may do: unlock,
+set password, disable, enable, edit details, set expiry date, change groups. Optionally it applies only in some of
+the organisational units released for "change".
+
+- A custom role is always "reader plus a selection". It can never do more than a manager. Creating accounts, moves
+  and leavers stay with managers and admins.
+- Protection applies unchanged: protected accounts, privileged groups and groups with a role are off limits for
+  custom roles too. Four eyes and throttling apply as well; only managers and admins can confirm a request.
+- Assigning: by hand to a person with the reader role (not to yourself, not to managers or admins) or through a
+  directory group (see "Groups with a role").
+- People with a custom role only see the buttons it allows on an account. The server checks the same again.
+
 ## Installing
 
 `apt install ./openexclusa_<version>_amd64.deb` sets everything up and prints a link. Open it in the browser: main
@@ -62,6 +77,14 @@ and the key itself. Details and offline operation in `deploy/docker/LIESMICH.md`
     reveal this right), as is an OU without accounts.
 12. **Connections** (Administration › Active Directory, admins only): enter the DMS and ticket system
     (OpenPforte) and test them with "Test connection". See "Records, DMS and ticket system".
+13. **Create groups** (admins only): create a new, empty security group or distribution list in an OU released for
+    "change". The name starts with a configurable prefix (default `OE-`). The service account needs the right to
+    create groups in that OU: `tools/ad/rechte-delegieren.ps1 -Modus GruppenAnlegen`; the rights check shows whether
+    it is present. OpenExclusa cannot delete groups.
+14. **Groups with a role** (admins only): map a directory group to a built-in or custom role. Members get the role at
+    their next sign-in. **From the moment of mapping OpenExclusa no longer changes the members of this group**, and
+    its members are protected accounts: whoever should get the role is added in AD itself. Otherwise someone with
+    the right "change groups" could give themselves rights.
 
 ## Everyday work
 
@@ -352,6 +375,7 @@ after it has been corrected. It writes mail addresses only from the mail domains
 `ad.konto.wechsel`, `ad.konto.austritt` (also automatic, in the name of the planning person),
 `ad.vorgang.geplant|abgebrochen`, `ad.konto.fehlgeschlagen.*` (with the reason, also when the protection refuses),
 `ad.schutz.eingetragen|entfernt`, `ad.maildomaene.eingetragen|entfernt`, `ad.freigabe.warnung_bestaetigt`,
+`ad.rolle.angelegt|geaendert|entfernt|zugewiesen|entzogen`, `ad.gruppe.angelegt|fehlgeschlagen|berechtigt|entzogen|praefix`,
 `ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`,
 `ad.drosselung`, `ad.sicherheit.geaendert`, `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`,
 `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`, `ad.konten.export`,

@@ -18,6 +18,7 @@ import { DienstleisterVerwaltung, OffeneAuftraege, PostfachZugriff } from "./Auf
 import { Personenakte } from "./Personenakte";
 import { AnbindungenVerwaltung, KontoProtokolle } from "./Protokolle";
 import { MailDomaenen, SchutzEinstellungen } from "./Schutz";
+import { RollenUndGruppen } from "./Rollen";
 import { useFrage, useMeldung } from "./Verwaltung";
 
 export interface AdKonto {
@@ -64,6 +65,9 @@ export interface Freigabe {
 
 interface AdStatus {
   rolle: "admin" | "verwalter" | "leser";
+  /** Aktionen einer eigenen Rolle (nur bei „leser“). */
+  aktionen?: string[] | null;
+  eigene_rollen?: string[] | null;
   anbindung?: { id: string; name: string; adresse: string; basis: string; dienstkonto: string };
   freigaben: Freigabe[];
   verbunden: boolean;
@@ -450,7 +454,7 @@ export function Einmal({ kennwort, t, onZu }: { kennwort: string; t: T; onZu: ()
 function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string; onGeaendert: () => void }) {
   const t = useT();
   const sprache = useTexte().sprache;
-  const [d, setD] = useState<{ konto: AdKonto; darf_aendern: boolean; grund: string; rolle?: string } | null>(null);
+  const [d, setD] = useState<{ konto: AdKonto; darf_aendern: boolean; grund: string; rolle?: string; aktionen?: string[] | null } | null>(null);
   const [kennwort, setKennwort] = useState("");
   const [grund, setGrund] = useState("");
   const [pw, setPw] = useState<{ wert: string; wechseln: boolean } | null>(null);
@@ -465,12 +469,12 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
   const [neueGruppe, setNeueGruppe] = useState("");
   const [verlauf, setVerlauf] = useState<{ zeit: string; aktion: string; wer: string; details: Record<string, unknown> }[] | null>(null);
   const laden = useCallback(async () => {
-    const r = await api<{ konto: AdKonto; darf_aendern: boolean; grund: string; rolle?: string }>("GET", `/api/v1/ad/${mandant}/konten/${id}`);
+    const r = await api<{ konto: AdKonto; darf_aendern: boolean; grund: string; rolle?: string; aktionen?: string[] | null }>("GET", `/api/v1/ad/${mandant}/konten/${id}`);
     setD(r);
     const k = r.konto;
     setFelder({ titel: k.titel ?? "", abteilung: k.abteilung ?? "", telefon: k.telefon ?? "", mobil: k.mobil ?? "", mail: k.mail ?? "", buero: k.buero ?? "", beschreibung: k.beschreibung ?? "" });
     setAblauf(k.laeuft_ab ? new Date(new Date(k.laeuft_ab).getTime() - 1).toLocaleDateString("sv-SE", { timeZone: "Europe/Berlin" }) : "");
-    if (r.darf_aendern) {
+    if (r.darf_aendern && (!r.aktionen || r.aktionen.includes("gruppe"))) {
       api<{ gruppen: Gruppe[] }>("GET", `/api/v1/ad/${mandant}/gruppen`)
         .then((g) => setGruppen(g.gruppen))
         .catch(() => setGruppen([]));
@@ -517,6 +521,10 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
     }, ok);
   if (!d) return <section className="panel detail">{anzeige ?? <p>{t("verw.laedt")}</p>}</section>;
   const k = d.konto;
+  // Eigene Rolle: nur ihre Aktionen. Feste Rollen (aktionen leer) dürfen alles, was das Konto zulässt.
+  const eigene = d.aktionen && d.aktionen.length > 0 ? d.aktionen : null;
+  const kann = (a: string) => d.darf_aendern && (!d.aktionen || d.aktionen.includes(a));
+  const voll = d.darf_aendern && !d.aktionen;
   const zeile = (label: string, wert: ReactNode) =>
     wert ? (
       <div className="dl-paar">
@@ -569,7 +577,7 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
           return (
             <li key={g} title={g}>
               {rdn(g)}
-              {d.darf_aendern && frei && (
+              {kann("gruppe") && frei && (
                 <button
                   type="button"
                   className="mini"
@@ -583,7 +591,7 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
           );
         })}
       </ul>
-      {d.darf_aendern && gruppen.length > 0 && (
+      {kann("gruppe") && gruppen.length > 0 && (
         <div className="reihe">
           <select aria-label={t("ad.gruppe_hinzu")} value={neueGruppe} onChange={(e) => setNeueGruppe(e.target.value)}>
             <option value="">{t("ad.gruppe_waehlen")}</option>
@@ -615,19 +623,22 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
             <input type="text" value={grund} maxLength={300} onChange={(e) => setGrund(e.target.value)} placeholder={t("ad.grund_platzhalter")} />
           </label>
           <div className="reihe">
-            {k.gesperrt && (
+            {k.gesperrt && kann("entsperren") && (
               <button type="button" className="knopf voll" onClick={() => aktion("entsperren", {}, t("ad.ok_entsperrt"))}>
                 {t("ad.entsperren")}
               </button>
             )}
-            <button type="button" className="knopf" onClick={() => setPw({ wert: "", wechseln: true })}>
-              {t("ad.kennwort_setzen")}
-            </button>
-            {k.deaktiviert ? (
+            {kann("kennwort") && (
+              <button type="button" className="knopf" onClick={() => setPw({ wert: "", wechseln: true })}>
+                {t("ad.kennwort_setzen")}
+              </button>
+            )}
+            {k.deaktiviert && kann("aktivieren") && (
               <button type="button" className="knopf" onClick={() => aktion("aktivieren", {}, t("ad.ok_aktiviert"))}>
                 {t("ad.aktivieren")}
               </button>
-            ) : (
+            )}
+            {!k.deaktiviert && kann("deaktivieren") && (
               <button
                 type="button"
                 className="knopf gefahr"
@@ -638,22 +649,31 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
             )}
           </div>
           <div className="reihe">
-            <button type="button" className="klein" onClick={() => setOffen(offen === "bearbeiten" ? "" : "bearbeiten")}>
-              {t("ad.bearbeiten")}
-            </button>
-            <button type="button" className="klein" onClick={() => setOffen(offen === "ablauf" ? "" : "ablauf")}>
-              {t("ad.ablauf_setzen")}
-            </button>
-            <button type="button" className="klein" onClick={() => navigiere("/eintritt?wie=" + k.id)}>
-              {t("ad.wie_dieses")}
-            </button>
-            <button type="button" className="klein" onClick={() => setOffen(offen === "wechsel" ? "" : "wechsel")}>
-              {t("leben.wechsel")}
-            </button>
-            <button type="button" className="klein gefahr" onClick={() => setOffen(offen === "austritt" ? "" : "austritt")}>
-              {t("ad.austritt")}
-            </button>
+            {kann("angaben") && (
+              <button type="button" className="klein" onClick={() => setOffen(offen === "bearbeiten" ? "" : "bearbeiten")}>
+                {t("ad.bearbeiten")}
+              </button>
+            )}
+            {kann("ablauf") && (
+              <button type="button" className="klein" onClick={() => setOffen(offen === "ablauf" ? "" : "ablauf")}>
+                {t("ad.ablauf_setzen")}
+              </button>
+            )}
+            {voll && (
+              <>
+                <button type="button" className="klein" onClick={() => navigiere("/eintritt?wie=" + k.id)}>
+                  {t("ad.wie_dieses")}
+                </button>
+                <button type="button" className="klein" onClick={() => setOffen(offen === "wechsel" ? "" : "wechsel")}>
+                  {t("leben.wechsel")}
+                </button>
+                <button type="button" className="klein gefahr" onClick={() => setOffen(offen === "austritt" ? "" : "austritt")}>
+                  {t("ad.austritt")}
+                </button>
+              </>
+            )}
           </div>
+          {eigene && <p className="leise">{t("rollen.konto_hinweis", eigene.map((a) => t("rollen.a_" + a)).join(", "))}</p>}
           {offen === "wechsel" && (
             <WechselFormular
               mandant={mandant}
@@ -748,8 +768,8 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
               </div>
             </form>
           )}
-          <Vorgaenge mandant={mandant} kontoId={k.id} darf={d.darf_aendern} stand={vorgangStand} />
-          <PostfachZugriff mandant={mandant} konto={k} darf={d.darf_aendern} onGeaendert={() => void ausfuehren(laden)} />
+          <Vorgaenge mandant={mandant} kontoId={k.id} darf={voll} stand={vorgangStand} />
+          <PostfachZugriff mandant={mandant} konto={k} darf={voll} onGeaendert={() => void ausfuehren(laden)} />
           <KontoProtokolle mandant={mandant} kontoId={k.id} stand={vorgangStand} />
           {(d.rolle === "admin" || d.rolle === "verwalter") && <Personenakte key={k.id} mandant={mandant} kontoId={k.id} />}
           {pw && (
@@ -1094,7 +1114,12 @@ export function Eintritt({ mandant }: { mandant: string }) {
   return (
     <div className="seite">
       <Einrichten status={status} t={t} />
-      {status.rolle === "leser" && <p className="hinweis-text">{t("ad.nur_lesen")}</p>}
+      {status.rolle === "leser" &&
+        (status.aktionen?.length ? (
+          <p className="hinweis-text">{t("rollen.status_hinweis", (status.eigene_rollen ?? []).join(", "), status.aktionen.map((x) => t("rollen.a_" + x)).join(", "))}</p>
+        ) : (
+          <p className="hinweis-text">{t("ad.nur_lesen")}</p>
+        ))}
       {ergebnis && (
         <section className="panel">
           <h2>{t("ad.angelegt_titel", ergebnis.konto.name)}</h2>
@@ -1633,6 +1658,7 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
 
       {status.anbindung && status.rolle !== "leser" && <SchutzEinstellungen mandant={mandant} />}
       {status.anbindung && status.rolle !== "leser" && <MailDomaenen mandant={mandant} verbunden={!!status.verbunden} />}
+      {status.anbindung && status.rolle === "admin" && <RollenUndGruppen mandant={mandant} freigaben={status.freigaben} verbunden={!!status.verbunden} />}
 
       {status.anbindung && ous && <Vorlagen mandant={mandant} ous={ous} freigaben={status.freigaben} />}
       {status.anbindung && <Namensregel mandant={mandant} />}

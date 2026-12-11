@@ -181,6 +181,7 @@ const PERSONEN = [
   { email: "robin.pruefer@beispiel.example", name: "Robin Prüfer", rolle: "Verwalter, bestätigt Austritte (Vier-Augen)", role: "manager, confirms exits (four eyes)", recht: "verwalter" },
   { email: "eva.fuchs@beispiel.example", name: "Eva Fuchs", rolle: "Leitung Vertrieb: stellt Anträge", role: "head of sales: files requests", recht: "antrag" },
   { email: "pia.personal@beispiel.example", name: "Pia Personal", rolle: "HR: meldet Einstellungen", role: "HR: reports new employees", recht: "personal" },
+  { email: "emil.empfang@beispiel.example", name: "Emil Empfang", rolle: "Empfang (eigene Rolle): nur entsperren und Kennwort setzen", role: "front desk (custom role): unlock and set passwords only", recht: "leser" },
 ];
 
 function tag(n) {
@@ -230,6 +231,15 @@ async function personen(basis, ad) {
   // Schutzliste: das Sammelkonto am Terminal der Werkstatt.
   const terminal = (await admin.rufe("GET", `/api/v1/ad/${mandant}/schutz/suche?q=werkstatt-pc`)).objekte.find((o) => o.art === "konto");
   await admin.rufe("POST", `/api/v1/ad/${mandant}/schutz`, { objekt_id: terminal.id, grund: "Sammelkonto am Terminal: Kennwort nur vor Ort durch die Technik" });
+
+  // Eigene Rolle für den Empfang, von Hand an Emil; dazu eine hier angelegte
+  // Gruppe, deren Mitglieder dieselbe Rolle bei der Anmeldung bekommen.
+  const empfang = await admin.rufe("POST", `/api/v1/ad/${mandant}/rollen`, {
+    name: "Empfang", beschreibung: "Entsperren und Kennwort setzen, sonst nur ansehen", aktionen: ["entsperren", "kennwort"], ou_ids: [],
+  });
+  await admin.rufe("POST", `/api/v1/ad/${mandant}/rollen/${empfang.id}/personen`, { person_id: ids["emil.empfang@beispiel.example"] });
+  const neueGruppe = await admin.rufe("POST", `/api/v1/ad/${mandant}/gruppen`, { ou_id: ou(ad.ous.gruppen), name: "OE-Empfang", beschreibung: "Empfang: darf in OpenExclusa entsperren" });
+  await admin.rufe("POST", `/api/v1/ad/${mandant}/berechtigte-gruppen`, { gruppe_id: neueGruppe.id, eigene_rolle_id: empfang.id });
 
   log("Vorlagen, Leitung, Namensregel, Sicherheit, Dienstleister, Postfächer");
   const alle = g("Alle Mitarbeitenden");

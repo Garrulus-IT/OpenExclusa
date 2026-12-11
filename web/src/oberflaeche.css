@@ -3461,3 +3461,75 @@ fieldset.wahl-gruppe legend {
   width: auto;
   min-width: 0;
 }
+
+/* Eigene Rollen, Gruppen anlegen, berechtigte Gruppen */
+.rollen-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--a2);
+}
+.rollen-liste:not(:empty) {
+  margin-bottom: var(--a3);
+}
+.rollen-angaben {
+  display: grid;
+  grid-template-columns: minmax(7rem, max-content) 1fr;
+  gap: var(--a1) var(--a3);
+  margin: var(--a2) 0;
+}
+.rollen-angaben dt {
+  color: var(--leise);
+}
+.rollen-angaben dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.rollen-personen {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--a1);
+}
+.rollen-personen li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--a1) var(--a2);
+}
+.rollen-wahl {
+  border: 0;
+  margin: var(--a2) 0;
+  padding: 0;
+  min-width: 0;
+}
+.rollen-wahl legend {
+  font-weight: 600;
+  padding: 0;
+}
+.rollen-wahl .haken-feld {
+  margin: var(--a1) 0;
+}
+.reihe.unten {
+  align-items: flex-end;
+}
+.rollen-schutz .zeichen {
+  display: inline-block;
+  margin-right: 0.25em;
+  width: 0.9em;
+  height: 0.9em;
+  fill: currentColor;
+  vertical-align: -0.05em;
+}
+@media (max-width: 520px) {
+  .rollen-angaben {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .rollen-angaben dd {
+    margin-bottom: var(--a2);
+  }
+}

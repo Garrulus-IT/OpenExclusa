@@ -19,6 +19,21 @@ in `installation.md` und `betrieb.md`.
 Rollen gelten für einen Mandanten und alles darunter. Vergeben unter Verwaltung › Konten oder über eine Gruppe im
 Verzeichnis (Verwaltung › Verzeichnis, Gruppe → Rolle). Admins und Verwalter melden sich mit zweitem Faktor an.
 
+### Eigene Rollen
+
+Zwischen Leser und Verwalter liegt oft zu viel: Der Empfang soll entsperren können, aber keine Konten anlegen. Dafür
+legt ein Admin unter Verwaltung › Active Directory › Eigene Rollen eine Rolle mit Namen an und kreuzt an, was sie
+darf: entsperren, Kennwort setzen, deaktivieren, aktivieren, Angaben pflegen, Ablaufdatum setzen, Gruppen ändern.
+Auf Wunsch gilt sie nur in einem Teil der Organisationseinheiten mit Freigabe „Ändern“.
+
+- Eine eigene Rolle ist immer „Leser plus Auswahl“. Sie kann nie mehr als ein Verwalter. Konten anlegen, Wechsel und
+  Austritt bleiben bei Verwaltern und Admins.
+- Der Schutz gilt unverändert: geschützte Konten, privilegierte Gruppen und Gruppen mit Rolle fasst auch eine eigene
+  Rolle nicht an. Vier-Augen und Drosselung gelten ebenso; bestätigen können eine Anfrage nur Verwalter und Admins.
+- Zuweisen: von Hand an eine Person mit der Rolle Leser (nicht an sich selbst, nicht an Verwalter oder Admins) oder
+  über eine Gruppe im Verzeichnis (siehe „Gruppen mit Rolle“).
+- Wer eine eigene Rolle hat, sieht am Konto nur die Knöpfe, die sie erlaubt. Der Server prüft dasselbe noch einmal.
+
 ## Installieren
 
 `apt install ./openexclusa_<version>_amd64.deb` richtet alles selbst ein und gibt einen Link aus. Im Browser öffnen:
@@ -62,6 +77,14 @@ und Schlüssel erzeugt es selbst. Einzelheiten und Betrieb ohne Internet in `dep
     dieses Recht nicht), ebenso bei OUs ohne Konten.
 12. **Anbindungen** (Verwaltung › Active Directory, nur Admins): DMS und Ticketsystem (OpenPforte)
     eintragen und mit „Verbindung prüfen“ testen. Siehe „Protokolle, DMS und Ticketsystem“.
+13. **Gruppen anlegen** (nur Admins): eine neue, leere Sicherheitsgruppe oder einen Verteiler in einer OU mit Freigabe
+    „Ändern“ anlegen. Der Name beginnt mit einem einstellbaren Präfix (ab Werk `OE-`). Das Dienstkonto braucht dafür
+    das Recht, in dieser OU Gruppen anzulegen: `tools/ad/rechte-delegieren.ps1 -Modus GruppenAnlegen`; die
+    Rechteprüfung zeigt, ob es da ist. Löschen kann OpenExclusa Gruppen nicht.
+14. **Gruppen mit Rolle** (nur Admins): eine Gruppe aus dem Verzeichnis einer festen oder eigenen Rolle zuordnen. Wer
+    Mitglied ist, bekommt die Rolle bei der nächsten Anmeldung. **Ab der Zuordnung ändert OpenExclusa die Mitglieder
+    dieser Gruppe nicht mehr**, und ihre Mitglieder sind geschützte Konten: Wer die Rolle bekommen soll, wird im AD
+    selbst aufgenommen. Sonst könnte sich jemand mit dem Recht „Gruppen ändern“ selbst Rechte geben.
 
 ## Alltag
 
@@ -366,6 +389,7 @@ Mail-Domänen der Anbindung.
 `ad.konto.wechsel`, `ad.konto.austritt` (auch automatisch, im Namen der planenden Person), `ad.vorgang.geplant|abgebrochen`,
 `ad.konto.fehlgeschlagen.*` (mit Grund, auch wenn der Schutz ablehnt), `ad.schutz.eingetragen|entfernt`,
 `ad.maildomaene.eingetragen|entfernt`, `ad.freigabe.warnung_bestaetigt`,
+`ad.rolle.angelegt|geaendert|entfernt|zugewiesen|entzogen`, `ad.gruppe.angelegt|fehlgeschlagen|berechtigt|entzogen|praefix`,
 `ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`, `ad.drosselung`, `ad.sicherheit.geaendert`,
 `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`, `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`,
 `ad.konten.export`, `antrag.gestellt|bei_leitung|offen|rueckfrage|angenommen|erledigt|abgelehnt|zurueckgezogen|weitergeleitet|eskaliert`,

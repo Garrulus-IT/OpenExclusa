@@ -429,6 +429,49 @@ func TestGruppeNachNamen(t *testing.T) {
 	}
 }
 
+// Gruppen anlegen: in einer delegierten OU, nie mit einem Namen, der Rechte
+// trägt, nie doppelt; die neue Gruppe ist eine gewöhnliche, vergebbare Gruppe.
+func TestGruppeAnlegen(t *testing.T) {
+	v, b := NeuesBeispiel("Dienst-Kennwort-2026!")
+	d, _ := verbinden(t, v, b)
+	ou, err := d.ByGUIDDN(v.DN("Gruppen"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Domain Admins", "Domänen-Admins", "DnsAdmins", "Administrators", "OE-a,CN=x", " OE-a", "OE-a.", ""} {
+		if _, err := d.CreateGroup(ou, name, "", ad.GroupSecurity); !errors.Is(err, ad.ErrGroupName) {
+			t.Errorf("Name %q: %v", name, err)
+		}
+	}
+	if _, err := d.CreateGroup(ou, "OE-Probe", "", "universal"); err == nil {
+		t.Error("unbekannte Art angenommen")
+	}
+	g, err := d.CreateGroup(ou, "OE-Probe", "zum Testen", ad.GroupSecurity)
+	if err != nil || g.GUID == "" || !strings.HasPrefix(g.DN, "CN=OE-Probe,") {
+		t.Fatalf("anlegen: %+v %v", g, err)
+	}
+	if _, err := d.CreateGroup(ou, "oe-probe", "", ad.GroupDistribution); !errors.Is(err, ad.ErrGroupExists) {
+		t.Errorf("doppelt: %v", err)
+	}
+	if _, err := d.CreateGroup(ou, "Drucker 1. OG", "", ad.GroupSecurity); !errors.Is(err, ad.ErrGroupExists) {
+		t.Errorf("Name einer vorhandenen Gruppe: %v", err)
+	}
+	guid, err := d.ByGUIDDN(g.DN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.Permit(ad.Grant, nil, guid); err != nil {
+		t.Errorf("neue Gruppe nicht vergebbar: %v", err)
+	}
+	// Außerhalb der delegierten OUs lehnt das Verzeichnis ab.
+	fremd, err := d.ByGUIDDN(v.DN("Admins"))
+	if err == nil {
+		if _, err := d.CreateGroup(fremd, "OE-Fremd", "", ad.GroupSecurity); err == nil {
+			t.Error("Gruppe außerhalb der delegierten OUs angelegt")
+		}
+	}
+}
+
 // Jede Änderung im Paket ad fragt den Schutz selbst, unmittelbar vor dem
 // Schreiben: geprüft an einem Mitglied einer Gruppe mit Rechten in
 // OpenExclusa, ohne dass ein Aufrufer vorher prüft.
