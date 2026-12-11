@@ -702,3 +702,65 @@ func freigabeID(t *testing.T, f *fixture, tenant, ou string) string {
 	}
 	return id
 }
+
+// Entfernen ist nicht harmlos: Aus „Protected Users“ nimmt OpenExclusa
+// niemanden, auch nicht beim Austritt. Die Mitgliedschaft allein macht das
+// Konto aber nicht zu einem geschützten Konto.
+func (f *fixture) probeEntfernen(t *testing.T, env, base string, ous, groups map[string]string) {
+	ctx := context.Background()
+	p := strings.Split(env, "|")
+	tenant := f.tenants["IT"]
+	admin, verw := f.login("A"), f.login("V")
+	pu, puDN := adObjekt(t, p, "(&(objectClass=group)(cn=Protected Users))")
+	paul, _ := adObjekt(t, p, "(sAMAccountName=paul.protected)")
+	users, _ := adObjekt(t, p, "(&(objectClass=container)(cn=Users)(isCriticalSystemObject=TRUE))")
+	if pu == "" || paul == "" {
+		t.Skip("Test-AD ohne Konto in Protected Users (tools/testad/einrichten.sh neu laufen lassen)")
+	}
+	// Die Gruppe liegt in CN=Users: zum Ändern freigeben, damit die Prüfung
+	// des Bereichs nicht vor dem Schutz greift.
+	if code, b := admin.do(http.MethodPost, base+"/freigaben", map[string]any{"ou_id": users, "modus": "schreiben", "bestaetigt": true}); code != http.StatusCreated {
+		t.Fatalf("CN=Users freigeben: %d %s", code, b)
+	}
+	t.Cleanup(func() {
+		raw, _ := ad.ParseGUID(users)
+		f.exec(ctx, `DELETE FROM openexclusa.ad_freigaben WHERE tenant_id = $1 AND object_guid = $2`, tenant, raw)
+		f.exec(ctx, `DELETE FROM openexclusa.ad_vorgaenge WHERE tenant_id = $1`, tenant)
+	})
+	mitglied := func() bool {
+		_, b := admin.get(base + "/konten/" + paul)
+		return strings.Contains(b, "CN=Protected Users")
+	}
+	if !mitglied() {
+		t.Fatal("paul.protected ist nicht in Protected Users")
+	}
+	if _, b := verw.get(base + "/konten/" + paul); !strings.Contains(b, `"geschuetzt":false`) || !strings.Contains(b, `"darf_aendern":true`) {
+		t.Errorf("Mitgliedschaft in Protected Users macht das Konto geschützt: %s", b)
+	}
+	for _, c := range []*client{verw, admin} {
+		code, b := c.do(http.MethodPost, base+"/konten/"+paul+"/gruppen", map[string]any{"gruppe_id": pu, "aktion": "weg"})
+		if code != http.StatusForbidden || !strings.Contains(b, "entfernt OpenExclusa niemanden") {
+			t.Errorf("Entfernen aus Protected Users (%s): %d %s", c.who, code, b)
+		}
+	}
+	if !mitglied() {
+		t.Fatal("paul.protected ist aus Protected Users entfernt")
+	}
+	// Ein gewöhnliches Konto bleibt änderbar (Entsperren als harmlose Probe).
+	if code, b := verw.do(http.MethodPost, base+"/konten/"+paul+"/entsperren", map[string]any{}); code != http.StatusOK {
+		t.Errorf("Konto in Protected Users entsperren: %d %s", code, b)
+	}
+	// Austritt mit „Gruppen entfernen“: Die Mitgliedschaft bleibt und steht
+	// mit Grund im Ergebnis und im Audit-Log.
+	code, b := verw.do(http.MethodPost, base+"/konten/"+paul+"/austritt", map[string]any{"gruppen_entfernen": true, "grund": "Probe"})
+	if code != http.StatusOK || !strings.Contains(b, "entfernt OpenExclusa niemanden") {
+		t.Errorf("Austritt: %d %s", code, b)
+	}
+	if !mitglied() {
+		t.Error("Austritt hat paul.protected aus Protected Users entfernt")
+	}
+	f.expectAudit(t, "ad.konto.austritt", "paul.protected", puDN)
+	// Für die nächste Probe wieder aktivieren und das Ablaufdatum nehmen.
+	verw.do(http.MethodPost, base+"/konten/"+paul+"/aktivieren", map[string]any{})
+	verw.do(http.MethodPost, base+"/konten/"+paul+"/ablauf", map[string]any{"datum": ""})
+}

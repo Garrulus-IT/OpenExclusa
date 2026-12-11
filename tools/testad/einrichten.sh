@@ -124,6 +124,11 @@ st group addmembers "Netz-Admins" nils.netz
 st group add "Abgleich" --groupou="OU=Gruppen"
 st group addmembers "Abgleich" rudi.gruppe
 
+# Ein gewöhnliches Konto in „Protected Users“: Die Mitgliedschaft schützt das
+# Konto, OpenExclusa darf sie nicht entfernen.
+st user add paul.protected 'Paul!Test-2026-ad' --given-name=Paul --surname=Protected --userou="OU=Test"
+st group addmembers "Protected Users" paul.protected
+
 # max.dachs sperren: lockoutTime direkt setzen (Samba zählt Fehlversuche
 # über LDAP-Binds nicht zuverlässig).
 cat > "$DIR/sperre.ldif" <<LDIF

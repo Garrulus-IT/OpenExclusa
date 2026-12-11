@@ -228,6 +228,8 @@ func adFail(w http.ResponseWriter, where string, err error) {
 		writeError(w, http.StatusForbidden, ad.ErrShieldGroup.Error()+".")
 	case errors.Is(err, ad.ErrShieldOU):
 		writeError(w, http.StatusForbidden, ad.ErrShieldOU.Error()+".")
+	case errors.Is(err, ad.ErrKeepMember):
+		writeError(w, http.StatusForbidden, ad.ErrKeepMember.Error()+".")
 	case errors.Is(err, ad.ErrPrivGroup):
 		writeError(w, http.StatusConflict, ad.ErrPrivGroup.Error()+".")
 	case errors.Is(err, ad.ErrOutside):

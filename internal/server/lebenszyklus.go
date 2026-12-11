@@ -71,6 +71,11 @@ func performExit(c *adContext, a ad.Account, day *time.Time, removeGroups, defer
 				continue
 			}
 			if _, _, err := c.dir.Membership(guid, g, false); err != nil {
+				// Was der Schutz nicht entfernt (etwa „Protected Users“),
+				// bleibt und steht mit dem Grund im Ergebnis.
+				if ad.Denied(err) {
+					gdn += " (" + err.Error() + ")"
+				}
 				res.Failed = append(res.Failed, gdn)
 				continue
 			}

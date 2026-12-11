@@ -23,7 +23,7 @@ func TestRollengruppeVergleich(t *testing.T) {
 
 // Was eine Schutzregel ablehnt, erkennt der Server an Denied (und nur das).
 func TestDenied(t *testing.T) {
-	for _, err := range []error{ErrProtected, ErrPrivGroup, ErrRoleGroup} {
+	for _, err := range []error{ErrProtected, ErrPrivGroup, ErrRoleGroup, ErrShieldGroup, ErrShieldOU, ErrKeepMember} {
 		if !Denied(err) {
 			t.Errorf("%v nicht als Ablehnung erkannt", err)
 		}

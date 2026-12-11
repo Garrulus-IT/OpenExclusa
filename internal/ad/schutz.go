@@ -26,7 +26,9 @@ var (
 	ErrPrivGroup = errors.New("Privilegierte Gruppen ändert OpenExclusa nicht")
 	// Schutzliste der Installation (Verwaltung › Active Directory › Schutz).
 	ErrShieldGroup = errors.New("Die Gruppe steht auf der Schutzliste: OpenExclusa vergibt und entfernt sie nicht")
-	ErrShieldOU    = errors.New("Die Organisationseinheit steht auf der Schutzliste: OpenExclusa legt dort nichts an und verschiebt nichts dorthin")
+	// Gruppen, deren Mitgliedschaft das Konto schützt (Protected Users).
+	ErrKeepMember = errors.New("Aus dieser Gruppe entfernt OpenExclusa niemanden: Die Mitgliedschaft schützt das Konto")
+	ErrShieldOU   = errors.New("Die Organisationseinheit steht auf der Schutzliste: OpenExclusa legt dort nichts an und verschiebt nichts dorthin")
 )
 
 // Policy ist, was die Installation über den Schutz weiß und das Verzeichnis
@@ -124,6 +126,9 @@ func (d *Directory) ShieldedOU(dn string) (bool, error) {
 	_, in := st.inShieldOU(dn)
 	return in, nil
 }
+
+// ridProtectedUsers: „Protected Users“ (S-1-5-21-<Domäne>-525).
+const ridProtectedUsers = 525
 
 // Action ist, was geschehen soll.
 type Action int
@@ -350,6 +355,13 @@ func (d *Directory) groupVerdict(e *ldap.Entry, grant bool) error {
 		}
 	}
 	if !grant {
+		// Entfernen ist nicht von selbst harmlos: Wer ein Konto aus
+		// „Protected Users“ nimmt, nimmt ihm einen Schutz. (Die
+		// Mitgliedschaft allein macht das Konto für OpenExclusa aber nicht
+		// zu einem geschützten Konto.)
+		if rid, ok := sidRID(sid); ok && rid == ridProtectedUsers && !sidIsBuiltin(sid) {
+			return ErrKeepMember
+		}
 		// Entfernen aus einer Gruppe, die nur verschachtelt privilegiert ist,
 		// bleibt möglich: So lässt sich ein Fehlgriff zurücknehmen.
 		return nil
@@ -382,7 +394,7 @@ func (d *Directory) groupVerdict(e *ldap.Entry, grant bool) error {
 //   - account gesetzt: Das Konto muss ein Benutzerkonto und darf nicht
 //     geschützt sein (ErrProtected, der Grund steht im Konto).
 //   - Grant, Revoke: Die Gruppe darf vergeben bzw. entfernt werden
-//     (ErrPrivGroup, ErrRoleGroup, ErrShieldGroup). Ohne account prüft Permit nur die Gruppe
+//     (ErrPrivGroup, ErrRoleGroup, ErrShieldGroup, ErrKeepMember). Ohne account prüft Permit nur die Gruppe
 //     (Auswahl, Katalog, Vorlagen).
 //
 // Zurück kommen das Konto und die Gruppe, wie sie jetzt im Verzeichnis stehen.
@@ -423,7 +435,7 @@ func (d *Directory) Permit(act Action, account, group []byte) (Account, Group, e
 // oder dem Netz).
 func Denied(err error) bool {
 	return errors.Is(err, ErrProtected) || errors.Is(err, ErrPrivGroup) || errors.Is(err, ErrRoleGroup) ||
-		errors.Is(err, ErrShieldGroup) || errors.Is(err, ErrShieldOU)
+		errors.Is(err, ErrShieldGroup) || errors.Is(err, ErrShieldOU) || errors.Is(err, ErrKeepMember)
 }
 
 // Object ist ein Objekt des Verzeichnisses, das auf die Schutzliste kann.

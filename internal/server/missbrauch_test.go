@@ -137,4 +137,7 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 
 	// 7. Freigaben besonderer Orte.
 	t.Run("Freigaben", func(t *testing.T) { f.probeFreigaben(t, env, base, ous, groups) })
+
+	// 8. Entfernen aus Gruppen, die ein Konto schützen.
+	t.Run("Entfernen", func(t *testing.T) { f.probeEntfernen(t, env, base, ous, groups) })
 }
