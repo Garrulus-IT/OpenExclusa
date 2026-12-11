@@ -274,6 +274,26 @@ func (f *fixture) probeRollengruppen(t *testing.T, env, base string, ous, groups
 		t.Errorf("max.dachs ist nach der Freigabe Mitglied: %s", b)
 	}
 
+	// Mit Vier-Augen für Gruppen: Eine neue Anfrage für eine Rollengruppe
+	// entsteht gar nicht erst, der Schutz lehnt vorher ab.
+	if code, b := admin.do(http.MethodPut, base+"/sicherheit", map[string]any{"vier_augen": []string{"gruppe"}, "drossel_minute": 500, "drossel_stunde": 5000}); code != http.StatusNoContent {
+		t.Fatalf("Vier-Augen: %d %s", code, b)
+	}
+	var vorher, nachher int
+	f.owner.QueryRow(ctx, `SELECT count(*) FROM openexclusa.ad_bestaetigungen WHERE tenant_id = $1`, tenant).Scan(&vorher)
+	for name, g := range map[string]string{"direkt": rolle, "verschachtelt": unter} {
+		if code, b := verw.do(http.MethodPost, base+"/konten/"+max+"/gruppen", map[string]any{"gruppe_id": g, "aktion": "hinzu"}); code != http.StatusForbidden {
+			t.Errorf("Vier-Augen-Anfrage für eine Rollengruppe (%s): %d %s", name, code, b)
+		}
+	}
+	f.owner.QueryRow(ctx, `SELECT count(*) FROM openexclusa.ad_bestaetigungen WHERE tenant_id = $1`, tenant).Scan(&nachher)
+	if nachher != vorher {
+		t.Errorf("Anfrage für eine Rollengruppe wartet auf Freigabe: %d statt %d", nachher, vorher)
+	}
+	if code, b := admin.do(http.MethodPut, base+"/sicherheit", map[string]any{"vier_augen": []string{}, "drossel_minute": 500, "drossel_stunde": 5000}); code != http.StatusNoContent {
+		t.Fatalf("Vier-Augen aus: %d %s", code, b)
+	}
+
 	// Positionen einer Mitteilung: Katalog-Eintrag von vorher und ein
 	// Sonderwunsch, dem die IT eine Rollengruppe zuordnen will.
 	f.aufraeumenMitteilungen(t, "IT")

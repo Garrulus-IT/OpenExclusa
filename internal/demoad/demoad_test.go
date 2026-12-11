@@ -428,3 +428,49 @@ func TestGruppeNachNamen(t *testing.T) {
 		t.Errorf("gewöhnliche Gruppe nicht vergebbar: %v", err)
 	}
 }
+
+// Jede Änderung im Paket ad fragt den Schutz selbst, unmittelbar vor dem
+// Schreiben: geprüft an einem Mitglied einer Gruppe mit Rechten in
+// OpenExclusa, ohne dass ein Aufrufer vorher prüft.
+func TestJederWegFragtDenSchutz(t *testing.T) {
+	v, b := NeuesBeispiel("Dienst-Kennwort-2026!")
+	d, _ := verbinden(t, v, b)
+	d.Policy.RoleGroups = []string{v.DN("OpenExclusa-Admins")}
+	d.Policy.MailDomains = []string{b.Suffix}
+	l, err := d.Search([]string{b.Basis}, ad.Filter{Text: "tom.dachs"})
+	if err != nil || len(l) != 1 {
+		t.Fatalf("tom.dachs: %v %d", err, len(l))
+	}
+	tom, _ := ad.ParseGUID(l[0].GUID)
+	vorher, err := d.Account(tom)
+	if err != nil || !vorher.Protected {
+		t.Fatalf("tom.dachs nicht geschützt: %+v %v", vorher, err)
+	}
+	gruppe, err := d.ByGUIDDN(v.DN("Drucker 1. OG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ziel, err := d.ByGUIDDN(v.DN("Technik"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tag := time.Now().AddDate(0, 1, 0)
+	wege := map[string]func() error{
+		"Kennwort":       func() error { _, err := d.Apply(tom, ad.Password, "Neues-Kennwort-2026!", true); return err },
+		"Deaktivieren":   func() error { _, err := d.Apply(tom, ad.Disable, "", false); return err },
+		"Ablaufdatum":    func() error { _, err := d.SetExpiry(tom, &tag, nil); return err },
+		"Angaben":        func() error { _, _, err := d.Update(tom, map[string]string{"titel": "Neu"}); return err },
+		"Mitgliedschaft": func() error { _, _, err := d.Membership(tom, gruppe, true); return err },
+		"Verschieben":    func() error { _, err := d.Move(tom, ziel); return err },
+	}
+	for name, weg := range wege {
+		if err := weg(); !errors.Is(err, ad.ErrProtected) {
+			t.Errorf("%s an einem geschützten Konto: %v", name, err)
+		}
+	}
+	nachher, err := d.Account(tom)
+	if err != nil || nachher.DN != vorher.DN || nachher.Disabled != vorher.Disabled || nachher.Title != vorher.Title ||
+		len(nachher.Groups) != len(vorher.Groups) || (nachher.Expires == nil) != (vorher.Expires == nil) {
+		t.Errorf("geschütztes Konto verändert: %+v → %+v (%v)", vorher, nachher, err)
+	}
+}
