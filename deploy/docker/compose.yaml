@@ -62,7 +62,7 @@ services:
       retries: 60
 
   openexclusa:
-    image: localhost/openexclusa:0.11.0
+    image: localhost/openexclusa:0.12.0
     command: ["container"]
     restart: unless-stopped
     depends_on:

@@ -8,15 +8,27 @@ PostgreSQL, ein Browser; läuft ohne Internet, auf Deutsch und Englisch, hell un
 Der Name kommt vom lateinischen *exclusa*, dem Ursprung des Worts „Schleuse“: ein kontrollierter Durchgang für Ein-
 und Austritte.
 
-Lizenz: GNU AGPL v3 (`AGPL-3.0-only`). Stand: **0.11.0**.
+Lizenz: GNU AGPL v3 (`AGPL-3.0-only`). Stand: **0.12.0**.
 
-**0.11.0 ist eine Sicherheitskorrektur. Das Update von 0.10.0 und älter wird dringend empfohlen**, siehe
-[Versionshinweise](#versionshinweise-0110).
+**0.11.0 war eine Sicherheitskorrektur. Das Update von 0.10.0 und älter wird dringend empfohlen**, siehe
+[Versionshinweise 0.11.0](#versionshinweise-0110).
 
 Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md), als Debian-Paket
 [`docs/installation.md`](docs/installation.md). Betrieb: [`docs/betrieb.md`](docs/betrieb.md). Handbuch:
 [`docs/handbuch.md`](docs/handbuch.md) (als HTML: `docs/handbuch.html`), englisch [`docs/handbook.md`](docs/handbook.md)
 (`docs/handbook.html`). Klick-Demo im Browser: [`demo/LIESMICH.md`](demo/LIESMICH.md).
+
+## Versionshinweise 0.12.0
+
+- **Eintrittsmeldungen aus einer Datei:** CSV mit Spaltenzuordnung und Vorschau je Zeile (Mitteilungen › Aus
+  Datei). Jede Zeile wird wie eine Eingabe in der Maske geprüft und angelegt; die Datei wird nicht gespeichert.
+- **Kennungen für Einheiten:** was HR in seinen Listen schreibt (etwa eine Kostenstelle), führt zur Einheit.
+- **Text einfügen:** Zeilen „Feld: Wert“ aus einer Mail füllen die Maske vor.
+- **Weiterleiten an eine Person:** im Vorgang und bei „Zu klären: keine Leitung“, an ein Konto mit Rolle im
+  Mandanten.
+
+Migration 0020 ergänzt nur. Einzelheiten: Handbuch, Abschnitt „Eintrittsmeldung“, und
+[`docs/betrieb.md`](docs/betrieb.md), „Update auf 0.12.0“.
 
 ## Versionshinweise 0.11.0
 
@@ -43,9 +55,11 @@ Einzelheiten: [`docs/betrieb.md`](docs/betrieb.md), Abschnitt „Update auf 0.11
 der Schutz erkennt und was nicht“. Empfehlung unabhängig von der Version: Rollengruppen, Dienstkonten und
 Admin-Gruppen in keine freigegebene OU legen.
 
-## Was 0.11.0 kann
+## Was 0.12.0 kann
 
-- **Schutz (neu in 0.11.0):** siehe Versionshinweise; Seite Verwaltung › Active Directory › Schutz mit Schutzliste,
+- **Import (neu in 0.12.0):** Eintrittsmeldungen aus einer CSV-Datei, Kennungen für Einheiten, „Text einfügen“ in
+  der Maske, Weiterleiten an eine Person; siehe Versionshinweise.
+- **Schutz (seit 0.11.0):** siehe Versionshinweise; Seite Verwaltung › Active Directory › Schutz mit Schutzliste,
   Suche im Verzeichnis und der Liste dessen, was OpenExclusa von selbst erkennt, mit Trefferzahl je Merkmal.
 
 - **Eintrittsmeldung (seit 0.10.0):** HR (neue Rolle) erfasst einen Eintritt; OpenExclusa ordnet
@@ -103,10 +117,10 @@ Admin-Gruppen in keine freigegebene OU legen.
   Prüfsummen, reproduzierbarer Bau, Stückliste (CycloneDX), Klick-Demo (echter Server als WebAssembly mit einem
   Beispiel-AD im Speicher).
 
-## Nicht in 0.11.0
+## Nicht in 0.12.0
 
-Eintrittsmeldungen kommen nur über die Maske: kein Datei-Import aus der Personalsoftware, kein Abruf aus einem
-Postfach, keine Schnittstelle für das DMS (Import geplant für 0.12, Postfach für 0.13). Zustimmung fremder Einheiten nur als Vermerk der IT;
+Eintrittsmeldungen kommen über die Maske oder aus einer CSV-Datei: kein Abruf aus einem Postfach (geplant für
+0.13), keine Schnittstelle für das DMS oder die Personalsoftware, keine Excel-Dateien (`.xlsx`). Zustimmung fremder Einheiten nur als Vermerk der IT;
 Vertretung pflegt der Admin; „Leitung aus dem Verzeichnis aufnehmen“ fehlt.
 
 Postfächer in Exchange selbst anlegen (OpenExclusa vergibt nur Zugriff über Gruppen und beauftragt den Dienstleister).

@@ -1,4 +1,4 @@
-# Handbook (0.11.0)
+# Handbook (0.12.0)
 
 OpenExclusa is account management in Active Directory for first-level support: find accounts, unlock them, set
 passwords, create accounts, move people between units and handle leavers, only in released organisational units (OUs)

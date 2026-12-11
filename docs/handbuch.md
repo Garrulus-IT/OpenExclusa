@@ -1,4 +1,4 @@
-# Handbuch (0.11.0)
+# Handbuch (0.12.0)
 
 OpenExclusa ist die Benutzerverwaltung im Active Directory für den First Level: Konten suchen, entsperren, Kennwort
 setzen, anlegen, wechseln lassen und austreten lassen, nur in freigegebenen Organisationseinheiten (OUs) und mit einem

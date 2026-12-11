@@ -1,4 +1,4 @@
-# Betrieb (Stand 0.11.0)
+# Betrieb (Stand 0.12.0)
 
 Eine neue Installation Schritt für Schritt (Paket, Datenbank, Proxy, Sicherung): [installation.md](installation.md).
 Hier stehen die Einzelheiten dazu. `openexclusa pruefen` prüft eine Installation mit denselben Einstellungen wie der
@@ -141,6 +141,19 @@ ein (Authorization Code mit PKCE, vertraulicher Client).
   Handbuch, „Was der Schutz erkennt und was nicht“). Jede Änderung steht im Audit-Log des Mandanten, auch fehlgeschlagene.
 - **Kennwörter** sieht nur, wer sie gerade setzt, einmal; gespeichert wird keins.
 
+## Update auf 0.12.0 (Import)
+
+- Neue Migration 0020 (ergänzt nur: Kennungen für Einheiten, gemerkte Spaltenzuordnung, Prüfsummen der letzten 50
+  Importe, neue Fassung der Funktion zum Anlegen einer Mitteilung); vorher sichern (unter Docker geschieht das von
+  selbst). Mitteilungen und Anträge von vorher bleiben, wie sie sind.
+- Importieren darf, wer die Maske benutzen darf (HR, Verwalter, Admins). Eine neue Rolle gibt es nicht.
+- Die Datei eines Imports wird nicht abgelegt: nicht in der Datenbank, nicht im Protokoll des Servers, nicht in der
+  Sicherung. Hinter einem Reverse Proxy muss eine Anfrage bis 2 MB durchgehen (Datei bis 1 MB, im Text der Anfrage
+  verpackt).
+- **Nach dem Update ansehen:** Mitteilungen › „Kennungen für Einheiten“ (was HR in seinen Listen für eine Einheit
+  schreibt), dann mit der Vorlage aus „Aus Datei“ eine Probe-Datei importieren.
+- Wer von 0.10.0 kommt: zuerst den Abschnitt „Update auf 0.11.0“ lesen (Sicherheitskorrektur).
+
 ## Update auf 0.11.0 (Schutz)
 
 Sicherheitskorrektur; das Update von 0.10.0 und älter wird dringend empfohlen.
@@ -193,17 +206,17 @@ Sicherung läuft im Datenbank-Container (`deploy/docker/db/sicherung.sh`); beide
 Wer eine vorhandene PostgreSQL außerhalb nutzt, startet das Abbild mit `starten` wie unter systemd:
 
 ```sh
-docker load -i openexclusa_0.11.0_amd64.oci.tar
-docker run --rm localhost/openexclusa:0.11.0 schluessel > schluessel
+docker load -i openexclusa_0.12.0_amd64.oci.tar
+docker run --rm localhost/openexclusa:0.12.0 schluessel > schluessel
 chown 65532:65532 schluessel && chmod 400 schluessel
 docker run --rm -e OPENEXCLUSA_DB_EIGENTUEMER='host=db.example.com user=openexclusa_owner password=… dbname=openexclusa sslmode=verify-full' \
-  localhost/openexclusa:0.11.0 migrieren
+  localhost/openexclusa:0.12.0 migrieren
 docker run -d --name openexclusa --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8080:8080 \
   -v "$PWD/schluessel:/etc/openexclusa/schluessel:ro" \
   -e OPENEXCLUSA_DB='host=db.example.com user=openexclusa_server password=… dbname=openexclusa sslmode=verify-full' \
   -e OPENEXCLUSA_DB_DIENST='host=db.example.com user=openexclusa_service password=… dbname=openexclusa sslmode=verify-full' \
   -e OPENEXCLUSA_BASIS_URL=https://exclusa.example.com -e OPENEXCLUSA_ADRESSE=:8080 -e OPENEXCLUSA_VERTRAUTE_PROXIES=10.88.0.0/16 \
-  localhost/openexclusa:0.11.0 starten
+  localhost/openexclusa:0.12.0 starten
 ```
 
 Im Container geht `peer` nicht; die Rollen brauchen Passwörter und `hostssl … scram-sha-256` (installation.md,
