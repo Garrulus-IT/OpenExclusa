@@ -165,8 +165,11 @@ func (s *Server) handleRequestColleagues(w http.ResponseWriter, r *http.Request)
 			writeError(w, http.StatusBadGateway, "Das Verzeichnis ist nicht erreichbar.")
 			return
 		}
+		if dir, err = s.newDirectory(r.Context(), conn, d); err != nil {
+			writeDBError(w, "antrag kollegen", err)
+			return
+		}
 		defer conn.Close()
-		dir = &ad.Directory{Conn: conn, BaseDN: d.BaseDN, BindDN: d.BindDN}
 	default:
 		writeError(w, http.StatusForbidden, "Keine Berechtigung.")
 		return

@@ -26,15 +26,10 @@ var Editable = map[string]string{
 	"beschreibung": "description",
 }
 
+// checked fragt den Schutz für eine Änderung am Konto.
 func (d *Directory) checked(guid []byte) (Account, error) {
-	a, err := d.Account(guid)
-	if err != nil {
-		return a, err
-	}
-	if a.Protected {
-		return a, ErrProtected
-	}
-	return a, nil
+	a, _, err := d.Permit(Modify, guid, nil)
+	return a, err
 }
 
 // Update setzt Angaben (leerer Wert löscht das Attribut). Nur Schlüssel aus
@@ -80,9 +75,6 @@ func (d *Directory) Update(guid []byte, values map[string]string) (Account, map[
 // SetExpiry setzt das Ablaufdatum des Kontos (Ende des Tages in der
 // angegebenen Zone); nil heißt „läuft nie ab“.
 func (d *Directory) SetExpiry(guid []byte, day *time.Time, loc *time.Location) (Account, error) {
-	if _, err := d.checked(guid); err != nil {
-		return Account{}, err
-	}
 	val := "0"
 	if day != nil {
 		if loc == nil {
@@ -90,6 +82,9 @@ func (d *Directory) SetExpiry(guid []byte, day *time.Time, loc *time.Location) (
 		}
 		end := time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)
 		val = strconv.FormatInt(end.UTC().UnixNano()/100+116444736000000000, 10)
+	}
+	if _, err := d.checked(guid); err != nil {
+		return Account{}, err
 	}
 	m := ldap.NewModifyRequest(guidDN(guid), nil)
 	m.Replace("accountExpires", []string{val})
@@ -99,35 +94,21 @@ func (d *Directory) SetExpiry(guid []byte, day *time.Time, loc *time.Location) (
 	return d.Account(guid)
 }
 
-// Membership fügt das Konto einer Gruppe hinzu oder entfernt es. Privilegierte
-// Gruppen sind ausgeschlossen.
+// Membership fügt das Konto einer Gruppe hinzu oder entfernt es. Ob das Konto
+// geändert und die Gruppe vergeben oder entfernt werden darf, entscheidet
+// Permit unmittelbar davor.
 func (d *Directory) Membership(user, group []byte, add bool) (Account, Group, error) {
-	a, err := d.checked(user)
-	if err != nil {
-		return a, Group{}, err
-	}
-	ge, err := d.searchOne(guidDN(group), ldap.ScopeBaseObject, "(objectClass=group)", []string{"objectGUID", "cn", "objectSid"})
-	if err != nil {
-		return a, Group{}, err
-	}
-	g := Group{GUID: GUIDString(ge.GetRawAttributeValue("objectGUID")), DN: ge.DN, Name: ge.GetAttributeValue("cn")}
-	if rid, ok := sidRID(ge.GetRawAttributeValue("objectSid")); ok {
-		if _, bad := privilegedRIDs[rid]; bad {
-			return a, g, errors.New("Privilegierte Gruppen ändert OpenExclusa nicht")
-		}
-	}
-	// Auch verschachtelt privilegierte Gruppen nie vergeben (Entfernen bleibt
-	// erlaubt: Es nimmt Rechte weg).
+	act := Revoke
 	if add {
-		if name, err := d.GroupPrivileged(group); err != nil {
-			return a, g, err
-		} else if name != "" {
-			return a, g, errors.New("Privilegierte Gruppen ändert OpenExclusa nicht")
-		}
+		act = Grant
+	}
+	a, g, err := d.Permit(act, user, group)
+	if err != nil {
+		return a, g, err
 	}
 	member := false
 	for _, x := range a.Groups {
-		if strings.EqualFold(x, ge.DN) {
+		if sameDN(x, g.DN) {
 			member = true
 		}
 	}

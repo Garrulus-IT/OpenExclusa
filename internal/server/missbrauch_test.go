@@ -25,6 +25,8 @@ import (
 //     AD-Kennwort eines Admins und meldet sich als Admin an.
 //   - Kennwort setzen und Anlegen durch Verwalter immer mit Wechsel bei der
 //     nächsten Anmeldung: kein stilles Weiterbenutzen eines fremden Kontos.
+//   - Gruppen, die in OpenExclusa eine Rolle vergeben, und ihre Mitglieder
+//     (missbrauch_schutz_test.go).
 func TestMissbrauchVerwalterAD(t *testing.T) {
 	env := os.Getenv("OPENEXCLUSA_TEST_AD")
 	if env == "" {
@@ -123,4 +125,7 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 		t.Errorf("Verwalter setzt ein Kennwort ohne Wechsel bei der nächsten Anmeldung: %d %s", code, b)
 	}
 	f.expectAudit(t, "ad.konto.kennwort_gesetzt", "max.dachs", `"wechsel_erzwungen": true`)
+
+	// 4. Gruppen, die in OpenExclusa eine Rolle vergeben.
+	t.Run("Rollengruppen", func(t *testing.T) { f.probeRollengruppen(t, env, base, ous, groups) })
 }

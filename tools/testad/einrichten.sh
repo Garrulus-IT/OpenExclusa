@@ -82,6 +82,21 @@ st group addmembers "Laufwerk Projekte" eva.fuchs
 st group add "IT-Admins" --groupou="OU=Gruppen"
 st group addmembers "Domain Admins" "IT-Admins"
 
+# Gruppen, die in OpenExclusa eine Rolle vergeben (die Tests tragen die
+# Zuordnung selbst ein): eine direkte, eine darin verschachtelte und eine für
+# die Anbindung eines Obermandanten; dazu je ein Mitglied, das sich noch nie
+# an OpenExclusa angemeldet hat.
+st group add "Rolle-Admins" --groupou="OU=Gruppen"
+st group add "Rolle-Unter" --groupou="OU=Gruppen"
+st group add "Rolle-Haupt" --groupou="OU=Gruppen"
+st group addmembers "Rolle-Admins" "Rolle-Unter"
+st user add rolf.rolle 'Rolf!Test-2026-ad' --given-name=Rolf --surname=Rolle --userou="OU=Test"
+st user add nina.nest 'Nina!Test-2026-ad' --given-name=Nina --surname=Nest --userou="OU=Test"
+st user add hans.haupt 'Hans!Test-2026-ad' --given-name=Hans --surname=Haupt --userou="OU=Test"
+st group addmembers "Rolle-Admins" rolf.rolle
+st group addmembers "Rolle-Unter" nina.nest
+st group addmembers "Rolle-Haupt" hans.haupt
+
 # max.dachs sperren: lockoutTime direkt setzen (Samba zählt Fehlversuche
 # über LDAP-Binds nicht zuverlässig).
 cat > "$DIR/sperre.ldif" <<LDIF

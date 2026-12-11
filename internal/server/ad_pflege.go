@@ -166,9 +166,6 @@ func (s *Server) handleADMembership(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.close()
-	if s.gateWrite(w, r, c, "gruppe", a, in) {
-		return
-	}
 	ge, err := c.dir.ByGUID(group, []string{"objectClass"})
 	if err != nil {
 		adFail(w, "ad gruppe", err)
@@ -179,6 +176,19 @@ func (s *Server) handleADMembership(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	guid, _ := ad.ParseGUID(a.GUID)
+	// Was der Schutz ablehnt, geht gar nicht erst in die Vier-Augen-Freigabe;
+	// Membership fragt ihn vor dem Schreiben noch einmal.
+	act := ad.Revoke
+	if in.Aktion == "hinzu" {
+		act = ad.Grant
+	}
+	if _, _, err := c.dir.Permit(act, guid, group); err != nil {
+		adFail(w, "ad gruppe", err)
+		return
+	}
+	if s.gateWrite(w, r, c, "gruppe", a, in) {
+		return
+	}
 	after, g, err := c.dir.Membership(guid, group, in.Aktion == "hinzu")
 	if err != nil {
 		adFail(w, "ad gruppe", err)

@@ -562,16 +562,16 @@ func (s *Server) handleRequestCompare(w http.ResponseWriter, r *http.Request) {
 			row.Zeichen, row.Hinweis = "!", "sonderwunsch"
 		default:
 			e, err := c.dir.ByGUID(p.gruppe, []string{"objectClass"})
-			priv, perr := "", error(nil)
+			var perr error
 			if err == nil {
-				priv, perr = c.dir.GroupPrivileged(p.gruppe)
+				_, _, perr = c.dir.Permit(ad.Grant, nil, p.gruppe)
 			}
 			switch {
 			case err != nil:
 				row.Zeichen, row.Hinweis = "!", "nicht_gefunden"
 			case !c.inScope(e.DN, true):
 				row.Zeichen, row.Hinweis = "!", "ausserhalb"
-			case perr != nil || priv != "":
+			case perr != nil:
 				row.Zeichen, row.Hinweis = "!", "privilegiert"
 			case tplHas(tpl, p.gruppe):
 				row.Zeichen = "="

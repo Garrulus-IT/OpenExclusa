@@ -160,9 +160,11 @@ func (s *Server) handleADTemplatePut(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "Ungültige ID.")
 			return
 		}
-		e, err := c.dir.ByGUID(gg, []string{"objectClass"})
-		if err != nil || !c.inScope(e.DN, true) {
-			writeError(w, http.StatusBadRequest, "Eine Gruppe liegt außerhalb der zum Ändern freigegebenen OUs.")
+		// Wie beim Vergeben: vorhanden, zum Ändern freigegeben und vom Schutz
+		// zugelassen. Was später dazukommt (eine Gruppe wird Rollengruppe),
+		// fängt die Prüfung beim Anwenden ab.
+		if _, err := grantableGroup(c, gg); err != nil {
+			adFail(w, "ad vorlage", err)
 			return
 		}
 		groups = append(groups, gg)

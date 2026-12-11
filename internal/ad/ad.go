@@ -256,6 +256,8 @@ type Directory struct {
 	Conn   *ldap.Conn
 	BaseDN string
 	BindDN string
+	// Policy: Schutzregeln der Installation (siehe schutz.go).
+	Policy Policy
 }
 
 func (d *Directory) searchOne(base string, scope int, filter string, attrs []string) (*ldap.Entry, error) {
@@ -355,6 +357,7 @@ func (d *Directory) Search(bases []string, f Filter) ([]Account, error) {
 		}
 		for _, e := range res.Entries {
 			a := toAccount(e)
+			d.quick(&a)
 			if seen[a.GUID] {
 				continue
 			}
@@ -372,8 +375,9 @@ func (d *Directory) Search(bases []string, f Filter) ([]Account, error) {
 }
 
 // Account liest ein Konto frisch und prüft den Schutz vollständig
-// (adminCount, eigene SID, rekursive Mitgliedschaft in privilegierten Gruppen
-// über tokenGroups, Dienstkonto selbst).
+// (adminCount, eigene SID, Dienstkonto selbst, Person mit Rechten in
+// OpenExclusa, Mitgliedschaft – auch verschachtelt – in privilegierten Gruppen
+// und in Gruppen, die Rechte in OpenExclusa vergeben).
 func (d *Directory) Account(guid []byte) (Account, error) {
 	e, err := d.ByGUID(guid, accountAttrs)
 	if err != nil {
@@ -383,15 +387,9 @@ func (d *Directory) Account(guid []byte) (Account, error) {
 		return Account{}, ErrNotFound
 	}
 	a := toAccount(e)
-	if strings.EqualFold(a.DN, d.BindDN) {
-		a.Protected, a.ProtectReason = true, "Dienstkonto von OpenExclusa"
-	}
-	if !a.Protected {
-		if name, err := d.privilegedMembership(guid); err != nil {
-			return Account{}, err
-		} else if name != "" {
-			a.Protected, a.ProtectReason = true, name
-		}
+	d.quick(&a)
+	if err := d.protect(&a, guid); err != nil {
+		return Account{}, err
 	}
 	return a, nil
 }
@@ -414,57 +412,9 @@ func (d *Directory) privilegedMembership(guid []byte) (string, error) {
 		return "", err
 	}
 	for _, sid := range e.GetRawAttributeValues("tokenGroups") {
-		rid, ok := sidRID(sid)
-		if !ok {
-			continue
-		}
-		if name, bad := privilegedRIDs[rid]; bad && (rid < 544 || sidIsBuiltin(sid)) {
+		if name := privilegedSID(sid); name != "" {
 			return name, nil
 		}
-	}
-	return "", nil
-}
-
-// GroupPrivileged: Name der privilegierten Gruppe, wenn die Gruppe selbst
-// privilegiert ist (RID), durch AdminSDHolder geschützt (adminCount=1) oder
-// – auch verschachtelt – Mitglied einer privilegierten Gruppe (tokenGroups).
-// Eine Gruppe „IT-Admins“ in einer freigegebenen OU, die Mitglied der
-// Domänen-Admins ist, darf OpenExclusa nie vergeben.
-func (d *Directory) GroupPrivileged(guid []byte) (string, error) {
-	e, err := d.ByGUID(guid, []string{"objectSid", "adminCount", "tokenGroups", "cn"})
-	if err != nil {
-		return "", err
-	}
-	if rid, ok := sidRID(e.GetRawAttributeValue("objectSid")); ok {
-		if name, bad := privilegedRIDs[rid]; bad && (rid < 544 || sidIsBuiltin(e.GetRawAttributeValue("objectSid"))) {
-			return name, nil
-		}
-	}
-	sids := e.GetRawAttributeValues("tokenGroups")
-	// Nicht jedes Verzeichnis rechnet tokenGroups für Gruppen aus (Samba
-	// nicht): dann die Gruppen, die diese Gruppe – verschachtelt – enthalten,
-	// über LDAP_MATCHING_RULE_IN_CHAIN suchen.
-	res, err := d.Conn.Search(ldap.NewSearchRequest(d.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 20, false,
-		"(&(objectClass=group)(member:1.2.840.113556.1.4.1941:="+ldap.EscapeFilter(e.DN)+"))", []string{"objectSid"}, nil))
-	if err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
-		return "", err
-	}
-	if res != nil {
-		for _, x := range res.Entries {
-			sids = append(sids, x.GetRawAttributeValue("objectSid"))
-		}
-	}
-	for _, sid := range sids {
-		rid, ok := sidRID(sid)
-		if !ok {
-			continue
-		}
-		if name, bad := privilegedRIDs[rid]; bad && (rid < 544 || sidIsBuiltin(sid)) {
-			return name, nil
-		}
-	}
-	if e.GetAttributeValue("adminCount") == "1" {
-		return "adminCount", nil
 	}
 	return "", nil
 }
@@ -481,15 +431,12 @@ const (
 )
 
 // Apply führt eine Änderung aus. Der Aufrufer hat Freigabe und Rolle geprüft;
-// Apply prüft den Schutz noch einmal am frisch gelesenen Konto und ändert nur
+// Apply fragt unmittelbar vor dem Schreiben den Schutz (Permit) und ändert nur
 // das eine Attribut (bei UAC nur das Bit 0x2).
 func (d *Directory) Apply(guid []byte, c Change, password string, mustChange bool) (Account, error) {
-	a, err := d.Account(guid)
+	a, _, err := d.Permit(Modify, guid, nil)
 	if err != nil {
-		return Account{}, err
-	}
-	if a.Protected {
-		return a, ErrProtected
+		return a, err
 	}
 	dn := guidDN(guid)
 	switch c {
@@ -589,6 +536,13 @@ func (d *Directory) Create(n NewAccount) (Account, error) {
 	if name == "" || !validLogin(n.Login) {
 		return Account{}, errors.New("Vorname, Nachname und ein gültiger Anmeldename sind nötig")
 	}
+	// Gruppen prüfen, bevor etwas entsteht: Eine Gruppe, die nicht vergeben
+	// werden darf, soll kein halb angelegtes Konto hinterlassen.
+	for _, g := range n.Groups {
+		if _, _, err := d.Permit(Grant, nil, g); err != nil {
+			return Account{}, err
+		}
+	}
 	dn := "CN=" + ldap.EscapeDN(name) + "," + ou.DN
 	req := ldap.NewAddRequest(dn, nil)
 	req.Attribute("objectClass", []string{"top", "person", "organizationalPerson", "user"})
@@ -622,7 +576,13 @@ func (d *Directory) Create(n NewAccount) (Account, error) {
 		a, _ := d.Account(guid)
 		return a, fmt.Errorf("Konto angelegt, aber deaktiviert gelassen (%s: %v)", step, explain(err))
 	}
+	// Ab hier ist das Konto ein Konto wie jedes andere: vor jedem Schreiben
+	// fragt Create den Schutz (ein gleichnamiges Objekt, eine Vererbung oder
+	// eine Regel der Installation kann es schon jetzt schützen).
 	if n.Password != "" {
+		if _, _, err := d.Permit(Modify, guid, nil); err != nil {
+			return fail("Kennwort", err)
+		}
 		m := ldap.NewModifyRequest(guidDN(guid), nil)
 		m.Replace("unicodePwd", []string{EncodePassword(n.Password)})
 		if err := d.Conn.Modify(m); err != nil {
@@ -637,12 +597,9 @@ func (d *Directory) Create(n NewAccount) (Account, error) {
 		}
 	}
 	for _, g := range n.Groups {
-		ge, err := d.searchOne(guidDN(g), ldap.ScopeBaseObject, "(objectClass=group)", []string{"objectGUID", "objectSid"})
+		_, ge, err := d.Permit(Grant, guid, g)
 		if err != nil {
 			return fail("Gruppe", err)
-		}
-		if name, err := d.GroupPrivileged(g); err != nil || name != "" {
-			return fail("Gruppe", errors.New("privilegierte Gruppe ("+name+")"))
 		}
 		m := ldap.NewModifyRequest(guidDN(g), nil)
 		m.Add("member", []string{dn})
@@ -670,7 +627,8 @@ func validLogin(s string) bool {
 	return true
 }
 
-// Group ist eine Gruppe zur Auswahl beim Anlegen.
+// Group ist eine Gruppe zur Auswahl beim Anlegen. Privileged heißt: wird
+// nicht vergeben (privilegiert im Verzeichnis oder durch eine Schutzregel).
 type Group struct {
 	GUID       string `json:"id"`
 	DN         string `json:"dn"`
@@ -683,7 +641,7 @@ func (d *Directory) Groups(bases []string, limit int) ([]Group, error) {
 	var out []Group
 	for _, b := range bases {
 		res, err := d.Conn.SearchWithPaging(ldap.NewSearchRequest(b, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, limit, 60, false,
-			"(objectClass=group)", []string{"objectGUID", "cn", "objectSid", "adminCount"}, nil), 200)
+			"(objectClass=group)", groupAttrs, nil), 200)
 		if err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
 			if ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject) {
 				continue
@@ -695,16 +653,14 @@ func (d *Directory) Groups(bases []string, limit int) ([]Group, error) {
 			if rid, ok := sidRID(e.GetRawAttributeValue("objectSid")); ok {
 				_, g.Privileged = privilegedRIDs[rid]
 			}
-			if e.GetAttributeValue("adminCount") == "1" {
+			if e.GetAttributeValue("adminCount") == "1" || d.isRoleGroupDN(e.DN) {
 				g.Privileged = true
 			}
-			// Verschachtelt in einer privilegierten Gruppe: je Gruppe eine
-			// Abfrage, deshalb nur bei überschaubaren Listen; beim Vergeben
-			// wird immer geprüft.
+			// Verschachtelt in einer Gruppe, die nicht vergeben wird: je Gruppe
+			// eine Abfrage, deshalb nur bei überschaubaren Listen; beim
+			// Vergeben wird immer geprüft. Im Zweifel nicht anbieten.
 			if !g.Privileged && len(res.Entries) <= 300 {
-				if name, err := d.GroupPrivileged(e.GetRawAttributeValue("objectGUID")); err == nil && name != "" {
-					g.Privileged = true
-				}
+				g.Privileged = d.groupVerdict(e, true) != nil
 			}
 			out = append(out, g)
 		}

@@ -75,7 +75,7 @@ func (s *Server) handleCatalogList(w http.ResponseWriter, r *http.Request) {
 }
 
 // grantableGroup prüft eine Gruppe für die Vergabe: vorhanden, in einer OU mit
-// Freigabe „Ändern“, nicht privilegiert (auch nicht verschachtelt). Liefert
+// Freigabe „Ändern“ und vom Schutz zur Vergabe zugelassen (ad.Permit). Liefert
 // den aktuellen DN.
 func grantableGroup(c *adContext, g []byte) (string, error) {
 	if c.dir == nil {
@@ -98,10 +98,10 @@ func grantableGroup(c *adContext, g []byte) (string, error) {
 	if !c.inScope(e.DN, true) {
 		return "", badRequest("Eine Gruppe liegt außerhalb der freigegebenen OUs.")
 	}
-	if name, err := c.dir.GroupPrivileged(g); err != nil {
-		return "", err
-	} else if name != "" {
+	if _, _, err := c.dir.Permit(ad.Grant, nil, g); errors.Is(err, ad.ErrPrivGroup) {
 		return "", badRequest("Privilegierte Gruppen vergibt OpenExclusa nie.")
+	} else if err != nil {
+		return "", err
 	}
 	return e.DN, nil
 }

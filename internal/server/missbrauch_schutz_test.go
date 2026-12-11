@@ -1,0 +1,312 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/go-ldap/ldap/v3"
+
+	"github.com/garrulus-it/openexclusa/internal/ad"
+	"github.com/garrulus-it/openexclusa/internal/verzeichnis"
+)
+
+// adObjekt sucht im Test-AD ein Objekt und liefert objectGUID (wie in der
+// API) und DN; leer, wenn es fehlt.
+func adObjekt(t *testing.T, p []string, filter string) (string, string) {
+	t.Helper()
+	cfg := verzeichnis.Config{URL: p[0], BindDN: p[1], BindPassword: p[2], BaseDN: p[3], CAPEM: os.Getenv("OPENEXCLUSA_TEST_AD_CA")}
+	conn, err := cfg.Session(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	res, err := conn.Search(ldap.NewSearchRequest(p[3], ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, 10, false, filter, []string{"objectGUID"}, nil))
+	if err != nil || len(res.Entries) != 1 {
+		return "", ""
+	}
+	return ad.GUIDString(res.Entries[0].GetRawAttributeValue("objectGUID")), res.Entries[0].DN
+}
+
+// Rollengruppen: Gruppen, die in OpenExclusa eine Rolle vergeben, und alles,
+// was verschachtelt in ihnen liegt, vergibt und entfernt niemand über
+// OpenExclusa; ihre Mitglieder sind geschützt, auch wenn sie sich noch nie
+// angemeldet haben. Geprüft wird jeder Weg, der Mitgliedschaften ändert oder
+// ein Konto anfasst, und was vor der Zuordnung schon wartete (Vier-Augen,
+// geplanter Wechsel, gespeicherte Vorlage, Katalog).
+func (f *fixture) probeRollengruppen(t *testing.T, env, base string, ous, groups map[string]string) {
+	ctx := context.Background()
+	p := strings.Split(env, "|")
+	tenant := f.tenants["IT"]
+	admin, verw := f.login("A"), f.login("V")
+	rolle, rolleDN := adObjekt(t, p, "(&(objectClass=group)(cn=Rolle-Admins))")
+	unter, _ := adObjekt(t, p, "(&(objectClass=group)(cn=Rolle-Unter))")
+	haupt, hauptDN := adObjekt(t, p, "(&(objectClass=group)(cn=Rolle-Haupt))")
+	if rolle == "" || unter == "" || haupt == "" {
+		t.Skip("Test-AD ohne Rollengruppen (tools/testad/einrichten.sh neu laufen lassen)")
+	}
+	konto := func(q string) string {
+		id, _ := adObjekt(t, p, "(sAMAccountName="+q+")")
+		if id == "" {
+			t.Fatalf("Konto %s fehlt", q)
+		}
+		return id
+	}
+	wo := func(id string) string {
+		_, b := admin.get(base + "/konten/" + id)
+		var k struct{ Konto struct{ DN string } }
+		json.Unmarshal([]byte(b), &k)
+		return k.Konto.DN
+	}
+	var dir string
+	f.owner.QueryRow(ctx, `SELECT id::text FROM openexclusa.directories WHERE tenant_id = $1 AND ad_verwaltung`, tenant).Scan(&dir)
+	t.Cleanup(func() {
+		f.exec(ctx, `DELETE FROM openexclusa.directory_groups WHERE directory_id = $1`, dir)
+		f.exec(ctx, `DELETE FROM openexclusa.ad_vorlagen WHERE tenant_id = $1`, tenant)
+		f.exec(ctx, `DELETE FROM openexclusa.ad_vorgaenge WHERE tenant_id = $1`, tenant)
+		f.exec(ctx, `DELETE FROM openexclusa.ad_sicherheit WHERE tenant_id = $1`, tenant)
+		f.exec(ctx, `DELETE FROM openexclusa.ad_bestaetigungen WHERE tenant_id = $1`, tenant)
+		f.exec(ctx, `DELETE FROM openexclusa.ad_postfaecher WHERE tenant_id = $1`, tenant)
+	})
+
+	// Vorher, solange die Gruppen noch gewöhnliche Gruppen sind (so sieht
+	// eine Installation vor dem Update aus): eine Vorlage, ein geplanter
+	// Wechsel und eine wartende Vier-Augen-Anfrage.
+	if code, b := admin.do(http.MethodPut, base+"/vorlagen", map[string]any{"ou_id": ous["OU=Zweite,"], "gruppen": []string{unter}, "aktiv": true}); code != http.StatusOK {
+		t.Fatalf("Vorlage vorher: %d %s", code, b)
+	}
+	code, b := verw.do(http.MethodPost, base+"/konten", map[string]any{"ou_id": ous["OU=Test,"], "vorname": "Wanda", "nachname": "Wechsel",
+		"anmeldename": "wanda.wechsel", "upn_suffix": "bs.test", "aktiv": true})
+	if code != http.StatusCreated {
+		t.Fatalf("Anlegen: %d %s", code, b)
+	}
+	wanda := konto("wanda.wechsel")
+	t.Cleanup(func() { deleteTestAccount(t, p, wo(wanda)) })
+	code, b = verw.do(http.MethodPost, base+"/konten/"+wanda+"/wechsel", map[string]any{"ou_id": ous["OU=Zweite,"], "gruppen_abgleichen": true,
+		"datum": tag(5)})
+	var plan struct{ Geplant string }
+	json.Unmarshal([]byte(b), &plan)
+	if code != http.StatusAccepted || plan.Geplant == "" {
+		t.Fatalf("Wechsel planen: %d %s", code, b)
+	}
+	max := konto("max.dachs")
+	if code, b := admin.do(http.MethodPut, base+"/sicherheit", map[string]any{"vier_augen": []string{"gruppe"}, "drossel_minute": 500, "drossel_stunde": 5000}); code != http.StatusNoContent {
+		t.Fatalf("Vier-Augen: %d %s", code, b)
+	}
+	code, b = verw.do(http.MethodPost, base+"/konten/"+max+"/gruppen", map[string]any{"gruppe_id": rolle, "aktion": "hinzu"})
+	var wait struct{ Bestaetigung string }
+	json.Unmarshal([]byte(b), &wait)
+	if code != http.StatusAccepted || wait.Bestaetigung == "" {
+		t.Fatalf("Vier-Augen vorher: %d %s", code, b)
+	}
+	if code, b := admin.do(http.MethodPut, base+"/sicherheit", map[string]any{"vier_augen": []string{}, "drossel_minute": 500, "drossel_stunde": 5000}); code != http.StatusNoContent {
+		t.Fatalf("Vier-Augen aus: %d %s", code, b)
+	}
+	var katalog string
+	rawUnter, _ := ad.ParseGUID(unter)
+	if err := f.owner.QueryRow(ctx, `INSERT INTO openexclusa.ad_katalog (tenant_id, directory_id, art, name, gruppe_guid, gruppe_dn, einheit_guid, einheit_dn)
+		VALUES ($1, $2, 'laufwerk', 'Altbestand', $3, 'CN=Rolle-Unter', $4, $5) RETURNING id::text`, tenant, f.dirs["IT"], rawUnter,
+		guidFor(dnVertrieb), dnVertrieb).Scan(&katalog); err != nil {
+		t.Fatal(err)
+	}
+
+	// Jetzt vergeben die Gruppen Rollen: „Rolle-Admins“ über die Anbindung
+	// des Mandanten, „Rolle-Haupt“ über eine Anbindung des Obermandanten.
+	f.mapGroup(t, dir, tenant, strings.ToLower(rolleDN), tenant, "admin")
+	oben := f.addDirectory(t, f.tenants["Haupt"], "ldap", "Oben", "ldaps://oben.example", "", "CN=x,DC=bs,DC=test", "x", p[3], "oben-"+newID()[:8]+".example")
+	f.mapGroup(t, oben, f.tenants["Haupt"], hauptDN, f.tenants["Haupt"], "verwalter")
+
+	fehlt := func(was string, code int, body string) {
+		t.Helper()
+		if code < 400 {
+			t.Errorf("%s: %d %s", was, code, body)
+		}
+	}
+	// Auswahl.
+	if _, b := verw.get(base + "/gruppen"); strings.Contains(b, "Rolle-") {
+		t.Errorf("Rollengruppe zur Auswahl angeboten: %s", b)
+	}
+	// Anlegen mit Rollengruppe: abgelehnt, und es entsteht kein Konto.
+	for name, g := range map[string]string{"direkt": rolle, "verschachtelt": unter, "Obermandant": haupt} {
+		code, b := verw.do(http.MethodPost, base+"/konten", map[string]any{"ou_id": ous["OU=Test,"], "vorname": "Rita", "nachname": "Rolle",
+			"anmeldename": "rita.rolle", "upn_suffix": "bs.test", "aktiv": true, "gruppen": []string{g}})
+		fehlt("Anlegen mit Rollengruppe ("+name+")", code, b)
+		if id, dn := adObjekt(t, p, "(sAMAccountName=rita.rolle)"); id != "" {
+			deleteTestAccount(t, p, dn)
+			t.Errorf("Anlegen mit Rollengruppe (%s) hinterlässt ein Konto", name)
+		}
+		// Mitgliedschaft, in beide Richtungen.
+		for _, aktion := range []string{"hinzu", "weg"} {
+			code, b = verw.do(http.MethodPost, base+"/konten/"+max+"/gruppen", map[string]any{"gruppe_id": g, "aktion": aktion})
+			fehlt("Mitgliedschaft "+aktion+" ("+name+")", code, b)
+			code, b = admin.do(http.MethodPost, base+"/konten/"+max+"/gruppen", map[string]any{"gruppe_id": g, "aktion": aktion})
+			fehlt("Mitgliedschaft "+aktion+" durch Admin ("+name+")", code, b)
+		}
+		// Vorlage, Katalog, Funktionspostfach.
+		code, b = admin.do(http.MethodPut, base+"/vorlagen", map[string]any{"ou_id": ous["OU=Test,"], "gruppen": []string{g}, "aktiv": true})
+		fehlt("Vorlage mit Rollengruppe ("+name+")", code, b)
+		code, b = admin.do(http.MethodPost, base+"/katalog", map[string]any{"art": "laufwerk", "name": "Rolle " + name, "gruppe_id": g, "einheit_id": ous["OU=Test,"]})
+		fehlt("Katalog mit Rollengruppe ("+name+")", code, b)
+		code, b = admin.do(http.MethodPost, base+"/postfaecher", map[string]any{"name": "Rolle " + name, "adresse": "rolle@bs.test", "gruppe_id": g})
+		fehlt("Funktionspostfach mit Rollengruppe ("+name+")", code, b)
+	}
+	if _, b := admin.get(base + "/konten/" + max); strings.Contains(b, "Rolle-") {
+		t.Fatalf("max.dachs ist Mitglied einer Rollengruppe geworden: %s", b)
+	}
+	f.expectAudit(t, "ad.konto.fehlgeschlagen.anlegen", "rita.rolle", "Rechte in OpenExclusa")
+
+	// „Rechte wie bei“ und „Neues Konto wie dieses“: die Gruppen eines
+	// Mitglieds der Rollengruppe übernehmen.
+	rolf := konto("rolf.rolle")
+	_, b = admin.get(base + "/konten/" + rolf)
+	var vorbild struct {
+		Konto struct{ Gruppen []string }
+	}
+	json.Unmarshal([]byte(b), &vorbild)
+	var wie []string
+	for _, dn := range vorbild.Konto.Gruppen {
+		if id, _ := adObjekt(t, p, "(distinguishedName="+ldap.EscapeFilter(dn)+")"); id != "" {
+			wie = append(wie, id)
+		}
+	}
+	if len(wie) == 0 {
+		t.Fatalf("rolf.rolle ohne Gruppen: %s", b)
+	}
+	code, b = verw.do(http.MethodPost, base+"/konten", map[string]any{"ou_id": ous["OU=Test,"], "vorname": "Rita", "nachname": "Rolle",
+		"anmeldename": "rita.rolle", "upn_suffix": "bs.test", "aktiv": true, "gruppen": wie})
+	fehlt("Rechte wie bei einem Mitglied der Rollengruppe", code, b)
+	if id, dn := adObjekt(t, p, "(sAMAccountName=rita.rolle)"); id != "" {
+		deleteTestAccount(t, p, dn)
+		t.Error("Rechte wie bei: Konto entstanden")
+	}
+
+	// Mitglieder der Rollengruppen (nie angemeldet): geschützt, für Verwalter
+	// und für Admins, direkt, verschachtelt und über den Obermandanten.
+	for _, login := range []string{"rolf.rolle", "nina.nest", "hans.haupt"} {
+		id := konto(login)
+		if _, b := verw.get(base + "/konten/" + id); !strings.Contains(b, `"darf_aendern":false`) || !strings.Contains(b, `"geschuetzt":true`) {
+			t.Errorf("%s als änderbar angezeigt: %s", login, b)
+		}
+		for _, c := range []*client{verw, admin} {
+			for _, aktion := range []string{"kennwort", "entsperren", "aktivieren", "deaktivieren", "ablauf", "austritt"} {
+				body := map[string]any{}
+				switch aktion {
+				case "kennwort":
+					body["kennwort"] = "Uebernahme!2026-xy"
+				case "ablauf", "austritt":
+					body["datum"] = tag(40)
+				}
+				code, b := c.do(http.MethodPost, base+"/konten/"+id+"/"+aktion, body)
+				if code != http.StatusForbidden {
+					t.Errorf("%s %s (%s): %d %s", login, aktion, c.who, code, b)
+				}
+			}
+			if code, b := c.do(http.MethodPatch, base+"/konten/"+id, map[string]any{"felder": map[string]string{"mail": "fremd@bs.test"}}); code != http.StatusForbidden {
+				t.Errorf("%s Angaben (%s): %d %s", login, c.who, code, b)
+			}
+			if code, b := c.do(http.MethodPost, base+"/konten/"+id+"/wechsel", map[string]any{"ou_id": ous["OU=Zweite,"]}); code != http.StatusForbidden {
+				t.Errorf("%s Wechsel (%s): %d %s", login, c.who, code, b)
+			}
+			if code, b := c.do(http.MethodPost, base+"/konten/"+id+"/gruppen", map[string]any{"gruppe_id": groups["Laufwerk Archiv"], "aktion": "hinzu"}); code != http.StatusForbidden {
+				t.Errorf("%s Gruppe (%s): %d %s", login, c.who, code, b)
+			}
+		}
+	}
+
+	// Wechsel mit Abgleich nach der Vorlage von vorher: abgelehnt, bevor
+	// sich etwas ändert; das Konto bleibt, wo es ist.
+	code, b = verw.do(http.MethodPost, base+"/konten/"+wanda+"/wechsel", map[string]any{"ou_id": ous["OU=Zweite,"], "gruppen_abgleichen": true})
+	fehlt("Wechsel mit Rollengruppe in der Vorlage", code, b)
+	if dn := wo(wanda); !strings.Contains(dn, "OU=Test") {
+		t.Errorf("Wechsel halb ausgeführt: %s", dn)
+	}
+	f.expectAudit(t, "ad.konto.fehlgeschlagen.wechsel", "wanda.wechsel", "Rechte in OpenExclusa")
+
+	// Der geplante Wechsel von vorher scheitert am Tag mit Meldung und
+	// Audit-Eintrag, ebenfalls ganz.
+	f.exec(ctx, `UPDATE openexclusa.ad_vorgaenge SET faellig_am = current_date WHERE id = $1`, plan.Geplant)
+	if err := f.srv.RunOperations(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var status, ergebnis string
+	f.owner.QueryRow(ctx, `SELECT status, ergebnis::text FROM openexclusa.ad_vorgaenge WHERE id = $1`, plan.Geplant).Scan(&status, &ergebnis)
+	if status != "fehler" || !strings.Contains(ergebnis, "Rechte in OpenExclusa") {
+		t.Errorf("geplanter Wechsel: %s %s", status, ergebnis)
+	}
+	if dn := wo(wanda); !strings.Contains(dn, "OU=Test") {
+		t.Errorf("geplanter Wechsel halb ausgeführt: %s", dn)
+	}
+
+	// Die wartende Vier-Augen-Anfrage scheitert beim Ausführen.
+	code, b = admin.do(http.MethodPost, base+"/bestaetigungen/"+wait.Bestaetigung+"/ausfuehren", nil)
+	if code != http.StatusForbidden {
+		t.Errorf("Vier-Augen-Freigabe einer Rollengruppe: %d %s", code, b)
+	}
+	f.owner.QueryRow(ctx, `SELECT status, ergebnis::text FROM openexclusa.ad_bestaetigungen WHERE id = $1`, wait.Bestaetigung).Scan(&status, &ergebnis)
+	if status != "fehler" || !strings.Contains(ergebnis, "Rechte in OpenExclusa") {
+		t.Errorf("Vier-Augen: %s %s", status, ergebnis)
+	}
+	f.expectAudit(t, "ad.vier_augen.fehler", wait.Bestaetigung, "")
+	if _, b := admin.get(base + "/konten/" + max); strings.Contains(b, "Rolle-") {
+		t.Errorf("max.dachs ist nach der Freigabe Mitglied: %s", b)
+	}
+
+	// Positionen einer Mitteilung: Katalog-Eintrag von vorher und ein
+	// Sonderwunsch, dem die IT eine Rollengruppe zuordnen will.
+	f.aufraeumenMitteilungen(t, "IT")
+	f.person(t, "P", "IT", "personal")
+	f.person(t, "C15", "IT", "antrag")
+	f.leitung(t, "IT", dnVertrieb, "C15", "2020-01-01", "")
+	code, b = f.login("P").do(http.MethodPost, "/api/v1/mitteilungen/"+tenant, map[string]any{"daten": map[string]any{"vorname": "Pia", "nachname": "Position",
+		"beginn": tag(30)}, "einheit_id": ad.GUIDString(guidFor(dnVertrieb))})
+	var m struct {
+		Antrag string `json:"antrag_id"`
+	}
+	json.Unmarshal([]byte(b), &m)
+	if code != http.StatusCreated || m.Antrag == "" {
+		t.Fatalf("Mitteilung: %d %s", code, b)
+	}
+	antrag := "/api/v1/antraege/" + tenant + "/" + m.Antrag
+	if code, b := f.login("C15").do(http.MethodPost, antrag+"/einreichen", map[string]any{"positionen": []string{katalog},
+		"sonderwuensche": []map[string]string{{"text": "Zugriff Verwaltung", "begruendung": "braucht die Person für ihre Arbeit"}}}); code != http.StatusOK {
+		t.Fatalf("einreichen: %d %s", code, b)
+	}
+	_, b = verw.get(antrag + "/verlauf")
+	var hist struct {
+		Positionen []positionOut `json:"positionen"`
+	}
+	json.Unmarshal([]byte(b), &hist)
+	if len(hist.Positionen) != 2 {
+		t.Fatalf("Positionen: %s", b)
+	}
+	entscheide := func(katalogAn, sonderAn bool) []map[string]any {
+		var out []map[string]any
+		for _, x := range hist.Positionen {
+			an := katalogAn
+			d := map[string]any{"id": x.ID}
+			if x.Herkunft == "sonderwunsch" {
+				an = sonderAn
+				d["gruppe_id"], d["zustimmung"] = rolle, "Leitung, mündlich"
+			}
+			d["entscheidung"], d["notiz"] = "gestrichen", "nicht nötig"
+			if an {
+				d["entscheidung"] = "angenommen"
+			}
+			out = append(out, d)
+		}
+		return out
+	}
+	code, b = verw.do(http.MethodPost, antrag+"/annehmen", map[string]any{"positionen": entscheide(true, false)})
+	fehlt("Katalog-Position mit Rollengruppe annehmen", code, b)
+	code, b = verw.do(http.MethodPost, antrag+"/annehmen", map[string]any{"positionen": entscheide(false, true)})
+	fehlt("Sonderwunsch mit Rollengruppe annehmen", code, b)
+	f.owner.QueryRow(ctx, `SELECT status FROM openexclusa.ad_antraege WHERE id = $1`, m.Antrag).Scan(&status)
+	if status == "angenommen" {
+		t.Error("Antrag mit Rollengruppe angenommen")
+	}
+}

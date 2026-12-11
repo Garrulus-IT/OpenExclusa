@@ -5,7 +5,6 @@ package server
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"log/slog"
 	"math/big"
@@ -89,47 +88,6 @@ type adContext struct {
 	Releases  []adRelease
 	dir       *ad.Directory
 	connected bool
-	// rights: Kennungen (objectGUID hex, Adressen) der Konten von Personen
-	// mit Rechten in OpenExclusa; solche Konten werden nicht geändert.
-	rights map[string]bool
-}
-
-// loadRights liest die Konten mit Rechten in OpenExclusa.
-func loadRights(ctx context.Context, q interface {
-	Query(context.Context, string, ...any) (pgx.Rows, error)
-}) (map[string]bool, error) {
-	rows, err := q.Query(ctx, `SELECT external_id, email FROM openexclusa.ad_konten_mit_rechten()`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	m := map[string]bool{}
-	for rows.Next() {
-		var id, mail string
-		if err := rows.Scan(&id, &mail); err != nil {
-			return nil, err
-		}
-		if id != "" {
-			m["guid:"+id] = true
-		}
-		if mail != "" {
-			m["mail:"+mail] = true
-		}
-	}
-	return m, rows.Err()
-}
-
-// markRights kennzeichnet ein Konto einer Person mit Rechten in OpenExclusa
-// als geschützt.
-func (c *adContext) markRights(a *ad.Account) {
-	if a.Protected || len(c.rights) == 0 {
-		return
-	}
-	raw, err := ad.ParseGUID(a.GUID)
-	if err == nil && c.rights["guid:"+hex.EncodeToString(raw)] ||
-		a.UPN != "" && c.rights["mail:"+strings.ToLower(a.UPN)] || a.Mail != "" && c.rights["mail:"+strings.ToLower(a.Mail)] {
-		a.Protected, a.ProtectReason = true, "Person mit Rechten in OpenExclusa"
-	}
 }
 
 func (c *adContext) close() {
@@ -171,10 +129,6 @@ func (s *Server) adOpen(ctx context.Context, userID, tenant string, connect bool
 		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT name FROM openexclusa.directories WHERE id = $1), '')`, d.ID).Scan(&c.DirName); err != nil {
 			return err
 		}
-		var err2 error
-		if c.rights, err2 = loadRights(ctx, tx); err2 != nil {
-			return err2
-		}
 		rows, err := tx.Query(ctx, `SELECT id::text, object_guid, dn, modus FROM openexclusa.ad_freigaben
 			WHERE tenant_id = $1 AND directory_id = $2 ORDER BY dn`, tenant, d.ID)
 		if err != nil {
@@ -211,7 +165,9 @@ func (s *Server) adOpen(ctx context.Context, userID, tenant string, connect bool
 		slog.Warn("verzeichnis", "anbindung", d.ID, "fehler", err)
 		return nil, &apiError{http.StatusBadGateway, "Das Verzeichnis ist nicht erreichbar oder lehnt das Dienstkonto ab: " + err.Error()}
 	}
-	c.dir = &ad.Directory{Conn: conn, BaseDN: d.BaseDN, BindDN: d.BindDN}
+	if c.dir, err = s.newDirectory(ctx, conn, d); err != nil {
+		return nil, err
+	}
 	c.connected = true
 	// Freigaben frisch über die objectGUID auflösen: Der DN in der Datenbank
 	// ist nur ein Merkzettel.
@@ -261,6 +217,10 @@ func adFail(w http.ResponseWriter, where string, err error) {
 		writeError(w, http.StatusNotFound, "Nicht gefunden.")
 	case errors.Is(err, ad.ErrProtected):
 		writeError(w, http.StatusForbidden, ad.ErrProtected.Error()+".")
+	case errors.Is(err, ad.ErrRoleGroup):
+		writeError(w, http.StatusForbidden, ad.ErrRoleGroup.Error()+".")
+	case errors.Is(err, ad.ErrPrivGroup):
+		writeError(w, http.StatusConflict, ad.ErrPrivGroup.Error()+".")
 	case errors.Is(err, ad.ErrOutside):
 		writeError(w, http.StatusForbidden, ad.ErrOutside.Error()+".")
 	case errors.Is(err, ad.ErrReadOnly):
@@ -557,9 +517,6 @@ func (s *Server) handleADAccounts(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []ad.Account{}
 	}
-	for i := range list {
-		c.markRights(&list[i])
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"konten": list})
 }
 
@@ -573,7 +530,6 @@ func (c *adContext) account(id string, write bool) (ad.Account, error) {
 	if err != nil {
 		return a, err
 	}
-	c.markRights(&a)
 	if !c.inScope(a.DN, false) {
 		return ad.Account{}, ad.ErrNotFound
 	}

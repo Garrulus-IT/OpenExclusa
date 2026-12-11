@@ -636,5 +636,10 @@
   "Unbekanntes Feld in der Mitteilung.": "Unknown field in the notice.",
   "Über dieser Einheit ist keine Leitung eingetragen. Bitte an die IT zurückgeben.": "No manager is entered above this unit. Please return it to IT.",
   "Diese Berechtigung lässt sich hier nicht wählen.": "This permission cannot be selected here.",
-  "Das Verzeichnis ist nicht erreichbar.": "The directory cannot be reached."
+  "Das Verzeichnis ist nicht erreichbar.": "The directory cannot be reached.",
+  "Gruppen, die Rechte in OpenExclusa vergeben, ändert OpenExclusa nicht": "OpenExclusa does not change groups that grant rights in OpenExclusa",
+  "Gruppen, die Rechte in OpenExclusa vergeben, ändert OpenExclusa nicht.": "OpenExclusa does not change groups that grant rights in OpenExclusa.",
+  "Mitglied einer Gruppe mit Rechten in OpenExclusa": "member of a group with rights in OpenExclusa",
+  "Person mit Rechten in OpenExclusa": "person with rights in OpenExclusa",
+  "Dienstkonto von OpenExclusa": "service account of OpenExclusa"
 }

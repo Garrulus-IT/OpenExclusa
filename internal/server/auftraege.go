@@ -411,6 +411,12 @@ func (s *Server) handleMailboxCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Eine Gruppe liegt außerhalb der freigegebenen OUs.")
 		return
 	}
+	// Der Zugriff auf ein Funktionspostfach wird später als Mitgliedschaft
+	// vergeben: Was der Schutz nicht vergibt, wird kein Postfach.
+	if _, _, err := c.dir.Permit(ad.Grant, nil, g); err != nil {
+		adFail(w, "postfach", err)
+		return
+	}
 	var id string
 	err = s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
 		return tx.QueryRow(r.Context(), `INSERT INTO openexclusa.ad_postfaecher (tenant_id, name, adresse, gruppe_guid, gruppe_dn)

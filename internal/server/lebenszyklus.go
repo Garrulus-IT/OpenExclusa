@@ -122,6 +122,35 @@ func (s *Server) performMove(ctx context.Context, userID string, c *adContext, a
 			return m
 		}
 		oldGroups, newGroups = set(a.OU), set(ou.DN)
+		// Vor dem Verschieben: Verlangt der Abgleich eine Gruppe, die der
+		// Schutz nicht vergibt oder nicht entfernt, scheitert der ganze
+		// Wechsel, bevor sich im Verzeichnis etwas ändert (nicht halb).
+		member := map[string]bool{}
+		for _, dn := range a.Groups {
+			if g, err := c.dir.ByGUIDDN(dn); err == nil {
+				member[string(g)] = true
+			}
+		}
+		check := func(g string, act ad.Action) error {
+			if _, _, err := c.dir.Permit(act, nil, []byte(g)); ad.Denied(err) {
+				return err
+			}
+			return nil
+		}
+		for g := range oldGroups {
+			if !newGroups[g] && member[g] {
+				if err := check(g, ad.Revoke); err != nil {
+					return res, err
+				}
+			}
+		}
+		for g := range newGroups {
+			if !member[g] {
+				if err := check(g, ad.Grant); err != nil {
+					return res, err
+				}
+			}
+		}
 	}
 	after, err := c.dir.Move(guid, target)
 	if err != nil {
@@ -483,8 +512,11 @@ func (s *Server) runOperation(ctx context.Context, id, tenant, dirID, creator, k
 	if err != nil {
 		return "", nil, err
 	}
-	c := &adContext{Tenant: tenant, Role: "verwalter", DirID: dirID, BaseDN: d.BaseDN, BindDN: d.BindDN,
-		dir: &ad.Directory{Conn: conn, BaseDN: d.BaseDN, BindDN: d.BindDN}, connected: true}
+	dir, err := s.newDirectory(ctx, conn, d)
+	if err != nil {
+		return "", nil, err
+	}
+	c := &adContext{Tenant: tenant, Role: "verwalter", DirID: dirID, BaseDN: d.BaseDN, BindDN: d.BindDN, dir: dir, connected: true}
 	defer c.close()
 	for i, g := range rel {
 		r := adRelease{guidRaw: g, GUID: ad.GUIDString(g), Mode: modes[i]}
@@ -500,10 +532,6 @@ func (s *Server) runOperation(ctx context.Context, id, tenant, dirID, creator, k
 	if err != nil {
 		return "", nil, err
 	}
-	if c.rights, err = loadRights(ctx, s.svc); err != nil {
-		return "", nil, err
-	}
-	c.markRights(&a)
 	if a.Protected {
 		return "", nil, ad.ErrProtected
 	}
