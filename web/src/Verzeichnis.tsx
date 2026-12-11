@@ -20,6 +20,7 @@ import { AnbindungenVerwaltung, KontoProtokolle } from "./Protokolle";
 import { MailDomaenen, SchutzEinstellungen } from "./Schutz";
 import { RollenUndGruppen } from "./Rollen";
 import { GruppenWege } from "./Gruppen";
+import { BesitzAnfragen } from "./Besitz";
 import { useFrage, useMeldung } from "./Verwaltung";
 
 export interface AdKonto {
@@ -284,6 +285,7 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
         </p>
       )}
       {status.anbindung && <Bestaetigungen mandant={mandant} rolle={status.rolle} />}
+      <BesitzAnfragen mandant={mandant} />
       {status.anbindung && <Vorgaenge mandant={mandant} darf={status.rolle !== "leser"} panel />}
       {status.anbindung && <OffeneAuftraege mandant={mandant} darf={status.rolle !== "leser"} />}
       {gesperrt && gesperrt.length > 0 && (
@@ -489,13 +491,22 @@ function KontoDetail({ mandant, id, onGeaendert }: { mandant: string; id: string
   }, [mandant, id]);
   const pflege = (pfad: string, methode: string, body: Record<string, unknown>, ok?: string) =>
     ausfuehren(async () => {
-      const r = await api<{ konto: AdKonto; bestaetigung?: string }>(methode, `/api/v1/ad/${mandant}/konten/${id}${pfad ? "/" + pfad : ""}`, {
-        grund,
-        ...body,
-      });
+      const r = await api<{ konto: AdKonto; bestaetigung?: string; anfrage?: string; besitzer?: string[] }>(
+        methode,
+        `/api/v1/ad/${mandant}/konten/${id}${pfad ? "/" + pfad : ""}`,
+        {
+          grund,
+          ...body,
+        },
+      );
       if (r.bestaetigung) {
         setGrund("");
         return t("sicher.wartet");
+      }
+      // Gruppe mit Besitzer: Die Aufnahme wartet auf deren Zustimmung.
+      if (r.anfrage) {
+        setGrund("");
+        return t("besitz.wartet_meldung", (r.besitzer ?? []).join(", "));
       }
       setD((alt) => (alt ? { ...alt, konto: r.konto } : alt));
       setGrund("");

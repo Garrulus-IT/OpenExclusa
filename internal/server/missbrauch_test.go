@@ -149,4 +149,6 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 	t.Run("GruppenAnsicht", func(t *testing.T) { f.probeGruppenAnsicht(t, env, base, ous, groups) })
 	// 12. Befristete Mitgliedschaft.
 	t.Run("Befristung", func(t *testing.T) { f.probeBefristung(t, env, base, ous, groups) })
+	// 13. Gruppen mit Besitzer.
+	t.Run("Besitzer", func(t *testing.T) { f.probeBesitzer(t, env, base, ous, groups) })
 }

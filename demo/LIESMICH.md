@@ -19,6 +19,8 @@ Die Klick-Demo ist das echte OpenExclusa im Browser, kein Nachbau:
   nimmt OpenExclusa dort niemanden mehr auf.
 - **Gruppen:** Unter „Gruppen“ zeigt jede Gruppe, wer Zugriff hat; am Konto steht unter „Alle Gruppen mit Weg“,
   warum. Leere und ungenutzte Gruppen sind gekennzeichnet.
+- **Besitzer:** Eva Fuchs besitzt die Gruppe „CRM Benutzer“. Sam Service hat Lea Amsel dafür angefragt; Eva stimmt unter
+  „Anträge“ zu, dann nimmt OpenExclusa Lea im Namen von Sam auf.
 - **Befristung:** Beim Hinzufügen einer Gruppe lässt sich ein letzter Tag eintragen; die Befristung steht dann unter
   „Vorgänge“ am Konto.
 - **Import:** Pia Personal (HR) lädt unter Mitteilungen › „Aus Datei“ eine CSV-Datei hoch; die Kennungen „40“

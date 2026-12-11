@@ -131,6 +131,14 @@ if (process.env.OE_AD) {
     const ina = (JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=ina.kranich`)).text).konten ?? [])[0]?.id;
     const bis = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
     if (ina && g("Laufwerk Archiv")) await api("POST", `/api/v1/ad/${mandant}/konten/${ina}/gruppen`, { gruppe_id: g("Laufwerk Archiv"), aktion: "hinzu", bis });
+    // Gruppe mit Besitzer: Lea Leitung (ohne Zugriff aufs Verzeichnis) besitzt
+    // „Abteilung Bau“; die Aufnahme von Ina wartet auf ihre Zustimmung.
+    const lea = JSON.parse((await api("POST", "/api/v1/benutzer", { mandant_id: mandant, email: "lea.leitung@example.com", anzeigename: "Lea Leitung", passwort: "probe-passwort-nur-fuer-proben-2" })).text);
+    if (lea.id) await api("PUT", `/api/v1/benutzer/${lea.id}/rollen/${mandant}`, { rolle: "antrag" });
+    if (lea.id && g("Abteilung Bau")) {
+      await api("POST", `/api/v1/ad/${mandant}/gruppen/${g("Abteilung Bau")}/besitzer`, { person_id: lea.id });
+      if (ina) await api("POST", `/api/v1/ad/${mandant}/konten/${ina}/gruppen`, { gruppe_id: g("Abteilung Bau"), aktion: "hinzu", grund: "Vertretung Bauamt" });
+    }
     // Import: eine Kennung und eine Mitteilung für eine Einheit ohne Leitung.
     await api("POST", `/api/v1/mitteilungen/${mandant}/kennungen`, { kennung: "40", einheit_id: ou("OU=Abteilung A,") });
     await api("POST", `/api/v1/mitteilungen/${mandant}`, { daten: { vorname: "Ole", nachname: "Ohne", beginn: "2027-03-01" }, einheit_id: ou("OU=Zweite,") });
@@ -146,12 +154,15 @@ const kontoEva = process.env.OE_AD ? (JSON.parse((await api("GET", `/api/v1/ad/$
 const gruppeProbe = process.env.OE_AD
   ? (JSON.parse((await api("GET", `/api/v1/ad/${mandant}/gruppen/uebersicht`)).text).gruppen ?? []).find((g) => g.name === "Zugriff-Probe")?.id
   : "";
+const gruppeBau = process.env.OE_AD
+  ? (JSON.parse((await api("GET", `/api/v1/ad/${mandant}/gruppen/uebersicht`)).text).gruppen ?? []).find((g) => g.name === "Abteilung Bau")?.id
+  : "";
 const kontoIna = process.env.OE_AD ? (JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=ina.kranich`)).text).konten ?? [])[0]?.id : "";
 // Ein Vorgang aus einer Eintrittsmeldung, wenn es einen gibt (Klick-Demo).
 const vorgang = (JSON.parse((await api("GET", `/api/v1/antraege/${mandant}`)).text).antraege ?? []).find((a) => a.mitteilung_id)?.id;
 const seiten = (
   (process.env.OE_SEITEN ??
-    "/,/konten," + (kontoEva ? "/konten/" + kontoEva + "," : "") + "/gruppen," + (gruppeProbe ? "/gruppen/" + gruppeProbe + "," : "") + (kontoIna ? "/konten/" + kontoIna + "#wege," : "") + "/eintritt,/organisation,/mitteilungen,/mitteilungen#import,/mitteilungen#maske,/mitteilungen#person,/antraege,/protokolle,/verwaltung/ad,/verwaltung/ad#rollen,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber") +
+    "/,/konten," + (kontoEva ? "/konten/" + kontoEva + "," : "") + "/gruppen," + (gruppeProbe ? "/gruppen/" + gruppeProbe + "," : "") + (gruppeBau ? "/gruppen/" + gruppeBau + "," : "") + (kontoIna ? "/konten/" + kontoIna + "#wege," : "") + "/eintritt,/organisation,/mitteilungen,/mitteilungen#import,/mitteilungen#maske,/mitteilungen#person,/antraege,/protokolle,/verwaltung/ad,/verwaltung/ad#rollen,/verwaltung/mail,/verwaltung/erscheinungsbild,/verwaltung/installation,/ueber") +
   (vorgang ? ",/antraege/" + vorgang : "")
 )
   .split(",")

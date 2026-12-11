@@ -716,5 +716,18 @@
   "Der letzte Tag einer befristeten Mitgliedschaft liegt zwischen heute und in drei Jahren.": "The last day of a time-limited membership lies between today and three years from now.",
   "Befristen dürfen nur Verwalter und Admins.": "Only managers and admins may set a time limit.",
   "Für diese Gruppe ist schon ein Ende geplant. Bitte zuerst die geplante Befristung abbrechen.": "An end is already planned for this group. Please cancel the planned time limit first.",
-  "Höchstens 5000 offene Befristungen je Mandant.": "At most 5000 open time limits per tenant."
+  "Höchstens 5000 offene Befristungen je Mandant.": "At most 5000 open time limits per tenant.",
+  "Besitzer gibt es nur für Gruppen in Organisationseinheiten mit Freigabe „Ändern“.": "Owners exist only for groups in organisational units released for changes.",
+  "Besitzer kann nur sein, wer in diesem Mandanten eine Rolle hat.": "Only someone with a role in this tenant can be an owner.",
+  "Diese Person ist schon Besitzer der Gruppe.": "This person is already an owner of the group.",
+  "Für diese Aufnahme wartet schon eine Anfrage an die Besitzer der Gruppe.": "A request to the group owners is already waiting for this addition.",
+  "Über diese Anfrage ist schon entschieden.": "This request has already been decided.",
+  "Über die eigene Anfrage entscheidet eine andere Person.": "Someone else decides on your own request.",
+  "Die Anfrage ist älter als 14 Tage und abgelaufen.": "The request is older than 14 days and has expired.",
+  "Die anfragende Person hat in diesem Mandanten keinen Zugriff mehr aufs Verzeichnis.": "The requesting person no longer has directory access in this tenant.",
+  "Die anfragende Person darf keine Gruppen mehr ändern; die Aufnahme ist nicht ausgeführt.": "The requesting person may no longer change groups; the addition was not carried out.",
+  "Der letzte Tag der Befristung ist schon vorbei; die Aufnahme ist nicht ausgeführt.": "The last day of the time limit has already passed; the addition was not carried out.",
+  "Höchstens 10 Besitzer je Gruppe.": "At most 10 owners per group.",
+  "Höchstens 2000 offene Anfragen an Besitzer je Mandant.": "At most 2000 open requests to owners per tenant.",
+  "Ungültiger Text": "Invalid text"
 }

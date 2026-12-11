@@ -12,6 +12,7 @@ import { datum, useT, useTexte, type T } from "./texte";
 import { useFrage, useMeldung } from "./Verwaltung";
 import { AbgleichListe, ouPfad, type Abgleich } from "./Verzeichnis";
 import { Eilig, eilig, ZustandAntrag } from "./Vorgang";
+import { BesitzAnfragen } from "./Besitz";
 
 export interface Antrag {
   id: string;
@@ -137,6 +138,7 @@ export function Antraege({ mandant, rolle }: { mandant: string; rolle: string })
     }, t("antrag.ok_" + status));
   return (
     <div className="seite">
+      <BesitzAnfragen mandant={mandant} />
       <section className="panel">
         <div className="kopfzeile">
           <h2>{bearbeitet ? t("antrag.titel_bearbeiten") : t("antrag.titel_meine")}</h2>

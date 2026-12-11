@@ -258,6 +258,7 @@ func (s *Server) Handler() http.Handler {
 	s.personRoutes(mux, protected)
 	s.rollenRoutes(mux, protected)
 	s.gruppenAnsichtRoutes(mux, protected)
+	s.besitzerRoutes(mux, protected)
 	s.antragAblaufRoutes(mux, protected)
 	s.antragAuswahlRoutes(mux, protected)
 	s.mailRoutes(mux, protected)

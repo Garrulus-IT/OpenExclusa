@@ -450,6 +450,22 @@ test("Sam Service befristet eine Gruppe; der Vorgang steht am Konto", async () =
   await p.waitForSelector("text=Befristete Gruppe", { timeout: 20000 });
 });
 
+test("Eva Fuchs stimmt als Besitzerin einer Aufnahme zu", async () => {
+  await alsPerson("Eva Fuchs");
+  const mandant = JSON.parse((await api("GET", "/api/v1/ich")).text).mandanten[0].id;
+  await p.goto(BASE + "/antraege");
+  await p.waitForSelector("#besitz >> text=Zur Zustimmung als Besitzer", { timeout: 20000 });
+  const liste = JSON.parse((await api("GET", `/api/v1/besitz/${mandant}/anfragen`)).text).anfragen;
+  const a = liste.find((x) => x.sicht === "besitzer" && x.anmeldename === "lea.amsel" && x.status === "offen");
+  assert.ok(a, JSON.stringify(liste));
+  const r = await api("POST", `/api/v1/besitz/${mandant}/anfragen/${a.id}/zustimmen`, { text: "passt" });
+  assert.equal(r.status, 200, r.text);
+  await alsPerson("Sam Service");
+  const k = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=lea.amsel`)).text).konten.find((x) => x.anmeldename === "lea.amsel");
+  const d = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten/${k.id}`)).text);
+  assert.ok(d.konto.gruppen.some((g) => g.startsWith("CN=CRM Benutzer,")), JSON.stringify(d.konto.gruppen));
+});
+
 test("Zurücksetzen: frischer Stand", async () => {
   p.once("dialog", (d) => d.accept());
   await p.locator("#oc-demo button", { hasText: "Zurücksetzen" }).click();

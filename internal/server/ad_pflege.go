@@ -209,6 +209,15 @@ func (s *Server) handleADMembership(w http.ResponseWriter, r *http.Request) {
 		adFail(w, "ad gruppe", err)
 		return
 	}
+	// Gruppe mit Besitzer: Aufnahmen nur mit Zustimmung eines Besitzers (die
+	// zugleich die zweite Person ist; Vier-Augen entfällt dann).
+	if !c.may("gruppe") {
+		writeError(w, http.StatusForbidden, "Keine Berechtigung.")
+		return
+	}
+	if in.Aktion == "hinzu" && s.requestOwnerApproval(w, r, c, a, group, ge.DN, in.Bis, in.Grund) {
+		return
+	}
 	if s.gateWrite(w, r, c, "gruppe", a, in) {
 		return
 	}

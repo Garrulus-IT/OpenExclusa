@@ -14,7 +14,7 @@ Zustände: **fertig** (gebaut, geprüft, im Zweig), **Server fertig** (Datenbank
 | A4 | „Wer hat Zugriff auf …?“ | fertig (Seite „Gruppen“, Mitglieder samt verschachtelter Gruppen mit Weg; außerhalb der Freigaben nur gezählt) |
 | A5 | „Warum hat die Person das?“ | fertig (am Konto „Alle Gruppen mit Weg“) |
 | A6 | Befristete Mitgliedschaft | fertig (Feld „bis“ beim Hinzufügen; Vorgang „gruppe_weg“ am Tag danach; Migration 0022) |
-| A7 | Gruppen mit Besitzer | offen |
+| A7 | Gruppen mit Besitzer | fertig (Besitzer je Gruppe, Aufnahmen als Anfrage, Zustimmung führt im Namen der anfragenden Person aus; Migration 0023) |
 | A8 | Rezertifizierung durch die Leitung | offen |
 | A9 | Berechtigungsantrag für Bestandskonten | offen |
 | A10 | Verteilerlisten pflegen | offen |
@@ -40,11 +40,22 @@ Zustände: **fertig** (gebaut, geprüft, im Zweig), **Server fertig** (Datenbank
 - Abweichung: Block A hat damit zwei Migrationen (0021, 0022), weil 0021 auf Philipps Wort schon auf `main` liegt
   und nicht mehr geändert wird.
 
-### Vorschlag für A7 bis A10 (noch nicht gebaut)
+### Festlegungen zu A7
 
-- A7 (Besitzer) und A10 (Verteiler) hängen an der Seite „Gruppen“ an; „ungenutzt“ zählt Gruppen mit Besitzer dann
-  nicht mehr mit.
-- A7 bis A9 hängen zusammen: Ein Berechtigungsantrag für ein Bestandskonto geht an den Besitzer der Gruppe, sonst an
+- Besitzer sind Personen in OpenExclusa mit beliebiger Rolle im Mandanten, eingetragen von Admins, höchstens 10 je
+  Gruppe; nur für Gruppen, die OpenExclusa vergibt (nicht privilegiert, ohne Rolle, nicht auf der Schutzliste), in
+  OUs mit Freigabe „Ändern“.
+- Nur das Aufnehmen über das Konto (Gruppe hinzufügen) wird zur Anfrage. Gruppen aus Vorlagen beim Anlegen und beim
+  Wechsel kommen ohne Anfrage (die Vorlage legt ein Admin fest); Anträge mit Katalog folgen in A9.
+- Die Zustimmung ersetzt Vier-Augen; ausgeführt wird im Namen der anfragenden Person mit ihrem Bereich und ihren
+  Rechten, eine Befristung plant sie mit. Anfragen verfallen nach 14 Tagen. Eine Benachrichtigung per Mail an Besitzer
+  fehlt noch (gehört zu B15).
+- Abweichung: dritte Migration in Block A (0023), aus demselben Grund wie 0022.
+
+### Vorschlag für A8 bis A10 (noch nicht gebaut)
+
+- A10 (Verteiler) hängt an der Seite „Gruppen“ an.
+- A8 und A9 bauen auf A7 auf: Ein Berechtigungsantrag für ein Bestandskonto geht an den Besitzer der Gruppe, sonst an
   die IT; die Rezertifizierung legt der Leitung die Mitgliedschaften ihrer Einheit zur Entscheidung vor.
 
 ## B Anruf am Helpdesk

@@ -108,6 +108,13 @@ and the key itself. Details and offline operation in `deploy/docker/LIESMICH.md`
   reason and the group stays). The limit is listed under "Operations" on the account and on "Today" and can be
   cancelled there; removing the group by hand before then cancels it too. With four eyes the date only applies once
   the second person has confirmed.
+- **Groups with owners:** under "Groups" an admin adds owners to a group, including unit heads without directory
+  access (at most 10). Anyone who is not an owner and adds an account to such a group makes a request; nothing
+  changes in AD yet. Owners see it on "Today" or under "Requests" and approve or decline it (with a note). On
+  approval OpenExclusa adds the account on behalf of the requester, with that person's rights and only if the
+  protection allows it; the approval replaces four eyes. Nobody decides on their own request. Requests expire after
+  14 days and can be withdrawn. Removing needs no approval. Groups from templates when creating accounts and on moves
+  come without a request because an admin set the template.
 - **Groups** (own entry in the sidebar, for everyone with directory access, read-only): all groups of the released
   OUs with type, number of members and the marks "protected", "role in OpenExclusa", "empty" and "unused" (empty, in
   no template, catalogue entry or shared mailbox, no role and not protected; OpenExclusa cannot see whether file or
@@ -390,7 +397,7 @@ after it has been corrected. It writes mail addresses only from the mail domains
 `ad.konto.wechsel`, `ad.konto.austritt` (also automatic, in the name of the planning person), `ad.konto.gruppe_weg` with `befristet_bis` (end of a time limit),
 `ad.vorgang.geplant|abgebrochen`, `ad.konto.fehlgeschlagen.*` (with the reason, also when the protection refuses),
 `ad.schutz.eingetragen|entfernt`, `ad.maildomaene.eingetragen|entfernt`, `ad.freigabe.warnung_bestaetigt`,
-`ad.rolle.angelegt|geaendert|entfernt|zugewiesen|entzogen`, `ad.gruppe.angelegt|fehlgeschlagen|berechtigt|entzogen|praefix`,
+`ad.rolle.angelegt|geaendert|entfernt|zugewiesen|entzogen`, `ad.gruppe.besitzer_eingetragen|besitzer_entfernt`, `ad.gruppe.anfrage_gestellt|genehmigt|erledigt|fehler|abgelehnt|zurueckgezogen|abgelaufen`, `ad.gruppe.angelegt|fehlgeschlagen|berechtigt|entzogen|praefix`,
 `ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`,
 `ad.drosselung`, `ad.sicherheit.geaendert`, `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`,
 `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`, `ad.konten.export`,

@@ -41,7 +41,8 @@ func groupUsage(ctx context.Context, tx pgx.Tx, tenant string) (map[string][]str
 		SELECT 'vorlage', g FROM openexclusa.ad_vorlagen v, unnest(v.gruppen) g WHERE v.tenant_id = $1
 		UNION ALL SELECT 'vorlage', g FROM openexclusa.ad_vorlagen v, unnest(v.gruppen_ohne) g WHERE v.tenant_id = $1
 		UNION ALL SELECT 'katalog', k.gruppe_guid FROM openexclusa.ad_katalog k WHERE k.tenant_id = $1
-		UNION ALL SELECT 'postfach', p.gruppe_guid FROM openexclusa.ad_postfaecher p WHERE p.tenant_id = $1`, tenant)
+		UNION ALL SELECT 'postfach', p.gruppe_guid FROM openexclusa.ad_postfaecher p WHERE p.tenant_id = $1
+		UNION ALL SELECT 'besitzer', b.gruppe_guid FROM openexclusa.ad_gruppen_besitzer b WHERE b.tenant_id = $1`, tenant)
 	if err != nil {
 		return nil, err
 	}

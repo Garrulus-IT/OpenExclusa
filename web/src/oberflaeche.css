@@ -3578,3 +3578,18 @@ fieldset.wahl-gruppe legend {
     margin-top: var(--a1);
   }
 }
+
+/* Anfragen an Besitzer */
+.besitz-liste > li {
+  padding: var(--a2) 0;
+  border-bottom: 1px solid var(--linie);
+}
+.besitz-liste > li:last-child {
+  border-bottom: 0;
+}
+.besitz-liste .feld {
+  margin: var(--a2) 0;
+}
+.besitz-liste + h2 {
+  margin-top: var(--a4);
+}

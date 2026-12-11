@@ -12,7 +12,8 @@ import { adresse } from "./basis";
 import { useT, type T } from "./texte";
 import { Zst } from "./Zustand";
 import { Einrichten, ouPfad, useStatus } from "./Verzeichnis";
-import { useMeldung } from "./Verwaltung";
+import { useFrage, useMeldung } from "./Verwaltung";
+import { PersonWahl, type Person } from "./Import";
 
 interface GruppeZeile {
   id: string;
@@ -347,6 +348,9 @@ function GruppeDetail({
           {d.mit_rolle && (
             <p className="meldung warnung">{t("gruppen.detail_rolle")}</p>
           )}
+          {!d.mit_rolle && !zeile?.privilegiert && (
+            <Besitzer mandant={mandant} id={id} aenderbar={!!zeile?.aenderbar} />
+          )}
           <h3>{t("gruppen.wer_zugriff")}</h3>
           <p>
             {t(
@@ -498,5 +502,87 @@ export function GruppenWege({
         </>
       )}
     </details>
+  );
+}
+
+/** Besitzer einer Gruppe: Sie stimmen Aufnahmen zu. Pflegen dürfen Admins. */
+function Besitzer({ mandant, id, aenderbar }: { mandant: string; id: string; aenderbar: boolean }) {
+  const t = useT();
+  const { ausfuehren, anzeige } = useMeldung(t);
+  const { fragen, element } = useFrage();
+  const [d, setD] = useState<{ besitzer: { id: string; name: string; email: string }[]; darf_aendern: boolean } | null>(null);
+  const [neu, setNeu] = useState<Person | null>(null);
+  const [offen, setOffen] = useState(false);
+  const laden = useCallback(async () => setD(await api("GET", `/api/v1/ad/${mandant}/gruppen/${id}/besitzer`)), [mandant, id]);
+  useEffect(() => {
+    laden().catch(() => setD(null));
+  }, [laden]);
+  if (!d) return null;
+  const pflegen = d.darf_aendern && aenderbar;
+  return (
+    <div className="unterpanel besitzer">
+      <h3>{t("besitz.besitzer", d.besitzer.length)}</h3>
+      <p className="leise">{d.besitzer.length > 0 ? t("besitz.besitzer_text") : t("besitz.keine")}</p>
+      {d.besitzer.length > 0 && (
+        <ul className="mitglieder-liste">
+          {d.besitzer.map((b) => (
+            <li key={b.id} className="mitglied-kopf">
+              <span>
+                <strong>{b.name || b.email}</strong> <small className="leise">{b.email}</small>
+              </span>
+              {pflegen && (
+                <button
+                  type="button"
+                  className="klein"
+                  aria-label={t("besitz.entfernen_wen", b.name || b.email)}
+                  onClick={() =>
+                    fragen(t("besitz.frage_entfernen", b.name || b.email), t("verw.entfernen"), () =>
+                      ausfuehren(async () => {
+                        await api("DELETE", `/api/v1/ad/${mandant}/gruppen/${id}/besitzer/${b.id}`);
+                        await laden();
+                      }),
+                    )
+                  }
+                >
+                  {t("verw.entfernen")}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {pflegen &&
+        (offen ? (
+          <>
+            <PersonWahl mandant={mandant} wahl={neu} onWahl={setNeu} />
+            <div className="reihe">
+              <button
+                type="button"
+                className="knopf voll"
+                disabled={!neu}
+                onClick={() =>
+                  ausfuehren(async () => {
+                    await api("POST", `/api/v1/ad/${mandant}/gruppen/${id}/besitzer`, { person_id: neu?.id });
+                    setNeu(null);
+                    setOffen(false);
+                    await laden();
+                  }, t("besitz.ok_eingetragen"))
+                }
+              >
+                {t("besitz.eintragen")}
+              </button>
+              <button type="button" className="knopf" onClick={() => (setOffen(false), setNeu(null))}>
+                {t("verw.abbrechen")}
+              </button>
+            </div>
+          </>
+        ) : (
+          <button type="button" className="klein" onClick={() => setOffen(true)}>
+            {t("besitz.eintragen")}
+          </button>
+        ))}
+      {anzeige}
+      {element}
+    </div>
   );
 }

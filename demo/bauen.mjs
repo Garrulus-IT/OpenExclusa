@@ -295,6 +295,12 @@ async function personen(basis, ad) {
   });
   const sam = sitzungen["sam.service@beispiel.example"];
 
+  // Gruppe mit Besitzer: Eva Fuchs (Leitung Vertrieb) besitzt „CRM Benutzer“;
+  // Sam möchte Lea Amsel aufnehmen, das wartet auf Evas Zustimmung.
+  await admin.rufe("POST", `/api/v1/ad/${mandant}/gruppen/${g("CRM Benutzer")}/besitzer`, { person_id: ids["eva.fuchs@beispiel.example"] });
+  const lea = (await sam.rufe("GET", `/api/v1/ad/${mandant}/konten?q=lea.amsel`)).konten.find((k) => k.anmeldename === "lea.amsel");
+  await sam.rufe("POST", `/api/v1/ad/${mandant}/konten/${lea.id}/gruppen`, { gruppe_id: g("CRM Benutzer"), aktion: "hinzu", grund: "Unterstützt den Vertrieb im Projekt Nord" });
+
   // Eintrittsmeldungen von HR: eine mögliche Dublette (zu
   // klären), eine bei der Leitung, eine eingereicht mit Sonderwunsch, eine
   // angenommen.

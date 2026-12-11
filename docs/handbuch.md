@@ -109,6 +109,14 @@ und Schlüssel erzeugt es selbst. Einzelheiten und Betrieb ohne Internet in `dep
   „Fehler“ mit Grund, und die Gruppe bleibt). Die Befristung steht unter „Vorgänge“ am Konto und auf „Heute“ und
   lässt sich dort abbrechen; wer die Gruppe vorher von Hand entfernt, bricht sie damit ebenfalls ab. Mit Vier-Augen
   gilt das Datum erst, wenn die zweite Person bestätigt.
+- **Gruppen mit Besitzer:** Ein Admin trägt unter „Gruppen“ in der Gruppe Besitzer ein, auch Leitungen ohne Zugriff
+  aufs Verzeichnis (höchstens 10). Wer nicht selbst Besitzer ist und ein Konto in diese Gruppe aufnimmt, stellt damit
+  eine Anfrage; im AD ändert sich noch nichts. Besitzer sehen sie auf „Heute“ oder unter „Anträge“ und stimmen zu oder
+  lehnen ab (mit Notiz). Bei Zustimmung nimmt OpenExclusa das Konto im Namen der anfragenden Person auf, mit ihren
+  Rechten und nur, wenn der Schutz es zulässt; die Zustimmung ersetzt dabei Vier-Augen. Über die eigene Anfrage
+  entscheidet nie dieselbe Person. Anfragen verfallen nach 14 Tagen und lassen sich zurückziehen. Entfernen braucht
+  keine Zustimmung. Gruppen aus Vorlagen beim Anlegen und beim Wechsel kommen ohne Anfrage, weil ein Admin die
+  Vorlage festgelegt hat.
 - **Gruppen** (eigener Punkt in der Leiste, für alle mit Zugriff aufs Verzeichnis, nur ansehen): alle Gruppen der
   freigegebenen OUs mit Art, Zahl der Mitglieder und Kennzeichen „geschützt“, „Rolle in OpenExclusa“, „leer“ und
   „ungenutzt“ (leer, in keiner Vorlage, keinem Katalogeintrag und keinem Funktionspostfach, ohne Rolle und nicht
@@ -404,7 +412,7 @@ Mail-Domänen der Anbindung.
 `ad.konto.wechsel`, `ad.konto.austritt` (auch automatisch, im Namen der planenden Person), `ad.konto.gruppe_weg` mit `befristet_bis` (Ende einer Befristung), `ad.vorgang.geplant|abgebrochen`,
 `ad.konto.fehlgeschlagen.*` (mit Grund, auch wenn der Schutz ablehnt), `ad.schutz.eingetragen|entfernt`,
 `ad.maildomaene.eingetragen|entfernt`, `ad.freigabe.warnung_bestaetigt`,
-`ad.rolle.angelegt|geaendert|entfernt|zugewiesen|entzogen`, `ad.gruppe.angelegt|fehlgeschlagen|berechtigt|entzogen|praefix`,
+`ad.rolle.angelegt|geaendert|entfernt|zugewiesen|entzogen`, `ad.gruppe.besitzer_eingetragen|besitzer_entfernt`, `ad.gruppe.anfrage_gestellt|genehmigt|erledigt|fehler|abgelehnt|zurueckgezogen|abgelaufen`, `ad.gruppe.angelegt|fehlgeschlagen|berechtigt|entzogen|praefix`,
 `ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`, `ad.drosselung`, `ad.sicherheit.geaendert`,
 `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`, `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`,
 `ad.konten.export`, `antrag.gestellt|bei_leitung|offen|rueckfrage|angenommen|erledigt|abgelehnt|zurueckgezogen|weitergeleitet|eskaliert`,
