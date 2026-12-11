@@ -86,6 +86,7 @@ export function Import({ mandant, onFertig }: { mandant: string; onFertig: () =>
   const [wahl, setWahl] = useState<Set<number>>(new Set());
   const [ergebnis, setErgebnis] = useState<Ergebnis | null>(null);
   const [laeuft, setLaeuft] = useState(false);
+  const [runde, setRunde] = useState(0); // nach jedem Import ein frisches Dateifeld
   const { ausfuehren, anzeige } = useMeldung(t);
   const { fragen, element } = useFrage();
 
@@ -144,6 +145,7 @@ export function Import({ mandant, onFertig }: { mandant: string; onFertig: () =>
         setErgebnis(r);
         setV(null);
         setDatei(null);
+        setRunde((n) => n + 1);
         onFertig();
       } finally {
         setLaeuft(false);
@@ -166,6 +168,7 @@ export function Import({ mandant, onFertig }: { mandant: string; onFertig: () =>
         <label className="feld import-datei">
           <span>{t("import.datei")}</span>
           <input
+            key={runde}
             type="file"
             accept=".csv,.txt,text/csv,text/plain"
             onChange={(e) => {
