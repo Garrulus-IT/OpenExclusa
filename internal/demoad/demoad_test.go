@@ -399,3 +399,32 @@ func TestSchutzOhneTokenGroups(t *testing.T) {
 		t.Errorf("Gruppe in den Schema-Admins ohne tokenGroups vergebbar: %v", err)
 	}
 }
+
+// Gruppen, die nur am Namen zu erkennen sind (DnsAdmins, Exchange): selbst
+// nicht vergebbar, auch wenn sie in einer gewöhnlichen OU liegen.
+func TestGruppeNachNamen(t *testing.T) {
+	v, b := NeuesBeispiel("Dienst-Kennwort-2026!")
+	d, _ := verbinden(t, v, b)
+	gruppenDN := v.DN("Gruppen")
+	v.mu.Lock()
+	eltern := v.finde(gruppenDN)
+	v.gruppe(eltern, "DnsAdmins", 0, "")
+	v.gruppe(eltern, "Organization Management", 0, "")
+	v.mu.Unlock()
+	for _, name := range []string{"DnsAdmins", "Organization Management"} {
+		g, err := d.ByGUIDDN("CN=" + name + "," + gruppenDN)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, _, err := d.Permit(ad.Grant, nil, g); !errors.Is(err, ad.ErrPrivGroup) {
+			t.Errorf("%s vergebbar: %v", name, err)
+		}
+	}
+	g, err := d.ByGUIDDN(v.DN("Drucker 1. OG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := d.Permit(ad.Grant, nil, g); err != nil {
+		t.Errorf("gewöhnliche Gruppe nicht vergebbar: %v", err)
+	}
+}
