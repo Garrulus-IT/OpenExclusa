@@ -8,23 +8,54 @@ PostgreSQL, ein Browser; läuft ohne Internet, auf Deutsch und Englisch, hell un
 Der Name kommt vom lateinischen *exclusa*, dem Ursprung des Worts „Schleuse“: ein kontrollierter Durchgang für Ein-
 und Austritte.
 
-Lizenz: GNU AGPL v3 (`AGPL-3.0-only`). Stand: **0.10.0**.
+Lizenz: GNU AGPL v3 (`AGPL-3.0-only`). Stand: **0.11.0**.
+
+**0.11.0 ist eine Sicherheitskorrektur. Das Update von 0.10.0 und älter wird dringend empfohlen**, siehe
+[Versionshinweise](#versionshinweise-0110).
 
 Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md), als Debian-Paket
 [`docs/installation.md`](docs/installation.md). Betrieb: [`docs/betrieb.md`](docs/betrieb.md). Handbuch:
 [`docs/handbuch.md`](docs/handbuch.md) (als HTML: `docs/handbuch.html`), englisch [`docs/handbook.md`](docs/handbook.md)
 (`docs/handbook.html`). Klick-Demo im Browser: [`demo/LIESMICH.md`](demo/LIESMICH.md).
 
-## Was 0.10.0 kann
+## Versionshinweise 0.11.0
 
-- **Eintrittsmeldung (neu in 0.10.0):** HR (neue Rolle) erfasst einen Eintritt; OpenExclusa ordnet
+Sicherheitskorrektur, Update von 0.10.0 dringend empfohlen. Keine neuen Funktionen außer dem Schutz.
+
+- **Rollengruppen sind geschützt:** Gruppen, die in OpenExclusa eine Rolle vergeben, und was verschachtelt in ihnen
+  liegt, werden nicht mehr vergeben und nicht entfernt. Ihre Mitglieder gelten als geschützt, auch wenn sie sich noch
+  nie angemeldet haben.
+- **Eine Stelle entscheidet:** Ob ein Konto geändert und eine Gruppe vergeben oder entfernt werden darf, prüft
+  OpenExclusa unmittelbar vor jedem Schreiben ins Verzeichnis, für jeden Weg (Anlegen, Pflege, Vorlagen, Katalog,
+  Wechsel, Austritt, geplante Vorgänge, Ausführung nach Vier-Augen-Freigabe).
+- **Schutzliste je Anbindung** (Verwaltung › Active Directory › Schutz): Gruppen, Konten und Organisationseinheiten,
+  die OpenExclusa nicht anfasst. Untermandanten erben und können nur ergänzen.
+- **Mehr wird von selbst erkannt:** Dienstkonten (SPN), Konten mit Delegierung, Hyper-V-Administratoren, DnsAdmins,
+  Exchange-Gruppen, Replikationsrecht an der Domäne.
+- **Freigaben:** Vorschau auf Geschütztes in der OU; `CN=Users` und `CN=Builtin` zum Ändern nur nach bestätigter
+  Warnung.
+- **Entfernen** aus „Protected Users“ ist gesperrt.
+- **UPN-Endungen** nur, wie das Verzeichnis sie kennt; **Mail-Adressen** nur aus den Mail-Domänen der Anbindung.
+
+Beim Update (Migration 0019, ergänzt nur) gelten die Regeln sofort. Wartende Vier-Augen-Anfragen, geplante Wechsel
+und angenommene Anträge, die jetzt nicht mehr erlaubt sind, scheitern beim Ausführen mit Meldung und Audit-Eintrag.
+Einzelheiten: [`docs/betrieb.md`](docs/betrieb.md), Abschnitt „Update auf 0.11.0“, und das Handbuch, Abschnitt „Was
+der Schutz erkennt und was nicht“. Empfehlung unabhängig von der Version: Rollengruppen, Dienstkonten und
+Admin-Gruppen in keine freigegebene OU legen.
+
+## Was 0.11.0 kann
+
+- **Schutz (neu in 0.11.0):** siehe Versionshinweise; Seite Verwaltung › Active Directory › Schutz mit Schutzliste,
+  Suche im Verzeichnis und der Liste dessen, was OpenExclusa von selbst erkennt, mit Trefferzahl je Merkmal.
+
+- **Eintrittsmeldung (seit 0.10.0):** HR (neue Rolle) erfasst einen Eintritt; OpenExclusa ordnet
   ihn über die Struktur der zuständigen Leitung zu und schickt ihr eine Mail mit Link. Die Leitung kreuzt in einem
   vorausgefüllten Formular die **wählbaren Berechtigungen ihrer Einheit** an (Katalog je Einheit, Funktionspostfächer
   mit Einheit) und nennt Sonderwünsche. Die IT entscheidet je Position, fragt zurück, nimmt ausdrücklich an oder lehnt
   ab; erst dann gibt es das Konto. Stapel „zu klären“ (Einheit unbekannt, keine Leitung, Dublette), Fristen mit
   Erinnerung und Weitergabe nach oben, Verlauf, Löschfrist, alles im Audit-Log und im Eintrittsprotokoll.
 
-- **Eintritt melden mit Häkchen (neu in 0.10.0):** Die Leitung kreuzt die Berechtigungen und Funktionspostfächer
+- **Eintritt melden mit Häkchen (seit 0.10.0):** Die Leitung kreuzt die Berechtigungen und Funktionspostfächer
   ihrer Einheit an; „Rechte wie bei“ schlägt beim Tippen Konten aus den eigenen Einheiten vor.
 - **Konten** in freigegebenen OUs suchen und ansehen; **entsperren, Kennwort setzen** (eigenes oder Vorschlag aus drei
   Wörtern, einmal angezeigt), **deaktivieren, aktivieren**; Angaben, Ablaufdatum und Gruppen pflegen; Verlauf je
@@ -72,15 +103,19 @@ Installation: mit Docker [`deploy/docker/LIESMICH.md`](deploy/docker/LIESMICH.md
   Prüfsummen, reproduzierbarer Bau, Stückliste (CycloneDX), Klick-Demo (echter Server als WebAssembly mit einem
   Beispiel-AD im Speicher).
 
-## Nicht in 0.10.0
+## Nicht in 0.11.0
 
 Eintrittsmeldungen kommen nur über die Maske: kein Datei-Import aus der Personalsoftware, kein Abruf aus einem
-Postfach, keine Schnittstelle für das DMS (geplant 0.11 und 0.12). Zustimmung fremder Einheiten nur als Vermerk der IT;
+Postfach, keine Schnittstelle für das DMS (Import geplant für 0.12, Postfach für 0.13). Zustimmung fremder Einheiten nur als Vermerk der IT;
 Vertretung pflegt der Admin; „Leitung aus dem Verzeichnis aufnehmen“ fehlt.
 
 Postfächer in Exchange selbst anlegen (OpenExclusa vergibt nur Zugriff über Gruppen und beauftragt den Dienstleister).
 Die Rechteprüfung kann das erweiterte Recht „Kennwort zurücksetzen“ nicht ablesen; es zeigt sich beim ersten
 Zurücksetzen.
+
+Der Schutz erkennt nicht alles von selbst: Rechte über einzelne Einträge in Zugriffslisten (außer der Replikation),
+eigene Admin-Gruppen des Hauses und umbenannte Gruppen ohne feste Kennung gehören auf die Schutzliste (Handbuch,
+Abschnitt „Was der Schutz erkennt und was nicht“).
 
 ## Geprüft
 

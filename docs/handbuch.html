@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Handbuch (0.10.0) · OpenExclusa</title>
+<title>Handbuch (0.11.0) · OpenExclusa</title>
 <style>
 :root { --grund: #eef2f6; --flaeche: #ffffff; --text: #14202e; --leise: #526172; --marke: #0b6a8a; --linie: #d4dce5; --code: #e6edf3; color-scheme: light dark; }
 @media (prefers-color-scheme: dark) { :root { --grund: #0e1621; --flaeche: #16212e; --text: #e4ebf2; --leise: #94a6ba; --marke: #5cc3e4; --linie: #2a3a4c; --code: #1f2d3c; } }
@@ -30,7 +30,7 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <body>
 <header><b>Open</b><span>Exclusa</span></header>
 <main>
-<h1>Handbuch (0.10.0)</h1>
+<h1>Handbuch (0.11.0)</h1>
 <nav aria-label="Inhalt"><p>Inhalt</p><ul>
 <li><a href="#rollen">Rollen</a></li>
 <li><a href="#installieren">Installieren</a></li>
@@ -112,7 +112,7 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <p><strong>Einrichten (Admin):</strong> HR-Gruppe der Rolle „HR“ zuordnen; Leitungen der Einheiten eintragen (Stellvertretung als zweite Leitung mit Zeitraum); unter Mitteilungen die <strong>wählbaren Berechtigungen je Einheit</strong> anlegen (je Eintrag eine Gruppe aus einer OU mit Freigabe „Ändern“, nie privilegiert) und Funktionspostfächern eine Einheit geben; die <strong>Einstellungen</strong> prüfen: Freigabe jeder Mitteilung durch die IT, Eintritte ohne Mitteilung, Fristen, Weitergabe, Löschfristen. Mails an Leitungen lassen sich unter Verwaltung › Mail abschalten.</p>
 <p><strong>Link in der Mail:</strong> führt zum Vorgang im richtigen Mandanten und verlangt die normale Anmeldung; er ist kein Schlüssel. Wer nicht zuständig ist, sieht „nicht gefunden“.</p>
 <p><strong>Löschfrist:</strong> Mitteilungen verlieren 90 Tage nach Abschluss ihren Inhalt (verworfene und stornierte nach 30), Anträge nach 12 Monaten Namen und Freitexte; Nummer, Zustand, Einheit und Konto-ID bleiben, der Nachweis liegt im Protokoll. Die Frist gilt auch für Anträge aus der Zeit vor 0.10.0.</p>
-<p><strong>Grenzen in 0.10.0:</strong> Eingang nur über die Maske (kein Datei-Import, kein Postfach-Abruf, keine Schnittstelle für das DMS); Zustimmung fremder Einheiten nur als Vermerk der IT; Vertretung pflegt der Admin; „Leitung aus dem Verzeichnis aufnehmen“ fehlt noch; zuständige Ebenen hängen an gespeicherten DNs (nach einer Umbenennung im AD die Leitung neu speichern).</p>
+<p><strong>Grenzen:</strong> Eingang nur über die Maske (kein Datei-Import, kein Postfach-Abruf, keine Schnittstelle für das DMS); Zustimmung fremder Einheiten nur als Vermerk der IT; Vertretung pflegt der Admin; „Leitung aus dem Verzeichnis aufnehmen“ fehlt noch; zuständige Ebenen hängen an gespeicherten DNs (nach einer Umbenennung im AD die Leitung neu speichern).</p>
 <h2 id="protokolle-dms-und-ticketsystem">Protokolle, DMS und Ticketsystem</h2>
 <p>Zu jedem Eintritt, Wechsel und Austritt entsteht ein <strong>Protokoll</strong> als PDF: wer, was, wann, in welcher OU, welche Gruppen dazu oder weg, welche Aufträge an Dienstleister gingen, Grund, bei vier Augen beide Personen, bei einem Antrag dessen Nummer. Geplante Vorgänge bekommen ihr Protokoll, wenn sie laufen. Kennwörter stehen nie darin. Jedes PDF trägt eine Prüfsumme (SHA-256) seines Inhalts.</p>
 <ul>

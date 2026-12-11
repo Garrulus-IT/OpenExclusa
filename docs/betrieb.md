@@ -1,4 +1,4 @@
-# Betrieb (Stand 0.10.0)
+# Betrieb (Stand 0.11.0)
 
 Eine neue Installation Schritt für Schritt (Paket, Datenbank, Proxy, Sicherung): [installation.md](installation.md).
 Hier stehen die Einzelheiten dazu. `openexclusa pruefen` prüft eine Installation mit denselben Einstellungen wie der
@@ -136,9 +136,37 @@ ein (Authorization Code mit PKCE, vertraulicher Client).
   als PEM, Dienstkonto, Basis-DN). Dann Verwaltung › Active Directory: Anbindung wählen, OUs freigeben (Lesen oder
   Ändern), Rechteprüfung ansehen.
 - **Freigaben** hängen an der objectGUID der OU. Gelesen wird nur darin, geändert nur mit „Ändern“, nur von Verwaltern
-  und Admins des Mandanten, nie an geschützten Konten (adminCount, privilegierte Gruppen auch verschachtelt, das
-  Dienstkonto selbst). Jede Änderung steht im Audit-Log des Mandanten, auch fehlgeschlagene.
+  und Admins des Mandanten, nie an geschützten Konten (adminCount, privilegierte Gruppen auch verschachtelt, Dienstkonten,
+  Delegierung, Replikationsrecht, Gruppen mit Rechten in OpenExclusa, Schutzliste, das Dienstkonto selbst; siehe
+  Handbuch, „Was der Schutz erkennt und was nicht“). Jede Änderung steht im Audit-Log des Mandanten, auch fehlgeschlagene.
 - **Kennwörter** sieht nur, wer sie gerade setzt, einmal; gespeichert wird keins.
+
+## Update auf 0.11.0 (Schutz)
+
+Sicherheitskorrektur; das Update von 0.10.0 und älter wird dringend empfohlen.
+
+- Neue Migration 0019 (ergänzt nur: Schutzliste, Mail-Domänen); vorher sichern (unter Docker geschieht das von
+  selbst). Die Migrationen 0001 bis 0018 sind unverändert.
+- **Die neuen Regeln gelten sofort.** Gruppen, die in OpenExclusa eine Rolle vergeben, werden nicht mehr vergeben
+  und nicht entfernt; ihre Mitglieder sind geschützt. Dazu kommen Dienstkonten (SPN), Konten mit Delegierung,
+  weitere Gruppen und das Replikationsrecht (Handbuch, „Was der Schutz erkennt und was nicht“).
+- **Was schon wartete:** Vier-Augen-Anfragen, geplante Wechsel und angenommene Anträge, die nach den neuen Regeln
+  nicht mehr erlaubt sind, scheitern beim Ausführen ganz, mit Meldung und Audit-Eintrag (`ad.vier_augen.fehler`,
+  `ad.konto.fehlgeschlagen.*`). Nichts davon wird still verworfen; bitte nach dem Update unter „Heute“ und im
+  Audit-Log nachsehen und neu beantragen, was weiter gebraucht wird.
+- **Vorlagen und Katalog** mit einer Gruppe, die jetzt geschützt ist, bleiben gespeichert; das Anwenden scheitert
+  mit Meldung. Vorlagen mit einer UPN-Endung, die das Verzeichnis nicht kennt, sind unter Verwaltung › Active
+  Directory gekennzeichnet.
+- **Mail-Domänen:** Vorgabe sind die freigegebenen Anmeldedomänen jeder LDAP-Anbindung. Schreibt das Haus Adressen
+  aus weiteren Domänen an Konten, unter Verwaltung › Active Directory › „Anmeldenamen und Mail-Adressen“ eintragen;
+  sonst lehnt OpenExclusa solche Adressen ab.
+- **Nach dem Update ansehen:** Verwaltung › Active Directory › Schutz (Trefferzahlen je Merkmal, Schutzliste für
+  eigene Admin-Gruppen und Dienstkonten), die Rechteprüfung (neuer Punkt zum Replikationsrecht) und die Freigaben
+  (Warnung, falls `CN=Users` oder `CN=Builtin` zum Ändern freigegeben ist; bestehende Freigaben bleiben).
+- Das Dienstkonto braucht kein neues Recht. Es liest dafür die Konfiguration des Verzeichnisses und die
+  Zugriffsliste des Domänenkopfs, was authentifizierte Konten im AD üblicherweise dürfen; wenn nicht, steht das in
+  der Rechteprüfung.
+- Unabhängig von der Version: Rollengruppen, Dienstkonten und Admin-Gruppen in keine freigegebene OU legen.
 
 ## Update auf 0.10.0 (Eintrittsmeldung)
 
@@ -165,17 +193,17 @@ Sicherung läuft im Datenbank-Container (`deploy/docker/db/sicherung.sh`); beide
 Wer eine vorhandene PostgreSQL außerhalb nutzt, startet das Abbild mit `starten` wie unter systemd:
 
 ```sh
-docker load -i openexclusa_0.10.0_amd64.oci.tar
-docker run --rm localhost/openexclusa:0.10.0 schluessel > schluessel
+docker load -i openexclusa_0.11.0_amd64.oci.tar
+docker run --rm localhost/openexclusa:0.11.0 schluessel > schluessel
 chown 65532:65532 schluessel && chmod 400 schluessel
 docker run --rm -e OPENEXCLUSA_DB_EIGENTUEMER='host=db.example.com user=openexclusa_owner password=… dbname=openexclusa sslmode=verify-full' \
-  localhost/openexclusa:0.10.0 migrieren
+  localhost/openexclusa:0.11.0 migrieren
 docker run -d --name openexclusa --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8080:8080 \
   -v "$PWD/schluessel:/etc/openexclusa/schluessel:ro" \
   -e OPENEXCLUSA_DB='host=db.example.com user=openexclusa_server password=… dbname=openexclusa sslmode=verify-full' \
   -e OPENEXCLUSA_DB_DIENST='host=db.example.com user=openexclusa_service password=… dbname=openexclusa sslmode=verify-full' \
   -e OPENEXCLUSA_BASIS_URL=https://exclusa.example.com -e OPENEXCLUSA_ADRESSE=:8080 -e OPENEXCLUSA_VERTRAUTE_PROXIES=10.88.0.0/16 \
-  localhost/openexclusa:0.10.0 starten
+  localhost/openexclusa:0.11.0 starten
 ```
 
 Im Container geht `peer` nicht; die Rollen brauchen Passwörter und `hostssl … scram-sha-256` (installation.md,

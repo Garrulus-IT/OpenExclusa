@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Handbook (0.10.0) · OpenExclusa</title>
+<title>Handbook (0.11.0) · OpenExclusa</title>
 <style>
 :root { --grund: #eef2f6; --flaeche: #ffffff; --text: #14202e; --leise: #526172; --marke: #0b6a8a; --linie: #d4dce5; --code: #e6edf3; color-scheme: light dark; }
 @media (prefers-color-scheme: dark) { :root { --grund: #0e1621; --flaeche: #16212e; --text: #e4ebf2; --leise: #94a6ba; --marke: #5cc3e4; --linie: #2a3a4c; --code: #1f2d3c; } }
@@ -30,7 +30,7 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <body>
 <header><b>Open</b><span>Exclusa</span></header>
 <main>
-<h1>Handbook (0.10.0)</h1>
+<h1>Handbook (0.11.0)</h1>
 <nav aria-label="Contents"><p>Contents</p><ul>
 <li><a href="#roles">Roles</a></li>
 <li><a href="#installing">Installing</a></li>
@@ -112,7 +112,7 @@ footer { text-align: center; color: var(--leise); font-size: 14px; padding: 12px
 <p><strong>Setting up (admin):</strong> map the HR group to the role &#34;HR&#34;; enter the heads of the units (deputies as a second head with a period); under Notices create the <strong>selectable permissions per unit</strong> (each entry a group from an OU released for changes, never privileged) and give shared mailboxes a unit; review the <strong>settings</strong>: release of every notice by IT, joiners without a notice, deadlines, passing up, retention. Emails to heads can be switched off under Administration › Mail.</p>
 <p><strong>Link in the email:</strong> leads to the request in the right tenant and requires the normal sign-in; it is not a key. Anyone not responsible sees &#34;not found&#34;.</p>
 <p><strong>Retention:</strong> notices lose their content 90 days after completion (discarded and cancelled ones after 30), requests lose names and free texts after 12 months; number, status, unit and account ID remain, the evidence is in the record. This also applies to requests from before 0.10.0.</p>
-<p><strong>Limits in 0.10.0:</strong> entry only via the form (no file import, no mailbox import, no interface for the DMS); approval of other units only as a note by IT; deputies are maintained by the admin; &#34;take a head over from the directory&#34; is still missing; responsible levels depend on stored DNs (after a rename in AD, save the head again).</p>
+<p><strong>Limits:</strong> entry only via the form (no file import, no mailbox import, no interface for the DMS); approval of other units only as a note by IT; deputies are maintained by the admin; &#34;take a head over from the directory&#34; is still missing; responsible levels depend on stored DNs (after a rename in AD, save the head again).</p>
 <h2 id="records-dms-and-ticket-system">Records, DMS and ticket system</h2>
 <p>Every onboarding, move and offboarding produces a <strong>record</strong> as a PDF: who, what, when, in which OU, which groups were added or removed, which orders went to service providers, the reason, both people under four eyes, and the request number if there was one. Planned operations get their record when they run. Passwords never appear. Each PDF carries a checksum (SHA-256) of its content.</p>
 <ul>

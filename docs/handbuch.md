@@ -1,4 +1,4 @@
-# Handbuch (0.10.0)
+# Handbuch (0.11.0)
 
 OpenExclusa ist die Benutzerverwaltung im Active Directory für den First Level: Konten suchen, entsperren, Kennwort
 setzen, anlegen, wechseln lassen und austreten lassen, nur in freigegebenen Organisationseinheiten (OUs) und mit einem
@@ -163,7 +163,7 @@ Schlüssel. Wer nicht zuständig ist, sieht „nicht gefunden“.
 nach 12 Monaten Namen und Freitexte; Nummer, Zustand, Einheit und Konto-ID bleiben, der Nachweis liegt im Protokoll.
 Die Frist gilt auch für Anträge aus der Zeit vor 0.10.0.
 
-**Grenzen in 0.10.0:** Eingang nur über die Maske (kein Datei-Import, kein Postfach-Abruf, keine Schnittstelle für
+**Grenzen:** Eingang nur über die Maske (kein Datei-Import, kein Postfach-Abruf, keine Schnittstelle für
 das DMS); Zustimmung fremder Einheiten nur als Vermerk der IT; Vertretung pflegt der Admin; „Leitung aus dem Verzeichnis
 aufnehmen“ fehlt noch; zuständige Ebenen hängen an gespeicherten DNs (nach einer Umbenennung im AD die Leitung neu
 speichern).

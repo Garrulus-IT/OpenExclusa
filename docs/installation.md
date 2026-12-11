@@ -1,4 +1,4 @@
-# Installation (Stand 0.10.0)
+# Installation (Stand 0.11.0)
 
 Von einem leeren Server bis zur ersten Anmeldung, so wie ein Kunde installiert: PostgreSQL und das Debian-Paket
 installieren, den Link öffnen, den das Paket ausgibt, und im Browser einrichten. HTTPS macht OpenExclusa selbst;
@@ -27,14 +27,14 @@ Vorher die Herkunft des Pakets prüfen (Signatur über `SHA256SUMS`, betrieb.md,
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
-chmod +x openexclusa_linux_amd64 && ./openexclusa_linux_amd64 paket-pruefen -paket ./openexclusa_0.10.0_amd64.deb -gleiche-version
+chmod +x openexclusa_linux_amd64 && ./openexclusa_linux_amd64 paket-pruefen -paket ./openexclusa_0.11.0_amd64.deb -gleiche-version
 ```
 
 Dann:
 
 ```sh
 apt install postgresql
-apt install ./openexclusa_0.10.0_amd64.deb
+apt install ./openexclusa_0.11.0_amd64.deb
 ```
 
 Das Paket richtet sich mit `openexclusa installieren` selbst ein und meldet jeden Schritt:
@@ -160,9 +160,9 @@ Abhängigkeiten aus dem Debian-Spiegel, signiert wie die Pakete. Gebaut wird es 
 (betrieb.md, „Ohne Internet“). Auf dem Server:
 
 ```sh
-sha256sum -c openexclusa-offline_0.10.0_debian-13_amd64.tar.sha256
-tar -xf openexclusa-offline_0.10.0_debian-13_amd64.tar
-cd openexclusa-offline_0.10.0_debian-13_amd64
+sha256sum -c openexclusa-offline_0.11.0_debian-13_amd64.tar.sha256
+tar -xf openexclusa-offline_0.11.0_debian-13_amd64.tar
+cd openexclusa-offline_0.11.0_debian-13_amd64
 sh installieren.sh -pruefen -abdruck <kennung>      # nur prüfen, ändert nichts
 sh installieren.sh -abdruck <kennung>
 ```

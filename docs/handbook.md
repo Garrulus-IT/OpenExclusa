@@ -1,4 +1,4 @@
-# Handbook (0.10.0)
+# Handbook (0.11.0)
 
 OpenExclusa is account management in Active Directory for first-level support: find accounts, unlock them, set
 passwords, create accounts, move people between units and handle leavers, only in released organisational units (OUs)
@@ -157,7 +157,7 @@ Anyone not responsible sees "not found".
 lose names and free texts after 12 months; number, status, unit and account ID remain, the evidence is in the record.
 This also applies to requests from before 0.10.0.
 
-**Limits in 0.10.0:** entry only via the form (no file import, no mailbox import, no interface for the DMS); approval of
+**Limits:** entry only via the form (no file import, no mailbox import, no interface for the DMS); approval of
 other units only as a note by IT; deputies are maintained by the admin; "take a head over from the directory" is still
 missing; responsible levels depend on stored DNs (after a rename in AD, save the head again).
 
