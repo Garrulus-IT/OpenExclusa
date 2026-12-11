@@ -14,6 +14,9 @@ Die Klick-Demo ist das echte OpenExclusa im Browser, kein Nachbau:
   `pruefen.test.mjs`). Der Server spricht es über dieselben Wege an wie ein
   echtes AD (`internal/ad`, `internal/verzeichnis`); nur das Wählen ins Netz ist ersetzt. Sein Stand liegt in der
   Datenbank (Tabelle `demo.verzeichnis`) und bleibt mit ihr erhalten.
+- **Import:** Pia Personal (HR) lädt unter Mitteilungen › „Aus Datei“ eine CSV-Datei hoch; die Kennungen „40“
+  (Vertrieb) und „T-10“ (Technik) führen zur Einheit. Für die Technik ist keine Leitung eingetragen: Die Mitteilung
+  dazu liegt unter „Zu klären“, Sam Service kann sie an eine Person weiterleiten.
 
 Nichts verlässt den Browser. Vom Webserver kommen nur die Dateien unter `/_demo/` und `/demo-sw.js`. Der Stand (Datenbank mit Beispiel-AD, Anmeldung) bleibt in IndexedDB, bis jemand in der Leiste „Zurücksetzen“ wählt.
 

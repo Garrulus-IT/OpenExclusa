@@ -10,7 +10,7 @@ in `installation.md` und `betrieb.md`.
 | Rolle | darf |
 | --- | --- |
 | Antragsteller (Vorgesetzte) | Anträge stellen (Eintritt, Austritt, Änderung) und den eigenen Stand sehen; als Leitung einer Einheit Berechtigungen zu Eintrittsmeldungen beantragen; kein Zugriff aufs Verzeichnis |
-| HR | Eintrittsmeldungen erfassen, berichtigen (bis die Leitung eingereicht hat) und stornieren, den Stand sehen; keine Anträge, Positionen oder Verzeichnisdaten |
+| HR | Eintrittsmeldungen erfassen (einzeln oder aus einer Datei), berichtigen (bis die Leitung eingereicht hat) und stornieren, den Stand sehen; keine Anträge, Positionen oder Verzeichnisdaten |
 | Leser | Konten, OUs, Vorgänge und Aufträge ansehen |
 | Verwalter (First Level) | dazu entsperren, Kennwort setzen, deaktivieren, aktivieren, Konten anlegen, pflegen, wechseln lassen, Austritte, nur in OUs mit Freigabe „Ändern“; Anträge bearbeiten, Aufträge abhaken, Anfragen anderer bestätigen (Vier-Augen) |
 | Admin | dazu Anbindung, Freigaben, Vorlagen, Leitungen, Namensregel, Vier-Augen und Drosselung, Dienstleister, Funktionspostfächer, Mail des Mandanten, Erscheinungsbild, Konten und Rollen von OpenExclusa, Audit-Log |
@@ -144,7 +144,46 @@ allein entsteht nie ein Recht.
 
 **Zu klären** (Mitteilungen, Stapel der IT): Einheit unbekannt, keine Leitung eingetragen, mögliche Dublette (beide
 nebeneinander: „dieselbe Person, verwerfen“ oder „andere Person, zuordnen“), Freigabe durch die IT eingestellt, von
-der Leitung zurückgegeben. Zuordnen, verwerfen (mit Grund) oder stornieren.
+der Leitung zurückgegeben. Zuordnen, verwerfen (mit Grund) oder stornieren. Hat die Einheit keine Leitung, kann die IT
+die Mitteilung auch **an eine Person weiterleiten** (siehe unten).
+
+**Aus einer Datei** (Mitteilungen › Aus Datei): Wer die Maske benutzen darf, kann mehrere Eintritte auf einmal
+melden.
+
+1. **Datei:** CSV mit einer Zeile je Person, aus der Tabellenkalkulation über „Speichern unter“ › CSV. Trennzeichen
+   Semikolon, Komma oder Tabulator, Zeichensatz UTF-8 oder Windows-1252; beides erkennt OpenExclusa und zeigt es an,
+   beides lässt sich ändern. Höchstens 1 MB, 500 Zeilen, 40 Spalten, 500 Zeichen je Zelle. Excel-Dateien (`.xlsx`)
+   liest OpenExclusa nicht. „Vorlage herunterladen“ liefert eine Datei mit den üblichen Überschriften.
+2. **Spalten zuordnen:** je Feld eine Spalte; Vorname, Nachname und erster Arbeitstag sind Pflicht. OpenExclusa
+   schlägt die Zuordnung aus den Überschriften vor und merkt sich die zuletzt benutzte je Mandant. Datum als
+   `TT.MM.JJJJ` oder `JJJJ-MM-TT`; zweistellige Jahre und die Tageszahlen der Tabellenprogramme sind ein Fehler der
+   Zeile.
+3. **Vorschau:** je Zeile steht mit Zeichen und Wort da, was geschieht: wird angelegt und der Leitung zugewiesen;
+   wird angelegt und geht nach „Zu klären“ (mit Grund); Fehler (mit Feld). Zeilen mit Fehler lassen sich nicht
+   importieren, die übrigen einzeln ab- und anwählen.
+4. **Import:** Jede Zeile wird wie eine Eingabe in der Maske geprüft und angelegt, mit derselben Dublettenprüfung und
+   derselben Zuordnung zur Leitung; „Freigabe jeder Mitteilung durch die IT“ gilt auch hier. Scheitert eine Zeile,
+   stehen die anderen trotzdem; das Ergebnis nennt je Zeile die Nummer der Mitteilung oder den Grund. Die IT sieht an
+   der Mitteilung „Datei …, Zeile …“ als Quelle.
+
+Die **Einheit** einer Zeile erkennt OpenExclusa zuerst über eine **Kennung** (Mitteilungen › Kennungen für Einheiten:
+was HR in seinen Listen schreibt, etwa „40“ oder eine Kostenstelle; Admins und Verwalter pflegen sie), dann über den
+Namen der Einheit, wenn er genau einmal vorkommt. Sonst bleibt die Angabe als Text stehen und die Mitteilung geht mit
+„Einheit unbekannt“ nach „Zu klären“.
+
+Die Datei selbst wird **nicht gespeichert**, auch nicht im Audit-Log; dort stehen je Import nur bereinigter
+Dateiname, Prüfsumme und die Zahlen. Wird dieselbe Datei noch einmal gewählt, warnt OpenExclusa mit dem Datum des
+letzten Imports; was schon erfasst ist, landet dann als mögliche Dublette in „Zu klären“. Der Inhalt der Zellen ist
+Text und bleibt Text.
+
+**Text einfügen** (in der Maske): Zeilen der Form „Feld: Wert“, etwa aus einer Mail, füllen die Maske vor
+(`Vorname: Lena`, `Eintritt: 01.03.2027`, `Abteilung: 40` …, deutsch oder englisch). OpenExclusa zeigt, was es
+übernommen und was es übergangen hat. Gespeichert wird erst mit „Mitteilung erfassen“.
+
+**An eine Person weiterleiten** (IT): Im Vorgang bei der Leitung („Weiterleiten“ › „eine Person“) und bei „Zu klären:
+keine Leitung“ sucht die IT unter den Konten mit einer Rolle im Mandanten (Name oder Mail) und nennt einen Grund. Die
+Person bekommt dieselbe Mail wie eine Leitung, sieht und bearbeitet genau diesen einen Vorgang unter „Anträge“ und
+bekommt sonst kein Recht dazu. Die Leitung der Einheit bleibt daneben zuständig.
 
 **Fristen:** Die Leitung hat ab Zuordnung fünf Tage, höchstens bis sieben Tage vor dem ersten Arbeitstag (sonst bis
 morgen, „eilig“). Danach höchstens zwei Erinnerungen im Abstand von drei Tagen, dann geht der Vorgang einmal je Ebene
@@ -163,8 +202,8 @@ Schlüssel. Wer nicht zuständig ist, sieht „nicht gefunden“.
 nach 12 Monaten Namen und Freitexte; Nummer, Zustand, Einheit und Konto-ID bleiben, der Nachweis liegt im Protokoll.
 Die Frist gilt auch für Anträge aus der Zeit vor 0.10.0.
 
-**Grenzen:** Eingang nur über die Maske (kein Datei-Import, kein Postfach-Abruf, keine Schnittstelle für
-das DMS); Zustimmung fremder Einheiten nur als Vermerk der IT; Vertretung pflegt der Admin; „Leitung aus dem Verzeichnis
+**Grenzen:** Eingang über die Maske und aus einer CSV-Datei (kein Postfach-Abruf, keine Schnittstelle für
+das DMS, keine Excel-Dateien); Zustimmung fremder Einheiten nur als Vermerk der IT; Vertretung pflegt der Admin; „Leitung aus dem Verzeichnis
 aufnehmen“ fehlt noch; zuständige Ebenen hängen an gespeicherten DNs (nach einer Umbenennung im AD die Leitung neu
 speichern).
 
@@ -330,7 +369,8 @@ Mail-Domänen der Anbindung.
 `ad.vier_augen.beantragt|ausgefuehrt|abgelehnt|abgelaufen|fehler`, `ad.drosselung`, `ad.sicherheit.geaendert`,
 `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`, `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`,
 `ad.konten.export`, `antrag.gestellt|bei_leitung|offen|rueckfrage|angenommen|erledigt|abgelehnt|zurueckgezogen|weitergeleitet|eskaliert`,
-`mitteilung.erfasst|zu_klaeren|zugeordnet|berichtigt|verworfen|storniert|anonymisiert|einstellungen`, `ad.katalog.*`, `mail.*`, `erscheinungsbild.*`,
+`mitteilung.erfasst|zu_klaeren|zugeordnet|berichtigt|verworfen|storniert|anonymisiert|einstellungen`, `mitteilung.import`,
+`mitteilung.kennung.eingetragen|entfernt`, `ad.katalog.*`, `mail.*`, `erscheinungsbild.*`,
 `ad.konto.fehlgeschlagen.<aktion>` (mit Fehler), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`,
 `ad.anbindung.geaendert` (DMS und Ticketsystem, ohne Schlüssel), `ad.protokoll.angelegt|dms|ticket|anonymisiert`, `ad.personenakte.angesehen`;
 jeweils mit Person, Konto (DN, Anmeldename, objectGUID) und Grund. Kennwörter stehen nie darin.

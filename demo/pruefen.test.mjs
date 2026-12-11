@@ -328,6 +328,55 @@ test("Eintrittsmeldung: Pia erfasst, Eva reicht ein, Sam nimmt an und legt das K
   assert.ok(text.includes("VPN") && text.includes("Postfach info") && !text.includes("CN=Laufwerk Technik"), text.slice(0, 1500));
 });
 
+// Import: Pia lädt eine Datei hoch, sieht die Vorschau je Zeile und
+// importiert; die Einheit kommt über die Kennung. Sam gibt die Mitteilung
+// ohne Leitung an eine Person weiter.
+test("Import aus einer Datei und Weiterleiten an eine Person", async () => {
+  await alsPerson("Pia Personal");
+  await p.waitForSelector("text=Eintrittsmeldungen");
+  const tagDE = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+  const datei =
+    "Vorname;Name;Eintrittsdatum;Pers.-Nr.;Stelle;Kostenstelle\r\n" +
+    `Ida;Import;${tagDE(40)};40200;Innendienst;40\r\n` +
+    `Kai;Keller;${tagDE(41)};40201;Lager;Unbekannt 77\r\n` +
+    "Max;Muster;01.03.27;;;40\r\n";
+  await p.locator(".kopfzeile button[aria-pressed]").nth(1).click();
+  await p.setInputFiles(".import input[type=file]", { name: "eintritte.csv", mimeType: "text/csv", buffer: Buffer.from(datei) });
+  await p.waitForSelector(".import-tabelle");
+  await p.waitForSelector("text=Fehler: Datum bitte als TT.MM.JJJJ");
+  await p.waitForSelector("text=Einheit unbekannt");
+  await bild("import-vorschau");
+  await p.click(".import button.knopf.voll");
+  await p.waitForSelector("text=Import abgeschlossen");
+  await bild("import-ergebnis");
+  const ms = json(await api("GET", `/api/v1/mitteilungen/${mandant}`)).mitteilungen.filter((m) => m.quelle === "import");
+  assert.equal(ms.length, 2, JSON.stringify(ms).slice(0, 300));
+  const ida = ms.find((m) => m.daten.nachname === "Import");
+  assert.equal(ida.status, "zugeordnet");
+  assert.ok(ida.einheit_dn.includes("Vertrieb"), ida.einheit_dn);
+  assert.equal(ms.find((m) => m.daten.nachname === "Keller").status, "zu_klaeren");
+  // HR darf weder Personen suchen noch weiterleiten.
+  assert.equal((await api("GET", `/api/v1/antraege/${mandant}/personen?q=robin`)).status, 404);
+
+  await alsPerson("Sam Service");
+  const offen = json(await api("GET", `/api/v1/mitteilungen/${mandant}?status=zu_klaeren`)).mitteilungen;
+  const timo = offen.find((m) => m.daten.nachname === "Tal");
+  assert.equal(timo?.klaerung, "keine_leitung", JSON.stringify(offen).slice(0, 300));
+  await p.goto(BASE + "/mitteilungen/" + timo.id);
+  const karte = p.locator("#m-" + timo.id);
+  await karte.locator("button", { hasText: "An eine Person weiterleiten" }).click();
+  await karte.locator(".person-suche input").fill("robin");
+  await karte.locator(".person-suche button.knopf").click();
+  await karte.locator(".person-suche .treffer button").first().click();
+  await karte.locator("label.feld input").last().fill("Technik hat keine Leitung");
+  await bild("an-person");
+  await karte.locator("button.knopf.voll").click();
+  await p.waitForFunction((id) => !document.querySelector("#m-" + CSS.escape(id) + " .person-suche"), timo.id);
+  const danach = json(await api("GET", `/api/v1/mitteilungen/${mandant}/${timo.id}`)).mitteilung;
+  assert.equal(danach.status, "zugeordnet", JSON.stringify(danach));
+  assert.equal(danach.vorgang, "bei_leitung");
+});
+
 test("Zurücksetzen: frischer Stand", async () => {
   p.once("dialog", (d) => d.accept());
   await p.locator("#oc-demo button", { hasText: "Zurücksetzen" }).click();

@@ -265,6 +265,9 @@ async function personen(basis, ad) {
   for (const k of katalog) {
     await admin.rufe("POST", `/api/v1/ad/${mandant}/katalog`, { einheit_id: ou(k.einheit), art: k.art, name: k.name, beschreibung: k.beschreibung, gruppe_id: g(k.gruppe) });
   }
+  // Kennungen, wie HR die Einheiten in seinen Listen nennt (für den Import).
+  await admin.rufe("POST", `/api/v1/mitteilungen/${mandant}/kennungen`, { kennung: "40", einheit_id: ou(ad.ous.vertrieb) });
+  await admin.rufe("POST", `/api/v1/mitteilungen/${mandant}/kennungen`, { kennung: "T-10", einheit_id: ou(ad.ous.technik) });
   const pf = (await admin.rufe("GET", `/api/v1/ad/${mandant}/postfaecher`)).postfaecher;
   await admin.rufe("PATCH", `/api/v1/ad/${mandant}/postfaecher/${pf.find((p) => p.name === "Info").id}`, { einheit_id: ou(ad.ous.vertrieb) });
 
@@ -294,6 +297,11 @@ async function personen(basis, ad) {
   await melde("Lena", "Lang", 22, "Innendienst", { personalnummer: "40123" });
   await melde("Jonas", "Berg", 28, "Außendienst", { befristet_bis: tag(28 + 365), personalnummer: "40124" });
   const sofia = await melde("Sofia", "Wolf", 4, "Innendienst", { personalnummer: "40125" });
+  // Die Technik hat keine Leitung eingetragen: Die IT kann an eine Person weiterleiten.
+  await pia.rufe("POST", `/api/v1/mitteilungen/${mandant}`, {
+    daten: { vorname: "Timo", nachname: "Tal", beginn: tag(30), titel: "Haustechnik", personalnummer: "40130" },
+    einheit_id: ou(ad.ous.technik),
+  });
   const tim = await melde("Tim", "Kern", 35, "Außendienst", { personalnummer: "40126" });
   const angebot = async (id) => (await eva.rufe("GET", `/api/v1/antraege/${mandant}/${id}/formular`)).angebot;
   const nimm = (liste, name) => liste.find((e) => e.name === name).id;

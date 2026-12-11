@@ -10,7 +10,7 @@ operation are covered in `installation.md` and `betrieb.md` (German).
 | Role | may |
 | --- | --- |
 | Requester (managers) | file requests (joiner, leaver, change) and see their own requests; as head of a unit request permissions for new employee notices; no access to the directory |
-| HR | enter, correct (until the manager has submitted) and cancel new employee notices and see their status; no requests, items or directory data |
+| HR | enter (one by one or from a file), correct (until the manager has submitted) and cancel new employee notices and see their status; no requests, items or directory data |
 | Reader | view accounts, OUs, operations and orders |
 | Manager (first level) | also unlock, set passwords, disable, enable, create and maintain accounts, move accounts, handle leavers, only in OUs released for "change"; handle requests, tick off orders, confirm other people's requests (four eyes) |
 | Admin | also directory connection, releases, templates, unit heads, logon name rule, four eyes and throttling, service providers, shared mailboxes, mail of the tenant, branding, OpenExclusa accounts and roles, audit log |
@@ -138,7 +138,42 @@ and IT explicitly accepts every request before an account is created. A notice a
 
 **To clarify** (Notices, IT queue): unit unknown, no head entered, possible duplicate (both side by side: "same person,
 discard" or "different person, assign"), release by IT switched on, returned by the head. Assign, discard (with a
-reason) or cancel.
+reason) or cancel. If the unit has no head, IT can also **forward the notice to a person** (see below).
+
+**From a file** (Notices › From file): whoever may use the form can report several joiners at once.
+
+1. **File:** CSV with one row per person, from a spreadsheet via "Save as" › CSV. Delimiter semicolon, comma or tab,
+   character set UTF-8 or Windows-1252; OpenExclusa recognizes both and shows them, both can be changed. At most 1 MB,
+   500 rows, 40 columns, 500 characters per cell. OpenExclusa does not read Excel files (`.xlsx`). "Download template"
+   provides a file with the usual headings.
+2. **Assign columns:** one column per field; first name, last name and first working day are required. OpenExclusa
+   suggests the assignment from the headings and remembers the one last used per tenant. Dates as `DD.MM.YYYY` or
+   `YYYY-MM-DD`; two-digit years and the day numbers of spreadsheet programs are an error of the row.
+3. **Preview:** every row states with a sign and a word what will happen: will be created and assigned to the head;
+   will be created and goes to "To clarify" (with the reason); error (with the field). Rows with errors cannot be
+   imported, the others can be selected one by one.
+4. **Import:** every row is checked and created like an entry in the form, with the same duplicate check and the same
+   assignment to the head; "release of every notice by IT" applies here too. If one row fails, the others still
+   stand; the result names the notice number or the reason for every row. IT sees "File …, row …" as the source of
+   the notice.
+
+OpenExclusa recognizes the **unit** of a row first by a **code** (Notices › Codes for units: what HR writes in its
+lists, such as "40" or a cost centre; admins and managers maintain them), then by the name of the unit if it occurs
+exactly once. Otherwise the text stays as it is and the notice goes to "To clarify" with "unit unknown".
+
+The file itself is **not stored**, not in the audit log either; per import the log holds only the cleaned file name,
+the checksum and the counts. If the same file is chosen again, OpenExclusa warns with the date of the last import;
+what is already recorded then ends up as a possible duplicate under "To clarify". The content of the cells is text and
+stays text.
+
+**Paste text** (in the form): lines of the form "Field: value", for example from an email, pre-fill the form
+(`First name: Lena`, `Start date: 2027-03-01`, `Department: 40` …, German or English). OpenExclusa shows what it used
+and what it skipped. Nothing is saved until "Enter notice".
+
+**Forward to a person** (IT): in a request that is with the head ("Forward" › "a person") and under "To clarify: no
+head", IT searches among the accounts with a role in the tenant (name or email) and gives a reason. The person receives
+the same email as a head, sees and handles exactly this one request under "Requests" and gains no other right. The
+head of the unit remains responsible alongside.
 
 **Deadlines:** the head has five days from assignment, at most until seven days before the first working day
 (otherwise until tomorrow, "urgent"). Then at most two reminders three days apart, then the request goes once per
@@ -157,7 +192,7 @@ Anyone not responsible sees "not found".
 lose names and free texts after 12 months; number, status, unit and account ID remain, the evidence is in the record.
 This also applies to requests from before 0.10.0.
 
-**Limits:** entry only via the form (no file import, no mailbox import, no interface for the DMS); approval of
+**Limits:** entry via the form and from a CSV file (no mailbox import, no interface for the DMS, no Excel files); approval of
 other units only as a note by IT; deputies are maintained by the admin; "take a head over from the directory" is still
 missing; responsible levels depend on stored DNs (after a rename in AD, save the head again).
 
@@ -321,7 +356,8 @@ after it has been corrected. It writes mail addresses only from the mail domains
 `ad.drosselung`, `ad.sicherheit.geaendert`, `ad.namensregel.geaendert`, `ad.leitung.*`, `ad.vorlage.*`,
 `ad.dienstleister.*`, `ad.auftrag.*`, `ad.postfach.*`, `ad.konten.export`,
 `antrag.gestellt|bei_leitung|offen|rueckfrage|angenommen|erledigt|abgelehnt|zurueckgezogen|weitergeleitet|eskaliert`,
-`mitteilung.erfasst|zu_klaeren|zugeordnet|berichtigt|verworfen|storniert|anonymisiert|einstellungen`, `ad.katalog.*`, `mail.*`, `erscheinungsbild.*`,
+`mitteilung.erfasst|zu_klaeren|zugeordnet|berichtigt|verworfen|storniert|anonymisiert|einstellungen`, `mitteilung.import`,
+`mitteilung.kennung.eingetragen|entfernt`, `ad.katalog.*`, `mail.*`, `erscheinungsbild.*`,
 `ad.konto.fehlgeschlagen.<action>` (with error), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`,
 `ad.anbindung.geaendert` (DMS and ticket system, without keys), `ad.protokoll.angelegt|dms|ticket|anonymisiert`, `ad.personenakte.angesehen`;
 each with person, account (DN, logon name, objectGUID) and reason. Passwords never appear.
