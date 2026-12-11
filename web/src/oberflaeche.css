@@ -3302,3 +3302,14 @@ details.einklappbar[open] > summary::after {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
+/* Zeichen oben neben mehrzeiligem Text (Warnungen). */
+.zst.umbrechen.kopfbuendig {
+  align-items: flex-start;
+}
+.zst.umbrechen.kopfbuendig svg {
+  align-self: flex-start;
+  margin-top: 0.35em;
+}
+dialog p + p {
+  margin-top: var(--a3);
+}

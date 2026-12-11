@@ -134,4 +134,7 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 
 	// 6. Merkmale, die OpenExclusa von selbst erkennt.
 	t.Run("Merkmale", func(t *testing.T) { f.probeMerkmale(t, env, base, ous, groups) })
+
+	// 7. Freigaben besonderer Orte.
+	t.Run("Freigaben", func(t *testing.T) { f.probeFreigaben(t, env, base, ous, groups) })
 }

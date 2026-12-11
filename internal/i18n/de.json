@@ -1163,5 +1163,14 @@
   "schutz.m_rechte": "Personen mit Rechten in OpenExclusa",
   "schutz.m_rechte_text": "Konten von Personen, die in OpenExclusa Konten verwalten oder Betreiber sind und sich über das Verzeichnis anmelden; dazu das Dienstkonto von OpenExclusa.",
   "schutz.m_ungeprueft": "Nicht feststellbar: {1}. Konten mit diesem Merkmal bitte in die Schutzliste eintragen.",
-  "schutz.grenzen": "Nicht von selbst erkennt OpenExclusa: Rechte über einzelne Einträge in Zugriffslisten (außer der Replikation), eigene Admin-Gruppen des Hauses und umbenannte Gruppen ohne feste Kennung. Solche Konten und Gruppen gehören auf die Schutzliste und am besten in keine freigegebene OU; Einzelheiten im Handbuch."
+  "schutz.grenzen": "Nicht von selbst erkennt OpenExclusa: Rechte über einzelne Einträge in Zugriffslisten (außer der Replikation), eigene Admin-Gruppen des Hauses und umbenannte Gruppen ohne feste Kennung. Solche Konten und Gruppen gehören auf die Schutzliste und am besten in keine freigegebene OU; Einzelheiten im Handbuch.",
+  "ad.freigabe_frage": "„{1}“ zum Ändern freigeben?",
+  "ad.freigabe_inhalt": "Geschützte Konten darin: {1}. Gruppen darin, die OpenExclusa nicht vergibt: {2}. Sie bleiben geschützt; alle anderen Konten dort können danach über OpenExclusa geändert werden.",
+  "ad.freigabe_inhalt_mehr": "Die Zählung wurde begrenzt, es können mehr sein.",
+  "ad.freigabe_warnung": "Warnung:",
+  "ad.freigabe_warnung_users": "CN=Users ist der Standard-Ort für Konten und Gruppen der Domäne. Dort liegen in den meisten Domänen der Administrator, Dienstkonten und Gruppen mit weitreichenden Rechten, auch solche, die OpenExclusa nicht von selbst erkennt. Besser ist eine eigene OU für die Konten, die der First Level pflegen soll.",
+  "ad.freigabe_warnung_builtin": "CN=Builtin enthält die eingebauten Gruppen der Domäne (Administratoren, Operatoren). OpenExclusa vergibt sie nie; einen Grund, diesen Ort zum Ändern freizugeben, gibt es in aller Regel nicht.",
+  "ad.freigabe_trotzdem": "Warnung gelesen: zum Ändern freigeben",
+  "ad.freigabe_markiert": "Standard-Ort, Warnung beachten",
+  "ad.freigabe_warnung_bestehend": "„{1}“ ist zum Ändern freigegeben."
 }

@@ -89,7 +89,23 @@ type OU struct {
 	DN   string `json:"dn"`
 	Name string `json:"name"`
 	Kind string `json:"art"` // ou oder container
+	// Special: Standard-Orte, für die beim Freigeben besondere Regeln gelten:
+	// „users“ (CN=Users) und „builtin“ (CN=Builtin) nur mit Bestätigung zum
+	// Ändern, „dc“ (Domain Controllers) nie.
+	Special string `json:"besonders,omitempty"`
 }
+
+// Besondere Orte.
+const (
+	SpecialUsers   = "users"
+	SpecialBuiltin = "builtin"
+	SpecialDC      = "dc"
+)
+
+var ouAttrs = []string{"objectGUID", "ou", "cn", "objectClass", "isCriticalSystemObject"}
+
+// ouFilter: was als Ort für Konten in Frage kommt.
+const ouFilter = "(|(objectClass=organizationalUnit)(objectClass=container)(objectClass=builtinDomain))"
 
 var accountAttrs = []string{"objectGUID", "distinguishedName", "sAMAccountName", "userPrincipalName", "displayName", "cn",
 	"givenName", "sn", "mail", "title", "department", "telephoneNumber", "description", "manager", "userAccountControl",
@@ -297,8 +313,7 @@ func (d *Directory) ByGUID(guid []byte, attrs []string) (*ldap.Entry, error) {
 
 // OUByGUID liefert den aktuellen DN einer OU (für Freigaben).
 func (d *Directory) OUByGUID(guid []byte) (OU, error) {
-	e, err := d.searchOne(guidDN(guid), ldap.ScopeBaseObject, "(|(objectClass=organizationalUnit)(objectClass=container))",
-		[]string{"objectGUID", "ou", "cn", "objectClass"})
+	e, err := d.searchOne(guidDN(guid), ldap.ScopeBaseObject, ouFilter, ouAttrs)
 	if err != nil {
 		return OU{}, err
 	}
@@ -310,19 +325,29 @@ func toOU(e *ldap.Entry) OU {
 	if o.Name == "" {
 		o.Name, o.Kind = e.GetAttributeValue("cn"), "container"
 	}
+	critical := strings.EqualFold(e.GetAttributeValue("isCriticalSystemObject"), "TRUE")
+	switch {
+	case hasClassStrict(e, "builtinDomain"):
+		o.Special = SpecialBuiltin
+	case critical && hasClassStrict(e, "organizationalUnit"):
+		// Die einzige OU, die das Verzeichnis selbst als kritisch führt.
+		o.Special = SpecialDC
+	case critical && o.Kind == "container" && strings.EqualFold(o.Name, "Users"):
+		o.Special = SpecialUsers
+	}
 	return o
 }
 
 // OUs liest die Organisationseinheiten unter base (ohne „Domain Controllers“)
-// und den Standard-Container CN=Users, nicht die Systemcontainer; für die
-// Auswahl der Freigaben und den Baum, höchstens limit.
+// und die Standard-Orte CN=Users und CN=Builtin, nicht die Systemcontainer;
+// für die Auswahl der Freigaben und den Baum, höchstens limit.
 func (d *Directory) OUs(base string, limit int) ([]OU, error) {
 	if base == "" {
 		base = d.BaseDN
 	}
 	res, err := d.Conn.SearchWithPaging(ldap.NewSearchRequest(base, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, limit, 60, false,
-		"(|(&(objectClass=organizationalUnit)(!(isCriticalSystemObject=TRUE)))(&(objectClass=container)(cn=Users)(isCriticalSystemObject=TRUE)))",
-		[]string{"objectGUID", "ou", "cn", "objectClass"}, nil), 500)
+		"(|(&(objectClass=organizationalUnit)(!(isCriticalSystemObject=TRUE)))(&(objectClass=container)(cn=Users)(isCriticalSystemObject=TRUE))(objectClass=builtinDomain))",
+		ouAttrs, nil), 500)
 	if err != nil && !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) {
 		return nil, err
 	}

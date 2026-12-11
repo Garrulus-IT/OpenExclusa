@@ -235,9 +235,9 @@ type Feature struct {
 
 const featureLimit = 1000
 
-// count zählt Benutzerkonten unter bases, auf die der Filter zutrifft.
-func (d *Directory) count(bases []string, filter string) (int, bool, error) {
-	seen := map[string]bool{}
+// collect sammelt die Benutzerkonten unter bases, auf die der Filter
+// zutrifft (als objectGUID); more heißt: Die Suche wurde begrenzt.
+func (d *Directory) collect(bases []string, filter string, seen map[string]bool) (bool, error) {
 	more := false
 	for _, b := range bases {
 		res, err := d.Conn.SearchWithPaging(ldap.NewSearchRequest(b, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, featureLimit, 60, false,
@@ -247,7 +247,7 @@ func (d *Directory) count(bases []string, filter string) (int, bool, error) {
 				continue
 			}
 			if !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) || res == nil {
-				return 0, false, err
+				return false, err
 			}
 			more = true
 		}
@@ -255,7 +255,14 @@ func (d *Directory) count(bases []string, filter string) (int, bool, error) {
 			seen[string(e.GetRawAttributeValue("objectGUID"))] = true
 		}
 	}
-	return len(seen), more, nil
+	return more, nil
+}
+
+// count zählt Benutzerkonten unter bases, auf die der Filter zutrifft.
+func (d *Directory) count(bases []string, filter string) (int, bool, error) {
+	seen := map[string]bool{}
+	more, err := d.collect(bases, filter, seen)
+	return len(seen), more, err
 }
 
 // memberFilter: Mitglieder (auch verschachtelt) der Gruppen und Konten, deren
@@ -278,8 +285,15 @@ func memberFilter(groups []*ldap.Entry) string {
 	return sb.String()
 }
 
-// Recognized zählt je Merkmal die Konten in bases (den freigegebenen OUs).
-func (d *Directory) Recognized(bases []string) ([]Feature, error) {
+// featureFilter ist ein Merkmal mit dem Filter, der seine Konten findet
+// (leer: trifft auf kein Konto zu).
+type featureFilter struct {
+	key, filter string
+	err         error // Merkmal nicht feststellbar
+}
+
+// featureFilters baut für jedes Merkmal den Filter.
+func (d *Directory) featureFilters() ([]featureFilter, error) {
 	head := d.domainHead()
 	// Gruppen der Domäne mit fester RID oder bekanntem Namen.
 	var named strings.Builder
@@ -299,36 +313,18 @@ func (d *Directory) Recognized(bases []string) ([]Feature, error) {
 			byName = append(byName, g)
 		}
 	}
-	var out []Feature
-	add := func(key, filter string) error {
-		f := Feature{Key: key, State: "ok"}
-		if filter != "" && len(bases) > 0 {
-			n, more, err := d.count(bases, filter)
-			if err != nil {
-				return err
-			}
-			f.Count, f.More = n, more
-		}
-		out = append(out, f)
-		return nil
-	}
-	steps := []struct{ key, filter string }{
-		{"admincount", "(adminCount=1)"},
-		{"gruppen", memberFilter(byRID)},
-		{"gruppen_name", memberFilter(byName)},
-		{"spn", "(servicePrincipalName=*)"},
-		{"delegierung", "(|(userAccountControl:1.2.840.113556.1.4.803:=" + strconv.Itoa(uacTrustedForDelegation) + ")" +
+	out := []featureFilter{
+		{key: "admincount", filter: "(adminCount=1)"},
+		{key: "gruppen", filter: memberFilter(byRID)},
+		{key: "gruppen_name", filter: memberFilter(byName)},
+		{key: "spn", filter: "(servicePrincipalName=*)"},
+		{key: "delegierung", filter: "(|(userAccountControl:1.2.840.113556.1.4.803:=" + strconv.Itoa(uacTrustedForDelegation) + ")" +
 			"(userAccountControl:1.2.840.113556.1.4.803:=" + strconv.Itoa(uacTrustedToAuthForDelegation) + ")(msDS-AllowedToDelegateTo=*))"},
-	}
-	for _, s := range steps {
-		if err := add(s.key, s.filter); err != nil {
-			return nil, err
-		}
 	}
 	// Replikationsrecht: die Berechtigten auflösen (Gruppe oder Konto).
 	st := d.replicators()
 	if st.err != nil {
-		out = append(out, Feature{Key: "replikation", Count: -1, State: "ungeprueft", Note: st.err.Error()})
+		out = append(out, featureFilter{key: "replikation", err: st.err})
 	} else {
 		var groups []*ldap.Entry
 		var direct strings.Builder
@@ -350,9 +346,7 @@ func (d *Directory) Recognized(bases []string) ([]Feature, error) {
 		if direct.Len() > 0 {
 			filter = "(|" + direct.String() + filter + ")"
 		}
-		if err := add("replikation", filter); err != nil {
-			return nil, err
-		}
+		out = append(out, featureFilter{key: "replikation", filter: filter})
 	}
 	// Gruppen mit Rechten in OpenExclusa: über den DN aus der Zuordnung.
 	var roles []*ldap.Entry
@@ -361,11 +355,11 @@ func (d *Directory) Recognized(bases []string) ([]Feature, error) {
 			roles = append(roles, e)
 		}
 	}
-	if err := add("rollengruppen", memberFilter(roles)); err != nil {
-		return nil, err
-	}
-	// Personen mit Rechten in OpenExclusa (angemeldet über das Verzeichnis).
+	out = append(out, featureFilter{key: "rollengruppen", filter: memberFilter(roles)})
+	// Personen mit Rechten in OpenExclusa (angemeldet über das Verzeichnis)
+	// und das Dienstkonto selbst.
 	var rights strings.Builder
+	rights.WriteString("(distinguishedName=" + ldap.EscapeFilter(d.BindDN) + ")")
 	for k := range d.Policy.Rights {
 		if raw, err := hex.DecodeString(strings.TrimPrefix(k, "guid:")); err == nil && strings.HasPrefix(k, "guid:") && len(raw) == 16 {
 			rights.WriteString("(objectGUID=" + escapeBinary(raw) + ")")
@@ -374,14 +368,105 @@ func (d *Directory) Recognized(bases []string) ([]Feature, error) {
 			rights.WriteString("(userPrincipalName=" + m + ")(mail=" + m + ")")
 		}
 	}
-	filter := ""
-	if rights.Len() > 0 {
-		filter = "(|" + rights.String() + ")"
-	}
-	if err := add("rechte", filter); err != nil {
+	out = append(out, featureFilter{key: "rechte", filter: "(|" + rights.String() + ")"})
+	return out, nil
+}
+
+// Recognized zählt je Merkmal die Konten in bases (den freigegebenen OUs).
+func (d *Directory) Recognized(bases []string) ([]Feature, error) {
+	filters, err := d.featureFilters()
+	if err != nil {
 		return nil, err
 	}
+	var out []Feature
+	for _, ff := range filters {
+		f := Feature{Key: ff.key, State: "ok"}
+		switch {
+		case ff.err != nil:
+			f.Count, f.State, f.Note = -1, "ungeprueft", ff.err.Error()
+		case ff.filter != "" && len(bases) > 0:
+			if f.Count, f.More, err = d.count(bases, ff.filter); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, f)
+	}
 	return out, nil
+}
+
+// Inside sagt, was in einer OU liegt und OpenExclusa nicht anfasst.
+type Inside struct {
+	Accounts int  `json:"konten"`  // geschützte Konten
+	Groups   int  `json:"gruppen"` // Gruppen, die nicht vergeben werden
+	More     bool `json:"mehr"`    // mindestens so viele, die Zählung wurde begrenzt
+}
+
+// groupCheckLimit: so viele Gruppen prüft ProtectedIn einzeln (je Gruppe eine
+// Abfrage).
+const groupCheckLimit = 200
+
+// ProtectedIn zählt die geschützten Konten und die nicht vergebbaren Gruppen
+// unter base: nach den Merkmalen und nach der Schutzliste.
+func (d *Directory) ProtectedIn(base string) (Inside, error) {
+	var in Inside
+	filters, err := d.featureFilters()
+	if err != nil {
+		return in, err
+	}
+	st, err := d.shield()
+	if err != nil {
+		return in, err
+	}
+	var or strings.Builder
+	for _, ff := range filters {
+		or.WriteString(ff.filter)
+	}
+	for g := range st.accounts {
+		if raw, err := hex.DecodeString(g); err == nil {
+			or.WriteString("(objectGUID=" + escapeBinary(raw) + ")")
+		}
+	}
+	var shieldGroups []*ldap.Entry
+	for g := range st.groups {
+		raw, _ := hex.DecodeString(g)
+		if e, err := d.searchOne(guidDN(raw), ldap.ScopeBaseObject, "(objectClass=group)", chainAttrs); err == nil {
+			shieldGroups = append(shieldGroups, e)
+		}
+	}
+	or.WriteString(memberFilter(shieldGroups))
+	seen := map[string]bool{}
+	if in.More, err = d.collect([]string{base}, "(|"+or.String()+")", seen); err != nil {
+		return in, err
+	}
+	// Eingetragene OUs: alle Konten darin.
+	for _, o := range st.ous {
+		var more bool
+		switch {
+		case IsUnder(base, o.dn):
+			more, err = d.collect([]string{base}, "", seen)
+		case IsUnder(o.dn, base):
+			more, err = d.collect([]string{o.dn}, "", seen)
+		}
+		if err != nil {
+			return in, err
+		}
+		in.More = in.More || more
+	}
+	in.Accounts = len(seen)
+	res, err := d.Conn.SearchWithPaging(ldap.NewSearchRequest(base, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, groupCheckLimit, 60, false,
+		"(objectClass=group)", groupAttrs, nil), 200)
+	if err != nil {
+		if !ldap.IsErrorWithCode(err, ldap.LDAPResultSizeLimitExceeded) || res == nil {
+			return in, err
+		}
+		in.More = true
+	}
+	for _, g := range res.Entries {
+		if d.groupVerdict(g, true) != nil {
+			in.Groups++
+		}
+	}
+	return in, nil
 }
 
 // hasClassStrict: wie hasClass, aber ohne die Annahme „nicht gelesen heißt ja“.

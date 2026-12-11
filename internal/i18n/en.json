@@ -1163,5 +1163,14 @@
   "schutz.m_rechte": "People with rights in OpenExclusa",
   "schutz.m_rechte_text": "Accounts of people who manage accounts in OpenExclusa or are operators and sign in through the directory; plus the service account of OpenExclusa.",
   "schutz.m_ungeprueft": "Cannot be determined: {1}. Please add accounts with this feature to the protection list.",
-  "schutz.grenzen": "OpenExclusa does not recognize on its own: rights through individual entries in access control lists (other than replication), your own admin groups and renamed groups without a fixed identifier. Such accounts and groups belong on the protection list and preferably in no released OU; details in the handbook."
+  "schutz.grenzen": "OpenExclusa does not recognize on its own: rights through individual entries in access control lists (other than replication), your own admin groups and renamed groups without a fixed identifier. Such accounts and groups belong on the protection list and preferably in no released OU; details in the handbook.",
+  "ad.freigabe_frage": "Release “{1}” for changes?",
+  "ad.freigabe_inhalt": "Protected accounts in it: {1}. Groups in it that OpenExclusa does not grant: {2}. They stay protected; all other accounts there can then be changed through OpenExclusa.",
+  "ad.freigabe_inhalt_mehr": "The count was limited, there may be more.",
+  "ad.freigabe_warnung": "Warning:",
+  "ad.freigabe_warnung_users": "CN=Users is the default location for accounts and groups of the domain. In most domains it holds the Administrator, service accounts and groups with far-reaching rights, including some that OpenExclusa does not recognize on its own. A separate OU for the accounts the first level is to maintain is the better choice.",
+  "ad.freigabe_warnung_builtin": "CN=Builtin holds the built-in groups of the domain (Administrators, Operators). OpenExclusa never grants them; there is usually no reason to release this location for changes.",
+  "ad.freigabe_trotzdem": "Warning read: release for changes",
+  "ad.freigabe_markiert": "default location, see warning",
+  "ad.freigabe_warnung_bestehend": "“{1}” is released for changes."
 }

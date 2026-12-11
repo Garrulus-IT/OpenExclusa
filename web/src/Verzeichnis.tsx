@@ -58,6 +58,8 @@ export interface Freigabe {
   dn: string;
   modus: "lesen" | "schreiben";
   gefunden: boolean;
+  /** CN=Users oder CN=Builtin. */
+  warnung?: "users" | "builtin";
 }
 
 interface AdStatus {
@@ -73,6 +75,8 @@ export interface OU {
   dn: string;
   name: string;
   art: "ou" | "container";
+  /** Standard-Ort: CN=Users oder CN=Builtin (zum Ändern nur mit Bestätigung). */
+  besonders?: "users" | "builtin";
 }
 
 interface Punkt {
@@ -1387,11 +1391,47 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
       .catch(() => setBericht(null));
   }, [status, mandant]);
   if (!status) return <p>{t("verw.laedt")}</p>;
-  const freigeben = (o: OU, modus: string) =>
+  // Zum Ändern freigeben: erst zeigen, was in der OU liegt und geschützt
+  // bleibt; bei CN=Users und CN=Builtin die Warnung, die zu bestätigen ist.
+  const zumAendern = (ouId: string, dn: string, weiter: (bestaetigt: boolean) => Promise<void>) =>
     ausfuehren(async () => {
-      await api("POST", `/api/v1/ad/${mandant}/freigaben`, { ou_id: o.id, modus });
+      const v = await api<{ besonders?: string; konten: number; gruppen: number; mehr: boolean }>(
+        "GET",
+        `/api/v1/ad/${mandant}/freigaben/vorschau?ou_id=${ouId}`,
+      );
+      fragen(
+        <>
+          <p>
+            <strong>{t("ad.freigabe_frage", ouPfad(dn))}</strong>
+          </p>
+          <p>
+            {t("ad.freigabe_inhalt", v.konten, v.gruppen)}
+            {v.mehr && " " + t("ad.freigabe_inhalt_mehr")}
+          </p>
+          {v.besonders && (
+            <p className="meldung warnung" role="alert">
+              <span className="zst ad-warn umbrechen kopfbuendig">
+                <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+                  <path d="M6 1l5 10H1z" />
+                </svg>
+                <span>
+                  <strong>{t("ad.freigabe_warnung")}</strong> {t("ad.freigabe_warnung_" + v.besonders)}
+                </span>
+              </span>
+            </p>
+          )}
+        </>,
+        v.besonders ? t("ad.freigabe_trotzdem") : t("ad.freigeben_schreiben"),
+        () => void ausfuehren(() => weiter(!!v.besonders), t("konto.gespeichert")),
+      );
+    });
+  const freigeben = (o: OU, modus: string) => {
+    const anlegen = async (bestaetigt: boolean) => {
+      await api("POST", `/api/v1/ad/${mandant}/freigaben`, { ou_id: o.id, modus, bestaetigt });
       await laden();
-    }, t("konto.gespeichert"));
+    };
+    return modus === "schreiben" ? zumAendern(o.id, o.dn, anlegen) : ausfuehren(() => anlegen(false), t("konto.gespeichert"));
+  };
   const direkt = (o: OU) => status.freigaben.find((f) => f.ou_id === o.id);
   return (
     <div className="stapel">
@@ -1449,6 +1489,20 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
         <section className="panel">
           <h2>{t("ad.freigaben")}</h2>
           <p className="leise">{t("ad.freigaben_text")}</p>
+          {status.freigaben
+            .filter((f) => f.warnung && f.modus === "schreiben")
+            .map((f) => (
+              <p className="meldung warnung" key={f.id}>
+                <span className="zst ad-warn umbrechen kopfbuendig">
+                  <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+                    <path d="M6 1l5 10H1z" />
+                  </svg>
+                  <span>
+                    <strong>{t("ad.freigabe_warnung_bestehend", ouPfad(f.dn))}</strong> {t("ad.freigabe_warnung_" + f.warnung)}
+                  </span>
+                </span>
+              </p>
+            ))}
           {status.freigaben.length > 0 && (
             <div className="tabelle-rahmen">
               <table className="daten">
@@ -1465,17 +1519,30 @@ export function AdEinstellungen({ mandant }: { mandant: string }) {
                       <td>
                         {ouPfad(f.dn)}
                         {!f.gefunden && <span className="marke-art">{t("ad.ou_fehlt")}</span>}
+                        {f.warnung && f.modus === "schreiben" && (
+                          <span className="hinweis-zeile">
+                            <span className="zst ad-warn">
+                              <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+                                <path d="M6 1l5 10H1z" />
+                              </svg>
+                              {t("ad.freigabe_markiert")}
+                            </span>
+                          </span>
+                        )}
                       </td>
                       <td>
                         <select
                           aria-label={t("ad.modus")}
                           value={f.modus}
-                          onChange={(e) =>
-                            ausfuehren(async () => {
-                              await api("PATCH", `/api/v1/ad/${mandant}/freigaben/${f.id}`, { modus: e.target.value });
+                          onChange={(e) => {
+                            const modus = e.target.value;
+                            const aendern = async (bestaetigt: boolean) => {
+                              await api("PATCH", `/api/v1/ad/${mandant}/freigaben/${f.id}`, { modus, bestaetigt });
                               await laden();
-                            }, t("konto.gespeichert"))
-                          }
+                            };
+                            if (modus === "schreiben") void zumAendern(f.ou_id, f.dn, aendern);
+                            else void ausfuehren(() => aendern(false), t("konto.gespeichert"));
+                          }}
                         >
                           <option value="lesen">{t("ad.modus_lesen")}</option>
                           <option value="schreiben">{t("ad.modus_schreiben")}</option>

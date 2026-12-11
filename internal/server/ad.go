@@ -32,6 +32,7 @@ func (s *Server) adRoutes(mux *http.ServeMux, protected func(http.HandlerFunc) h
 	mux.Handle("PUT /api/v1/ad/{mandant}/anbindung", protected(s.handleADDirectorySet))
 	mux.Handle("GET /api/v1/ad/{mandant}/ous", protected(s.handleADOUs))
 	mux.Handle("POST /api/v1/ad/{mandant}/freigaben", protected(s.handleADReleaseCreate))
+	mux.Handle("GET /api/v1/ad/{mandant}/freigaben/vorschau", protected(s.handleADReleasePreview))
 	mux.Handle("PATCH /api/v1/ad/{mandant}/freigaben/{id}", protected(s.handleADReleaseUpdate))
 	mux.Handle("DELETE /api/v1/ad/{mandant}/freigaben/{id}", protected(s.handleADReleaseDelete))
 	mux.Handle("GET /api/v1/ad/{mandant}/rechte", protected(s.handleADRights))
@@ -69,11 +70,14 @@ func (s *Server) adRoutes(mux *http.ServeMux, protected func(http.HandlerFunc) h
 }
 
 type adRelease struct {
-	ID      string `json:"id"`
-	GUID    string `json:"ou_id"`
-	DN      string `json:"dn"`
-	Mode    string `json:"modus"`
-	Found   bool   `json:"gefunden"`
+	ID    string `json:"id"`
+	GUID  string `json:"ou_id"`
+	DN    string `json:"dn"`
+	Mode  string `json:"modus"`
+	Found bool   `json:"gefunden"`
+	// Warn: CN=Users oder CN=Builtin (dort liegen in den meisten Domänen
+	// Konten und Gruppen mit weitreichenden Rechten).
+	Warn    string `json:"warnung,omitempty"`
 	guidRaw []byte
 }
 
@@ -174,7 +178,7 @@ func (s *Server) adOpen(ctx context.Context, userID, tenant string, connect bool
 	// ist nur ein Merkzettel.
 	for i := range c.Releases {
 		if ou, err := c.dir.OUByGUID(c.Releases[i].guidRaw); err == nil {
-			c.Releases[i].DN, c.Releases[i].Found = ou.DN, true
+			c.Releases[i].DN, c.Releases[i].Found, c.Releases[i].Warn = ou.DN, true, ou.Special
 		}
 	}
 	return c, nil
@@ -358,6 +362,8 @@ func (s *Server) handleADReleaseCreate(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		OU    string `json:"ou_id"`
 		Modus string `json:"modus"`
+		// Bestaetigt: Die Warnung zu CN=Users oder CN=Builtin wurde gelesen.
+		Bestaetigt bool `json:"bestaetigt"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -394,10 +400,17 @@ func (s *Server) handleADReleaseCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Die OU liegt nicht unter dem Basis-DN der Anbindung.")
 		return
 	}
+	if err := releaseAllowed(ou, in.Modus, in.Bestaetigt); err != nil {
+		adFail(w, "ad freigabe", err)
+		return
+	}
 	var id string
 	err = s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
-		return tx.QueryRow(r.Context(), `INSERT INTO openexclusa.ad_freigaben (tenant_id, directory_id, object_guid, dn, modus)
-			VALUES ($1, $2, $3, $4, $5) RETURNING id::text`, c.Tenant, c.DirID, guid, ou.DN, in.Modus).Scan(&id)
+		if err := tx.QueryRow(r.Context(), `INSERT INTO openexclusa.ad_freigaben (tenant_id, directory_id, object_guid, dn, modus)
+			VALUES ($1, $2, $3, $4, $5) RETURNING id::text`, c.Tenant, c.DirID, guid, ou.DN, in.Modus).Scan(&id); err != nil {
+			return err
+		}
+		return releaseConfirmed(r.Context(), tx, c.Tenant, id, ou, in.Modus)
 	})
 	if err != nil {
 		writeDBError(w, "ad freigabe", err)
@@ -406,10 +419,80 @@ func (s *Server) handleADReleaseCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "dn": ou.DN})
 }
 
+// releaseAllowed: Regeln für besondere Orte. „Domain Controllers“ gibt
+// OpenExclusa nie frei (die Domänenwurzel ist keine OU und scheitert schon
+// vorher). CN=Users und CN=Builtin zum Ändern nur, wenn die Warnung
+// ausdrücklich bestätigt ist.
+func releaseAllowed(ou ad.OU, mode string, confirmed bool) error {
+	switch ou.Special {
+	case ad.SpecialDC:
+		return badRequest("Die OU der Domänencontroller gibt OpenExclusa nicht frei.")
+	case ad.SpecialUsers, ad.SpecialBuiltin:
+		if mode == "schreiben" && !confirmed {
+			return &apiError{http.StatusConflict, "Diesen Ort gibt OpenExclusa zum Ändern nur nach ausdrücklicher Bestätigung frei: Dort liegen in den meisten Domänen Konten und Gruppen mit weitreichenden Rechten."}
+		}
+	}
+	return nil
+}
+
+// releaseConfirmed schreibt den Audit-Eintrag zur bestätigten Freigabe von
+// CN=Users oder CN=Builtin zum Ändern (in derselben Transaktion).
+func releaseConfirmed(ctx context.Context, tx pgx.Tx, tenant, id string, ou ad.OU, mode string) error {
+	if mode != "schreiben" || (ou.Special != ad.SpecialUsers && ou.Special != ad.SpecialBuiltin) {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `SELECT openexclusa.ad_protokoll($1, 'ad.freigabe.warnung_bestaetigt', jsonb_build_object('freigabe', $2::text, 'ou', $3::text, 'ort', $4::text))`,
+		tenant, id, ou.DN, ou.Special)
+	return err
+}
+
+// handleADReleasePreview sagt vor dem Freigeben, was in der OU liegt: wie
+// viele geschützte Konten und wie viele Gruppen, die OpenExclusa nicht
+// vergibt (nur Admins).
+func (s *Server) handleADReleasePreview(w http.ResponseWriter, r *http.Request) {
+	sess := sessionFrom(r.Context())
+	guid, err := ad.ParseGUID(r.URL.Query().Get("ou_id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Ungültige ID.")
+		return
+	}
+	c, err := s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), false)
+	if err == nil && c.Role != "admin" {
+		err = &apiError{http.StatusForbidden, "Keine Berechtigung."}
+	}
+	if err == nil && c.DirID == "" {
+		err = errNoDirectory
+	}
+	if err == nil {
+		c, err = s.adOpen(r.Context(), sess.UserID, r.PathValue("mandant"), true)
+	}
+	if err != nil {
+		adFail(w, "ad freigabe", err)
+		return
+	}
+	defer c.close()
+	ou, err := c.dir.OUByGUID(guid)
+	if err != nil {
+		adFail(w, "ad freigabe", err)
+		return
+	}
+	if !ad.IsUnder(ou.DN, c.BaseDN) {
+		writeError(w, http.StatusBadRequest, "Die OU liegt nicht unter dem Basis-DN der Anbindung.")
+		return
+	}
+	in, err := c.dir.ProtectedIn(ou.DN)
+	if err != nil {
+		adFail(w, "ad freigabe", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"dn": ou.DN, "besonders": ou.Special, "konten": in.Accounts, "gruppen": in.Groups, "mehr": in.More})
+}
+
 func (s *Server) handleADReleaseUpdate(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	var in struct {
-		Modus string `json:"modus"`
+		Modus      string `json:"modus"`
+		Bestaetigt bool   `json:"bestaetigt"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -419,15 +502,58 @@ func (s *Server) handleADReleaseUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Ungültige Eingabe.")
 		return
 	}
+	// Von „lesen“ auf „ändern“ gelten dieselben Regeln wie beim Freigeben:
+	// Dafür muss OpenExclusa im Verzeichnis nachsehen, was für ein Ort das ist.
+	var ou ad.OU
+	if in.Modus == "schreiben" {
+		c, err := s.adOpen(r.Context(), sess.UserID, tenant, false)
+		if err == nil && c.Role != "admin" {
+			err = errNotFound
+		}
+		if err == nil {
+			c, err = s.adOpen(r.Context(), sess.UserID, tenant, true)
+		}
+		if err != nil {
+			adFail(w, "ad freigabe", err)
+			return
+		}
+		defer c.close()
+		found := false
+		for _, rel := range c.Releases {
+			if rel.ID == id && rel.Found && c.dir != nil {
+				ou, err = c.dir.OUByGUID(rel.guidRaw)
+				found = err == nil
+			}
+		}
+		if !found {
+			adFail(w, "ad freigabe", errNotFound)
+			return
+		}
+		if err := releaseAllowed(ou, in.Modus, in.Bestaetigt); err != nil {
+			adFail(w, "ad freigabe", err)
+			return
+		}
+	}
 	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
 		if err := requireAdmin(r.Context(), tx, tenant); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(r.Context(), `UPDATE openexclusa.ad_freigaben SET modus = $1 WHERE id = $2 AND tenant_id = $3`, in.Modus, id, tenant)
-		if err == nil && tag.RowsAffected() != 1 {
-			return errNotFound
+		tag, err := tx.Exec(r.Context(), `UPDATE openexclusa.ad_freigaben SET modus = $1 WHERE id = $2 AND tenant_id = $3 AND modus <> $1`, in.Modus, id, tenant)
+		if err != nil {
+			return err
 		}
-		return err
+		if tag.RowsAffected() != 1 {
+			// Unverändert oder unbekannt.
+			var n int
+			if err := tx.QueryRow(r.Context(), `SELECT count(*) FROM openexclusa.ad_freigaben WHERE id = $1 AND tenant_id = $2`, id, tenant).Scan(&n); err != nil {
+				return err
+			}
+			if n != 1 {
+				return errNotFound
+			}
+			return nil
+		}
+		return releaseConfirmed(r.Context(), tx, tenant, id, ou, in.Modus)
 	})
 	if err != nil {
 		writeDBError(w, "ad freigabe", err)

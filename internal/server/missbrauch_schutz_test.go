@@ -556,3 +556,149 @@ func (f *fixture) probeMerkmale(t *testing.T, env, base string, ous, groups map[
 		t.Errorf("Rechteprüfung ohne den Prüfpunkt zum Replikationsrecht: %s", b)
 	}
 }
+
+// Freigaben: Domänenwurzel und „Domain Controllers“ gibt OpenExclusa nicht
+// frei, CN=Users und CN=Builtin zum Ändern nur mit ausdrücklicher Bestätigung
+// (mit Audit-Eintrag); vor dem Freigeben nennt es die Zahl der geschützten
+// Konten und Gruppen in der OU.
+func (f *fixture) probeFreigaben(t *testing.T, env, base string, ous, groups map[string]string) {
+	ctx := context.Background()
+	p := strings.Split(env, "|")
+	tenant := f.tenants["IT"]
+	admin, verw := f.login("A"), f.login("V")
+	wurzel, _ := adObjekt(t, p, "(&(objectClass=domain)(distinguishedName="+p[3]+"))")
+	dc, _ := adObjekt(t, p, "(&(objectClass=organizationalUnit)(ou=Domain Controllers))")
+	users, _ := adObjekt(t, p, "(&(objectClass=container)(cn=Users)(isCriticalSystemObject=TRUE))")
+	builtin, _ := adObjekt(t, p, "(objectClass=builtinDomain)")
+	if wurzel == "" || dc == "" || users == "" || builtin == "" {
+		t.Fatalf("Standard-Orte im Test-AD nicht gefunden: %q %q %q %q", wurzel, dc, users, builtin)
+	}
+	t.Cleanup(func() {
+		for _, g := range []string{users, builtin, dc, wurzel} {
+			raw, _ := ad.ParseGUID(g)
+			f.exec(ctx, `DELETE FROM openexclusa.ad_freigaben WHERE tenant_id = $1 AND object_guid = $2`, tenant, raw)
+		}
+	})
+	// Auswahl: Users und Builtin mit Kennzeichen, die Domänencontroller gar nicht.
+	_, b := admin.get(base + "/ous")
+	if !strings.Contains(b, `"besonders":"users"`) || !strings.Contains(b, `"besonders":"builtin"`) || strings.Contains(b, "Domain Controllers") {
+		t.Errorf("Auswahl der OUs: %s", b)
+	}
+	for _, modus := range []string{"lesen", "schreiben"} {
+		for name, g := range map[string]string{"Domänenwurzel": wurzel, "Domain Controllers": dc} {
+			if code, b := admin.do(http.MethodPost, base+"/freigaben", map[string]any{"ou_id": g, "modus": modus, "bestaetigt": true}); code < 400 {
+				t.Errorf("%s freigegeben (%s): %d %s", name, modus, code, b)
+			}
+		}
+	}
+	var n int
+	for name, g := range map[string]string{"users": users, "builtin": builtin} {
+		// Zum Ändern nur mit Bestätigung.
+		if code, b := admin.do(http.MethodPost, base+"/freigaben", map[string]any{"ou_id": g, "modus": "schreiben"}); code != http.StatusConflict {
+			t.Errorf("%s ohne Bestätigung zum Ändern freigegeben: %d %s", name, code, b)
+		}
+		raw, _ := ad.ParseGUID(g)
+		f.owner.QueryRow(ctx, `SELECT count(*) FROM openexclusa.ad_freigaben WHERE tenant_id = $1 AND object_guid = $2`, tenant, raw).Scan(&n)
+		if n != 0 {
+			t.Fatalf("%s: Freigabe trotz Ablehnung gespeichert", name)
+		}
+		// Zum Lesen ohne, dann auf „ändern“ wieder nur mit Bestätigung.
+		code, b := admin.do(http.MethodPost, base+"/freigaben", map[string]any{"ou_id": g, "modus": "lesen"})
+		var neu struct{ ID string }
+		json.Unmarshal([]byte(b), &neu)
+		if code != http.StatusCreated {
+			t.Fatalf("%s zum Lesen: %d %s", name, code, b)
+		}
+		if code, b := admin.do(http.MethodPatch, base+"/freigaben/"+neu.ID, map[string]any{"modus": "schreiben"}); code != http.StatusConflict {
+			t.Errorf("%s ohne Bestätigung auf Ändern gestellt: %d %s", name, code, b)
+		}
+		if code, b := verw.do(http.MethodPatch, base+"/freigaben/"+neu.ID, map[string]any{"modus": "schreiben", "bestaetigt": true}); code != http.StatusNotFound {
+			t.Errorf("Verwalter stellt %s auf Ändern: %d %s", name, code, b)
+		}
+		var modus string
+		f.owner.QueryRow(ctx, `SELECT modus FROM openexclusa.ad_freigaben WHERE id = $1`, neu.ID).Scan(&modus)
+		if modus != "lesen" {
+			t.Fatalf("%s: Modus nach Ablehnung %s", name, modus)
+		}
+		before := f.auditCount(t, "ad.freigabe.warnung_bestaetigt")
+		if code, b := admin.do(http.MethodPatch, base+"/freigaben/"+neu.ID, map[string]any{"modus": "schreiben", "bestaetigt": true}); code != http.StatusOK {
+			t.Errorf("%s mit Bestätigung auf Ändern: %d %s", name, code, b)
+		}
+		if got := f.auditCount(t, "ad.freigabe.warnung_bestaetigt"); got != before+1 {
+			t.Errorf("%s: %d Audit-Einträge zur Bestätigung, erwartet %d", name, got, before+1)
+		}
+		f.expectAudit(t, "ad.freigabe.warnung_bestaetigt", `"ort": "`+name+`"`, "")
+		// Die Seite zeigt die Warnung an der bestehenden Freigabe.
+		if _, b := admin.get(base + "?pruefen=1"); !strings.Contains(b, `"warnung":"`+name+`"`) {
+			t.Errorf("Status ohne Warnung für %s: %s", name, b)
+		}
+		// Zurück auf Lesen geht ohne Bestätigung; neu anlegen mit Bestätigung auch.
+		if code, b := admin.do(http.MethodPatch, base+"/freigaben/"+neu.ID, map[string]any{"modus": "lesen"}); code != http.StatusOK {
+			t.Errorf("%s zurück auf Lesen: %d %s", name, code, b)
+		}
+		admin.do(http.MethodDelete, base+"/freigaben/"+neu.ID, nil)
+		before = f.auditCount(t, "ad.freigabe.warnung_bestaetigt")
+		if code, b := admin.do(http.MethodPost, base+"/freigaben", map[string]any{"ou_id": g, "modus": "schreiben", "bestaetigt": true}); code != http.StatusCreated {
+			t.Errorf("%s mit Bestätigung: %d %s", name, code, b)
+		}
+		if got := f.auditCount(t, "ad.freigabe.warnung_bestaetigt"); got != before+1 {
+			t.Errorf("%s: kein Audit-Eintrag beim Freigeben mit Bestätigung", name)
+		}
+	}
+	// Auch mit freigegebenem CN=Users bleibt der Administrator geschützt.
+	administrator, _ := adObjekt(t, p, "(sAMAccountName=Administrator)")
+	if code, b := verw.do(http.MethodPost, base+"/konten/"+administrator+"/kennwort", map[string]any{"kennwort": "Uebernahme!2026-xy"}); code != http.StatusForbidden {
+		t.Errorf("Kennwort des Administrators: %d %s", code, b)
+	}
+	// Eine gewöhnliche OU braucht keine Bestätigung und bekommt keinen Eintrag.
+	before := f.auditCount(t, "ad.freigabe.warnung_bestaetigt")
+	admin.do(http.MethodPatch, base+"/freigaben/"+freigabeID(t, f, tenant, ous["OU=Test,"]), map[string]any{"modus": "schreiben"})
+	if got := f.auditCount(t, "ad.freigabe.warnung_bestaetigt"); got != before {
+		t.Error("Audit-Eintrag zur Bestätigung für eine gewöhnliche OU")
+	}
+
+	// Vorschau: was in der OU liegt.
+	vorschau := func(c *client, ou string) (int, struct {
+		Konten, Gruppen int
+		Besonders       string
+	}) {
+		code, b := c.get(base + "/freigaben/vorschau?ou_id=" + ou)
+		var v struct {
+			Konten, Gruppen int
+			Besonders       string
+		}
+		json.Unmarshal([]byte(b), &v)
+		return code, v
+	}
+	if code, v := vorschau(admin, ous["OU=Test,"]); code != http.StatusOK || v.Konten < 9 || v.Konten > 14 || v.Besonders != "" {
+		t.Errorf("Vorschau OU=Test: %d %+v (erwartet: adm-test und die acht Konten mit Merkmalen)", code, v)
+	}
+	if code, v := vorschau(admin, ous["OU=Gruppen,"]); code != http.StatusOK || v.Gruppen != 3 || v.Konten != 0 {
+		t.Errorf("Vorschau OU=Gruppen: %d %+v (erwartet: IT-Admins, Netz-Admins, Abgleich)", code, v)
+	}
+	if code, v := vorschau(admin, users); code != http.StatusOK || v.Besonders != "users" || v.Konten < 2 || v.Gruppen < 5 {
+		t.Errorf("Vorschau CN=Users: %d %+v", code, v)
+	}
+	if code, v := vorschau(admin, ous["OU=Zweite,"]); code != http.StatusOK || v.Konten != 0 || v.Gruppen != 0 {
+		t.Errorf("Vorschau OU=Zweite: %d %+v", code, v)
+	}
+	if code, _ := vorschau(verw, ous["OU=Test,"]); code != http.StatusForbidden {
+		t.Errorf("Verwalter sieht die Vorschau: %d", code)
+	}
+	if code, _ := f.login("G").get(base + "/freigaben/vorschau?ou_id=" + ous["OU=Test,"]); code != http.StatusNotFound {
+		t.Errorf("fremder Mandant sieht die Vorschau: %d", code)
+	}
+	if code, _ := vorschau(admin, wurzel); code < 400 {
+		t.Errorf("Vorschau der Domänenwurzel: %d", code)
+	}
+}
+
+func freigabeID(t *testing.T, f *fixture, tenant, ou string) string {
+	t.Helper()
+	raw, _ := ad.ParseGUID(ou)
+	var id string
+	if err := f.owner.QueryRow(context.Background(), `SELECT id::text FROM openexclusa.ad_freigaben WHERE tenant_id = $1 AND object_guid = $2`, tenant, raw).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
