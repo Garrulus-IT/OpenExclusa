@@ -33,6 +33,7 @@ interface GruppeZeile {
 }
 
 interface Mitglied {
+  entfernbar?: boolean;
   id: string;
   dn: string;
   name: string;
@@ -195,7 +196,7 @@ export function GruppenSeite({
               <p className="hinweis-text">{t("gruppen.gekuerzt")}</p>
             )}
             {liste && sichtbar.length === 0 && (
-              <p className="leise">{t("gruppen.keine_treffer")}</p>
+              <p className="leise">{t("gruppen.kein_konto")}</p>
             )}
             {sichtbar.length > 0 && (
               <div
@@ -307,6 +308,7 @@ function GruppeDetail({
 }) {
   const t = useT();
   const { ausfuehren, anzeige } = useMeldung(t);
+  const { fragen, element } = useFrage();
   const [d, setD] = useState<{
     gruppe: { id: string; dn: string; name: string };
     mitglieder: Mitglied[];
@@ -314,13 +316,33 @@ function GruppeDetail({
     verschachtelt: number;
     gekuerzt: boolean;
     mit_rolle: boolean;
+    darf_pflegen?: boolean;
   } | null>(null);
   const [nurKonten, setNurKonten] = useState(false);
-  useEffect(() => {
-    void ausfuehren(async () =>
+  const [grund, setGrund] = useState("");
+  const laden = useCallback(
+    async () =>
       setD(await api("GET", `/api/v1/ad/${mandant}/gruppen/${id}/mitglieder`)),
-    );
-  }, [mandant, id, ausfuehren]);
+    [mandant, id],
+  );
+  useEffect(() => {
+    void ausfuehren(laden);
+  }, [laden, ausfuehren]);
+  // Aufnehmen und Entfernen über das Konto: Besitzer, Vier-Augen und Schutz
+  // gelten wie dort.
+  const pflege = (konto: string, aktion: "hinzu" | "weg", ok: string) =>
+    ausfuehren(async () => {
+      const r = await api<{ bestaetigung?: string; anfrage?: string; besitzer?: string[] }>(
+        "POST",
+        `/api/v1/ad/${mandant}/konten/${konto}/gruppen`,
+        { gruppe_id: id, aktion, grund },
+      );
+      setGrund("");
+      await laden();
+      if (r.bestaetigung) return t("sicher.wartet");
+      if (r.anfrage) return t("besitz.wartet_meldung", (r.besitzer ?? []).join(", "));
+      return ok;
+    });
   const liste = (d?.mitglieder ?? []).filter(
     (m) => !nurKonten || m.art === "konto",
   );
@@ -345,11 +367,25 @@ function GruppeDetail({
         <>
           {zeile && <Kennzeichen g={zeile} t={t} />}
           <p className="leise umbruch">{d.gruppe.dn}</p>
+          {zeile?.mail && (
+            <p>
+              {t("gruppen.mail")}: <span className="mono">{zeile.mail}</span>
+            </p>
+          )}
           {d.mit_rolle && (
             <p className="meldung warnung">{t("gruppen.detail_rolle")}</p>
           )}
           {!d.mit_rolle && !zeile?.privilegiert && (
             <Besitzer mandant={mandant} id={id} aenderbar={!!zeile?.aenderbar} />
+          )}
+          {d.darf_pflegen && (
+            <Aufnehmen
+              mandant={mandant}
+              grund={grund}
+              setGrund={setGrund}
+              vorhanden={new Set(d.mitglieder.filter((m) => m.ueber.length === 0).map((m) => m.id))}
+              onAufnehmen={(k) => void pflege(k.id, "hinzu", t("gruppen.ok_aufgenommen", k.name))}
+            />
           )}
           <h3>{t("gruppen.wer_zugriff")}</h3>
           <p>
@@ -415,13 +451,103 @@ function GruppeDetail({
                     {m.anmeldename && m.art === "konto" ? " · " : null}
                     <WegText ueber={m.ueber} t={t} />
                   </small>
+                  {m.entfernbar && (
+                    <button
+                      type="button"
+                      className="klein gefahr"
+                      aria-label={t("gruppen.entfernen_aus", m.name || m.anmeldename || "", d.gruppe.name)}
+                      onClick={() =>
+                        fragen(
+                          t("gruppen.frage_entfernen", m.name || m.anmeldename || "", d.gruppe.name),
+                          t("gruppen.entfernen"),
+                          () => void pflege(m.id, "weg", t("gruppen.ok_entfernt", m.name || m.anmeldename || "")),
+                        )
+                      }
+                    >
+                      {t("gruppen.entfernen")}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </>
       )}
+      {element}
     </section>
+  );
+}
+
+/** Konto suchen und in die Gruppe aufnehmen (A10). */
+function Aufnehmen({
+  mandant,
+  grund,
+  setGrund,
+  vorhanden,
+  onAufnehmen,
+}: {
+  mandant: string;
+  grund: string;
+  setGrund: (g: string) => void;
+  vorhanden: Set<string>;
+  onAufnehmen: (k: { id: string; name: string }) => void;
+}) {
+  const t = useT();
+  const [q, setQ] = useState("");
+  const [treffer, setTreffer] = useState<{ id: string; name: string; anmeldename: string; geschuetzt?: boolean }[] | null>(null);
+  const suchen = async () => {
+    if (q.trim().length < 2) return;
+    const r = await api<{ konten: { id: string; name: string; anmeldename: string; geschuetzt?: boolean }[] }>(
+      "GET",
+      `/api/v1/ad/${mandant}/konten?q=${encodeURIComponent(q.trim())}`,
+    );
+    setTreffer(r.konten.slice(0, 10));
+  };
+  return (
+    <div className="gruppe-aufnehmen">
+      <h3>{t("gruppen.aufnehmen")}</h3>
+      <form
+        className="reihe"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void suchen();
+        }}
+      >
+        <input
+          aria-label={t("gruppen.konto_suchen")}
+          placeholder={t("gruppen.konto_suchen")}
+          value={q}
+          maxLength={64}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <button className="knopf">{t("gruppen.konto_suchen_knopf")}</button>
+      </form>
+      <label className="feld">
+        <span>{t("gruppen.grund")}</span>
+        <input value={grund} maxLength={300} onChange={(e) => setGrund(e.target.value)} />
+      </label>
+      {treffer && treffer.length === 0 && <p className="hinweis-text">{t("gruppen.kein_konto")}</p>}
+      {treffer && treffer.length > 0 && (
+        <ul className="liste-schlicht">
+          {treffer.map((k) => (
+            <li key={k.id} className="reihe zwischen">
+              <span>
+                {k.name} <span className="leise mono">{k.anmeldename}</span>
+              </span>
+              {vorhanden.has(k.id) ? (
+                <Zst form="ok" text={t("gruppen.schon_mitglied")} />
+              ) : k.geschuetzt ? (
+                <Zst form="geschuetzt" text={t("ad.z_geschuetzt")} />
+              ) : (
+                <button type="button" className="klein" onClick={() => onAufnehmen({ id: k.id, name: k.name || k.anmeldename })}>
+                  {t("gruppen.aufnehmen_knopf")}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

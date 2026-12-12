@@ -109,6 +109,8 @@ type groupMemberRow struct {
 	ad.Member
 	// Via mit leeren Einträgen für Gruppen außerhalb der Freigaben.
 	Via []string `json:"ueber"`
+	// Removable: unmittelbares Konto in einer OU mit Freigabe „Ändern“ (A10).
+	Removable bool `json:"entfernbar,omitempty"`
 }
 
 func (s *Server) handleGroupMembers(w http.ResponseWriter, r *http.Request) {
@@ -143,6 +145,11 @@ func (s *Server) handleGroupMembers(w http.ResponseWriter, r *http.Request) {
 		adFail(w, "ad gruppe mitglieder", err)
 		return
 	}
+	// Pflegen (A10): wer Gruppen ändern darf, an Gruppen in OUs mit Freigabe
+	// „Ändern“, nicht privilegiert, ohne Rolle. Der Schutz prüft beim
+	// Schreiben ohnehin jede Mitgliedschaft.
+	roleGroup := c.dir.IsRoleGroupDN(g.DN)
+	maintain := c.may("gruppe") && c.inScope(g.DN, true) && !g.Privileged && !roleGroup
 	out := []groupMemberRow{}
 	outside, nested := 0, 0
 	for _, m := range members {
@@ -159,10 +166,11 @@ func (s *Server) handleGroupMembers(w http.ResponseWriter, r *http.Request) {
 		if len(m.Via) > 0 {
 			nested++
 		}
+		row.Removable = maintain && m.Kind == "konto" && len(m.ViaDN) == 0 && c.inScope(m.DN, true)
 		out = append(out, row)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"gruppe": g, "mitglieder": out, "ausserhalb": outside, "verschachtelt": nested,
-		"gekuerzt": more, "mit_rolle": c.dir.IsRoleGroupDN(g.DN)})
+		"gekuerzt": more, "mit_rolle": roleGroup, "darf_pflegen": maintain})
 }
 
 type groupPathRow struct {

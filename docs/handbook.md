@@ -132,12 +132,16 @@ and the key itself. Details and offline operation in `deploy/docker/LIESMICH.md`
   goes to IT: managers and admins approve it, which adds the account straight away with their own rights and the
   protection checks, or decline it. Someone else always decides on your own request; it can be withdrawn until a
   decision is made. Every step is in the log.
-- **Groups** (own entry in the sidebar, for everyone with directory access, read-only): all groups of the released
-  OUs with type, number of members and the marks "protected", "role in OpenExclusa", "empty" and "unused" (empty, in
-  no template, catalogue entry or shared mailbox, no role and not protected; OpenExclusa cannot see whether file or
-  application permissions rely on the group). A click shows **"Who has access?"**: all members including nested
-  groups, each with its path ("through Project North"). Members and groups outside the released OUs are only
-  counted, not named.
+- **Groups** (own entry in the sidebar, for everyone with directory access): all groups of the released OUs with type,
+  number of members and the marks "protected", "role in OpenExclusa", "empty" and "unused" (empty, in no template,
+  catalogue entry or shared mailbox, no role and not protected; OpenExclusa cannot see whether file or application
+  permissions rely on the group). A click shows **"Who has access?"**: all members including nested groups, each with
+  its path ("through Project North"). Members and groups outside the released OUs are only counted, not named. For
+  distribution lists the mail address is shown. **Maintaining members:** anyone allowed to change groups can search an
+  account in a group of an OU released for changes and add it, or remove direct members (not for privileged groups and
+  groups with a role). This takes the same path as on the account: if the group has owners, adding becomes a request;
+  four eyes, throttling and protection apply unchanged. Nested groups and contacts as members are maintained in AD
+  itself.
 - **Why does this person have it?** Expand "All groups with path" on the account: every group the account is an
   effective member of, with the shortest path through nested groups. The primary group (usually "Domain Users") is
   missing because the directory does not record it as a membership.

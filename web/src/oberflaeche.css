@@ -3634,3 +3634,18 @@ fieldset.wahl-gruppe legend {
 #rechte-heute h3 {
   margin-top: var(--a3);
 }
+
+/* Gruppen: Mitglieder pflegen */
+.gruppe-aufnehmen {
+  margin: var(--a3) 0;
+  padding: var(--a3);
+  border: 1px solid var(--linie);
+  border-radius: var(--radius, 6px);
+}
+.gruppe-aufnehmen form input {
+  flex: 1;
+  min-width: 12rem;
+}
+.mitglieder-liste > li > .klein.gefahr {
+  margin-top: var(--a1);
+}

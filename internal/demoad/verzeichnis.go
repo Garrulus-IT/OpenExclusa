@@ -596,6 +596,10 @@ func NeuesBeispiel(dienstKennwort string) (*Verzeichnis, Beispiel) {
 		g[x.name] = v.gruppe(grp, x.name, 0, x.besch)
 	}
 	g["Alle Mitarbeitenden"].member = nil
+	// Ein Verteiler mit Mail-Adresse (Etappe Helpdesk, A10).
+	g["Verteiler Vertrieb"] = v.gruppe(grp, "Verteiler Vertrieb", 0, "Rundmail an den Vertrieb")
+	g["Verteiler Vertrieb"].set("groupType", "2")
+	g["Verteiler Vertrieb"].set("mail", "vertrieb@beispiel.example")
 
 	dienst := v.person(dienstOU, Person{Vorname: "", Nachname: "svc-openexclusa", Login: "svc-openexclusa", LaeuftNieAb: true,
 		Kennwort: dienstKennwort, Titel: "Dienstkonto OpenExclusa"}, suffix)
@@ -608,8 +612,8 @@ func NeuesBeispiel(dienstKennwort string) (*Verzeichnis, Beispiel) {
 		p  Person
 		gr []string
 	}{
-		{"Vertrieb", Person{Vorname: "Eva", Nachname: "Fuchs", Login: "eva.fuchs", Titel: "Leitung Vertrieb", Abteilung: "Vertrieb", Telefon: "+49 30 1234-210", Buero: "EG 0.12", LetzteAnmeldungTage: 1}, []string{"Laufwerk Vertrieb", "CRM Benutzer", "VPN", "Postfach info", "Drucker Erdgeschoss"}},
-		{"Vertrieb", Person{Vorname: "Jonas", Nachname: "Wolf", Login: "jonas.wolf", Titel: "Außendienst", Abteilung: "Vertrieb", Telefon: "+49 30 1234-214", LetzteAnmeldungTage: 2}, []string{"Laufwerk Vertrieb", "CRM Benutzer", "VPN", "Drucker Erdgeschoss"}},
+		{"Vertrieb", Person{Vorname: "Eva", Nachname: "Fuchs", Login: "eva.fuchs", Titel: "Leitung Vertrieb", Abteilung: "Vertrieb", Telefon: "+49 30 1234-210", Buero: "EG 0.12", LetzteAnmeldungTage: 1}, []string{"Laufwerk Vertrieb", "CRM Benutzer", "VPN", "Postfach info", "Drucker Erdgeschoss", "Verteiler Vertrieb"}},
+		{"Vertrieb", Person{Vorname: "Jonas", Nachname: "Wolf", Login: "jonas.wolf", Titel: "Außendienst", Abteilung: "Vertrieb", Telefon: "+49 30 1234-214", LetzteAnmeldungTage: 2}, []string{"Laufwerk Vertrieb", "CRM Benutzer", "VPN", "Drucker Erdgeschoss", "Verteiler Vertrieb"}},
 		{"Vertrieb", Person{Vorname: "Mira", Nachname: "Specht", Login: "mira.specht", Titel: "Innendienst", Abteilung: "Vertrieb", Telefon: "+49 30 1234-215", Gesperrt: true, LetzteAnmeldungTage: 1}, []string{"Laufwerk Vertrieb", "CRM Benutzer", "Postfach info", "Drucker Erdgeschoss"}},
 		{"Vertrieb", Person{Vorname: "Paul", Nachname: "Reh", Login: "paul.reh", Titel: "Werkstudent", Abteilung: "Vertrieb", AblaufTage: 12, LetzteAnmeldungTage: 4}, []string{"Laufwerk Vertrieb", "CRM Benutzer"}},
 		{"Vertrieb", Person{Vorname: "Selin", Nachname: "Kaya", Login: "selin.kaya", Titel: "Innendienst", Abteilung: "Vertrieb", MussAendern: true, AngelegtVorTagen: 9}, []string{"Laufwerk Vertrieb", "CRM Benutzer"}},

@@ -1505,5 +1505,18 @@
   "rechte.status_erledigt": "done",
   "rechte.status_fehler": "error",
   "rechte.status_abgelehnt": "declined",
-  "rechte.status_zurueckgezogen": "withdrawn"
+  "rechte.status_zurueckgezogen": "withdrawn",
+  "gruppen.mail": "Mail address",
+  "gruppen.aufnehmen": "Add member",
+  "gruppen.konto_suchen": "Search account (name or user name)",
+  "gruppen.grund": "Reason (optional, goes into the log)",
+  "gruppen.kein_konto": "No account found.",
+  "gruppen.schon_mitglied": "already a member",
+  "gruppen.aufnehmen_knopf": "Add",
+  "gruppen.ok_aufgenommen": "{1} added.",
+  "gruppen.entfernen": "Remove",
+  "gruppen.entfernen_aus": "Remove {1} from “{2}”",
+  "gruppen.frage_entfernen": "Remove {1} from “{2}”?",
+  "gruppen.ok_entfernt": "{1} removed.",
+  "gruppen.konto_suchen_knopf": "Search"
 }

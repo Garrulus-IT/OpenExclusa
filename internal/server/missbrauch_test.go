@@ -155,4 +155,6 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 	t.Run("Rezert", func(t *testing.T) { f.probeRezert(t, env, base, ous, groups) })
 	// 15. Berechtigungsantrag für Bestandskonten.
 	t.Run("Rechte", func(t *testing.T) { f.probeRechte(t, env, base, ous, groups) })
+	// 16. Mitglieder pflegen in der Gruppenansicht.
+	t.Run("Verteiler", func(t *testing.T) { f.probeVerteiler(t, env, base) })
 }

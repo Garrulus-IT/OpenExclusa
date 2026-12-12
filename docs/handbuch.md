@@ -135,12 +135,17 @@ und Schlüssel erzeugt es selbst. Einzelheiten und Betrieb ohne Internet in `dep
   Antrag bei der IT: Verwalter und Admins genehmigen ihn und nehmen das Konto damit sofort auf, mit ihren eigenen
   Rechten und den Prüfungen des Schutzes, oder lehnen ab. Über den eigenen Antrag entscheidet immer eine andere Person;
   zurückziehen lässt er sich, solange nichts entschieden ist. Jeder Schritt steht im Protokoll.
-- **Gruppen** (eigener Punkt in der Leiste, für alle mit Zugriff aufs Verzeichnis, nur ansehen): alle Gruppen der
+- **Gruppen** (eigener Punkt in der Leiste, für alle mit Zugriff aufs Verzeichnis): alle Gruppen der
   freigegebenen OUs mit Art, Zahl der Mitglieder und Kennzeichen „geschützt“, „Rolle in OpenExclusa“, „leer“ und
   „ungenutzt“ (leer, in keiner Vorlage, keinem Katalogeintrag und keinem Funktionspostfach, ohne Rolle und nicht
   geschützt; ob eine Datei- oder Anwendungsberechtigung an der Gruppe hängt, sieht OpenExclusa nicht). Ein Klick
   zeigt **„Wer hat Zugriff?“**: alle Mitglieder samt verschachtelter Gruppen, je mit dem Weg („über Projekt Nord“).
-  Mitglieder und Gruppen außerhalb der freigegebenen OUs werden nur gezählt, nicht genannt.
+  Mitglieder und Gruppen außerhalb der freigegebenen OUs werden nur gezählt, nicht genannt. Bei Verteilern steht die
+  Mail-Adresse dabei. **Mitglieder pflegen:** Wer Gruppen ändern darf, sucht in einer Gruppe einer OU mit Freigabe
+  „Ändern“ ein Konto und nimmt es auf oder entfernt unmittelbare Mitglieder (nicht bei privilegierten Gruppen und
+  Gruppen mit Rolle). Das geht denselben Weg wie am Konto: Hat die Gruppe Besitzer, wird die Aufnahme zur Anfrage;
+  Vier-Augen, Drosselung und Schutz gelten unverändert. Verschachtelte Gruppen und Kontakte als Mitglieder pflegt das AD
+  selbst.
 - **Warum hat die Person das?** Am Konto „Alle Gruppen mit Weg“ aufklappen: jede Gruppe, in der das Konto wirksam ist,
   mit dem kürzesten Weg über verschachtelte Gruppen. Die primäre Gruppe (meist „Domänen-Benutzer“) fehlt, weil das
   Verzeichnis sie nicht als Mitgliedschaft führt.

@@ -17,7 +17,7 @@ Zustände: **fertig** (gebaut, geprüft, im Zweig), **Server fertig** (Datenbank
 | A7 | Gruppen mit Besitzer | fertig (Besitzer je Gruppe, Aufnahmen als Anfrage, Zustimmung führt im Namen der anfragenden Person aus; Migration 0023) |
 | A8 | Rezertifizierung durch die Leitung | fertig (Runden mit Frist; Leitungen entscheiden je Mitgliedschaft; Verwalter und Admins führen Entfernungen aus; Migration 0024) |
 | A9 | Berechtigungsantrag für Bestandskonten | fertig (Katalogeinträge für vorhandene Konten; Besitzer stimmen zuerst zu, dann entscheidet und führt die IT aus; Migration 0025) |
-| A10 | Verteilerlisten pflegen | offen |
+| A10 | Verteilerlisten pflegen | fertig (Mitglieder aufnehmen und entfernen im Gruppendetail über den Weg am Konto; Mail-Adresse bei Verteilern; ohne Migration) |
 | A11 | Leere und verwaiste Gruppen | fertig (Kennzeichen und Filter „leer“, „ungenutzt“ auf der Seite „Gruppen“; Löschen bleibt im AD) |
 
 ### Festlegungen zu A1 bis A3
@@ -78,9 +78,14 @@ Zustände: **fertig** (gebaut, geprüft, im Zweig), **Server fertig** (Datenbank
 - Keine Mail bei neuen Anträgen (gehört zu B15).
 - Abweichung: fünfte Migration in Block A (0025), aus demselben Grund wie 0022.
 
-### Vorschlag für A10 (noch nicht gebaut)
+### Festlegungen zu A10
 
-- A10 (Verteiler) hängt an der Seite „Gruppen“ an.
+- Gepflegt wird an jeder Gruppe, die OpenExclusa vergibt (Verteiler wie Sicherheitsgruppen): Konten aufnehmen und
+  unmittelbare Konten entfernen. Geschrieben wird über `POST …/konten/{id}/gruppen`, also mit Besitzer-Anfrage (A7),
+  Vier-Augen, Drosselung, Befristungsabbruch und Schutz wie am Konto. Der Server sagt, ob gepflegt werden darf
+  (`darf_pflegen`, je Mitglied `entfernbar`).
+- Nicht in dieser Etappe: Kontakte und verschachtelte Gruppen als Mitglieder, Mail-Adresse oder Name des Verteilers
+  ändern (das braucht Exchange-Attribute; nach H6 bleibt es beim AD bzw. Exchange).
 
 ## B Anruf am Helpdesk
 

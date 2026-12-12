@@ -25,6 +25,8 @@ Die Klick-Demo ist das echte OpenExclusa im Browser, kein Nachbau:
   Vertriebs „Behalten“ oder „Entfernen“; Sam Service führt die Entfernungen auf „Heute“ aus.
 - **Berechtigungsantrag:** Eva Fuchs hat für Mira Specht den „Zugang von unterwegs (VPN)“ aus dem Katalog beantragt;
   Sam Service genehmigt ihn auf „Heute“, dann nimmt OpenExclusa Mira mit Sams Rechten auf.
+- **Verteiler:** „Verteiler Vertrieb“ (vertrieb@beispiel.example) lässt sich unter „Gruppen“ pflegen: Konto suchen,
+  aufnehmen, unmittelbare Mitglieder entfernen.
 - **Befristung:** Beim Hinzufügen einer Gruppe lässt sich ein letzter Tag eintragen; die Befristung steht dann unter
   „Vorgänge“ am Konto.
 - **Import:** Pia Personal (HR) lädt unter Mitteilungen › „Aus Datei“ eine CSV-Datei hoch; die Kennungen „40“

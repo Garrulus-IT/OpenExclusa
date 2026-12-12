@@ -502,6 +502,20 @@ test("Sam Service nimmt Mira nach Evas Berechtigungsantrag in VPN auf", async ()
   assert.ok(d.konto.gruppen.some((g) => g.startsWith("CN=VPN,")), JSON.stringify(d.konto.gruppen));
 });
 
+test("Sam Service nimmt Paul Reh in den Verteiler Vertrieb auf", async () => {
+  await alsPerson("Sam Service");
+  const mandant = JSON.parse((await api("GET", "/api/v1/ich")).text).mandanten[0].id;
+  const gr = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/gruppen/uebersicht`)).text).gruppen.find((g) => g.name === "Verteiler Vertrieb");
+  assert.equal(gr.art, "verteiler");
+  assert.equal(gr.mail, "vertrieb@beispiel.example");
+  await p.goto(BASE + "/gruppen/" + gr.id);
+  await p.waitForSelector(".gruppe-aufnehmen", { timeout: 20000 });
+  await p.fill(".gruppe-aufnehmen form input", "paul.reh");
+  await p.click(".gruppe-aufnehmen form button");
+  await p.locator(".gruppe-aufnehmen button", { hasText: "Aufnehmen" }).click();
+  await p.waitForSelector(".mitglieder-liste >> text=Paul Reh", { timeout: 20000 });
+});
+
 test("Zurücksetzen: frischer Stand", async () => {
   p.once("dialog", (d) => d.accept());
   await p.locator("#oc-demo button", { hasText: "Zurücksetzen" }).click();

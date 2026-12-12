@@ -1505,5 +1505,18 @@
   "rechte.status_erledigt": "erledigt",
   "rechte.status_fehler": "Fehler",
   "rechte.status_abgelehnt": "abgelehnt",
-  "rechte.status_zurueckgezogen": "zurückgezogen"
+  "rechte.status_zurueckgezogen": "zurückgezogen",
+  "gruppen.mail": "Mail-Adresse",
+  "gruppen.aufnehmen": "Mitglied aufnehmen",
+  "gruppen.konto_suchen": "Konto suchen (Name oder Anmeldename)",
+  "gruppen.grund": "Grund (optional, steht im Protokoll)",
+  "gruppen.kein_konto": "Kein Konto gefunden.",
+  "gruppen.schon_mitglied": "schon Mitglied",
+  "gruppen.aufnehmen_knopf": "Aufnehmen",
+  "gruppen.ok_aufgenommen": "{1} aufgenommen.",
+  "gruppen.entfernen": "Entfernen",
+  "gruppen.entfernen_aus": "{1} aus „{2}“ entfernen",
+  "gruppen.frage_entfernen": "{1} aus „{2}“ entfernen?",
+  "gruppen.ok_entfernt": "{1} entfernt.",
+  "gruppen.konto_suchen_knopf": "Suchen"
 }
