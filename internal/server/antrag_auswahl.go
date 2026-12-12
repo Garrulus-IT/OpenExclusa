@@ -68,6 +68,7 @@ func (s *Server) handleRequestOwnOffer(w http.ResponseWriter, r *http.Request) {
 
 // kollege: nur, was zum Auswählen nötig ist.
 type kollege struct {
+	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Login       string `json:"anmeldename"`
 	Titel       string `json:"titel,omitempty"`
@@ -99,79 +100,14 @@ func (s *Server) handleRequestColleagues(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusTooManyRequests, "Zu viele Anfragen in kurzer Zeit. Bitte kurz warten.")
 		return
 	}
-	var role string
-	var bases []string
-	var d dirRow
-	var haveDir bool
-	err := s.withUser(r.Context(), sess.UserID, func(tx pgx.Tx) error {
-		var mine []leitung
-		var err error
-		role, mine, _, err = s.leadershipFilter(r.Context(), tx, tenant)
-		if err != nil {
-			return err
-		}
-		if role != "antrag" {
-			return nil
-		}
-		day := time.Now().In(berlin())
-		for _, l := range mine {
-			if leadsOU([]leitung{l}, l.DN, day) {
-				bases = append(bases, l.DN)
-			}
-		}
-		if len(bases) == 0 {
-			return nil
-		}
-		err = tx.QueryRow(r.Context(), `SELECT id::text, tenant_id::text, url, ca_pem, bind_dn, bind_pass_enc, base_dn FROM openexclusa.ad_anbindung_leitung($1)`,
-			tenant).Scan(&d.ID, &d.Tenant, &d.URL, &d.CAPEM, &d.BindDN, &d.PassEnc, &d.BaseDN)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		haveDir = err == nil
-		return err
-	})
+	dir, bases, done, err := s.requestDirectory(r.Context(), sess.UserID, tenant)
 	if err != nil {
-		writeDBError(w, "antrag kollegen", err)
+		adFail(w, "antrag kollegen", err)
 		return
 	}
-	var dir *ad.Directory
-	switch role {
-	case "admin", "verwalter":
-		c, err := s.adOpen(r.Context(), sess.UserID, tenant, true)
-		if err != nil {
-			adFail(w, "antrag kollegen", err)
-			return
-		}
-		defer c.close()
-		if c.dir == nil {
-			writeJSON(w, http.StatusOK, map[string]any{"kollegen": []kollege{}})
-			return
-		}
-		dir, bases = c.dir, c.scope(false)
-	case "antrag":
-		if !haveDir || len(bases) == 0 {
-			writeJSON(w, http.StatusOK, map[string]any{"kollegen": []kollege{}})
-			return
-		}
-		cfg, err := s.dirConfig(d)
-		if err != nil {
-			writeError(w, http.StatusBadGateway, "Das Verzeichnis ist nicht erreichbar.")
-			return
-		}
-		cfg.Timeout = 10 * time.Second
-		conn, err := cfg.Session(r.Context())
-		if err != nil {
-			slog.Warn("verzeichnis", "anbindung", d.ID, "fehler", err)
-			writeError(w, http.StatusBadGateway, "Das Verzeichnis ist nicht erreichbar.")
-			return
-		}
-		if dir, err = s.newDirectory(r.Context(), conn, d, tenant); err != nil {
-			writeDBError(w, "antrag kollegen", err)
-			return
-		}
-		defer conn.Close()
-	default:
-		writeError(w, http.StatusForbidden, "Keine Berechtigung.")
+	defer done()
+	if dir == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"kollegen": []kollege{}})
 		return
 	}
 	if len(bases) == 0 {
@@ -188,9 +124,89 @@ func (s *Server) handleRequestColleagues(w http.ResponseWriter, r *http.Request)
 		if a.Login == "" {
 			continue
 		}
-		out = append(out, kollege{Name: a.Name, Login: a.Login, Titel: a.Title, Abteilung: a.Department, Einheit: ouPath(a.OU), Deaktiviert: a.Disabled})
+		out = append(out, kollege{ID: a.GUID, Name: a.Name, Login: a.Login, Titel: a.Title, Abteilung: a.Department, Einheit: ouPath(a.OU), Deaktiviert: a.Disabled})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"kollegen": out})
+}
+
+// requestDirectory öffnet das Verzeichnis für Anträge: Verwalter und Admins
+// mit ihren Freigaben (lesen), eine Leitung nur unter den Einheiten, die sie
+// heute leitet, über die Anbindung für Leitungen. dir ist nil, wenn es
+// nichts zu suchen gibt; done schließt die Verbindung.
+func (s *Server) requestDirectory(ctx context.Context, userID, tenant string) (dir *ad.Directory, bases []string, done func(), err error) {
+	done = func() {}
+	var role string
+	var d dirRow
+	var haveDir bool
+	err = s.withUser(ctx, userID, func(tx pgx.Tx) error {
+		var mine []leitung
+		var err error
+		role, mine, _, err = s.leadershipFilter(ctx, tx, tenant)
+		if err != nil {
+			return err
+		}
+		if role != "antrag" {
+			return nil
+		}
+		day := time.Now().In(berlin())
+		for _, l := range mine {
+			if leadsOU([]leitung{l}, l.DN, day) {
+				bases = append(bases, l.DN)
+			}
+		}
+		if len(bases) == 0 {
+			return nil
+		}
+		err = tx.QueryRow(ctx, `SELECT id::text, tenant_id::text, url, ca_pem, bind_dn, bind_pass_enc, base_dn FROM openexclusa.ad_anbindung_leitung($1)`,
+			tenant).Scan(&d.ID, &d.Tenant, &d.URL, &d.CAPEM, &d.BindDN, &d.PassEnc, &d.BaseDN)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		haveDir = err == nil
+		return err
+	})
+	if err != nil {
+		return nil, nil, done, err
+	}
+	switch role {
+	case "admin", "verwalter":
+		c, err := s.adOpen(ctx, userID, tenant, true)
+		if err != nil {
+			return nil, nil, done, err
+		}
+		if c.dir == nil {
+			c.close()
+			return nil, nil, done, nil
+		}
+		bases = c.scope(false)
+		if len(bases) == 0 {
+			c.close()
+			return nil, nil, done, nil
+		}
+		return c.dir, bases, c.close, nil
+	case "antrag":
+		if !haveDir || len(bases) == 0 {
+			return nil, nil, done, nil
+		}
+		cfg, err := s.dirConfig(d)
+		if err != nil {
+			return nil, nil, done, &apiError{http.StatusBadGateway, "Das Verzeichnis ist nicht erreichbar."}
+		}
+		cfg.Timeout = 10 * time.Second
+		conn, err := cfg.Session(ctx)
+		if err != nil {
+			slog.Warn("verzeichnis", "anbindung", d.ID, "fehler", err)
+			return nil, nil, done, &apiError{http.StatusBadGateway, "Das Verzeichnis ist nicht erreichbar."}
+		}
+		dir, err := s.newDirectory(ctx, conn, d, tenant)
+		if err != nil {
+			conn.Close()
+			return nil, nil, done, err
+		}
+		return dir, bases, func() { conn.Close() }, nil
+	default:
+		return nil, nil, done, &apiError{http.StatusForbidden, "Keine Berechtigung."}
+	}
 }
 
 // ouPath macht aus einem DN einen lesbaren Pfad („Firma › Vertrieb“).

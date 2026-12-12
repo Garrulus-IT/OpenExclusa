@@ -738,5 +738,14 @@
   "Höchstens 20000 Mitgliedschaften je Runde.": "At most 20000 memberships per round.",
   "Konto oder Gruppe nicht gefunden.": "Account or group not found.",
   "Die Gruppe liegt nicht mehr in einer OU mit Freigabe „Ändern“.": "The group is no longer in an OU released for changes.",
-  "Das Verzeichnis hat die Änderung abgelehnt.": "The directory refused the change."
+  "Das Verzeichnis hat die Änderung abgelehnt.": "The directory refused the change.",
+  "Bitte ein Konto und mindestens eine Berechtigung wählen (höchstens zehn).": "Please choose an account and at least one permission (at most ten).",
+  "Das Konto ist geschützt; Berechtigungen vergibt dafür nur das AD selbst.": "The account is protected; permissions for it are only granted in AD itself.",
+  "Das Konto liegt nicht in einer Einheit, die Sie leiten.": "The account is not in a unit you head.",
+  "Höchstens 2000 offene Berechtigungsanträge je Mandant.": "At most 2000 open permission requests per tenant.",
+  "Höchstens 200 Berechtigungsanträge je Person und Tag.": "At most 200 permission requests per person and day.",
+  "Für dieses Konto läuft schon ein Antrag auf diese Berechtigung.": "A request for this permission is already running for this account.",
+  "Über den eigenen Antrag entscheidet eine andere Person.": "Someone else decides on your own request.",
+  "Der Antrag wartet nicht mehr auf einen Besitzer.": "The request is no longer waiting for an owner.",
+  "Der Antrag liegt nicht bei der IT.": "The request is not with IT."
 }

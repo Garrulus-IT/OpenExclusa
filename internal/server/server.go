@@ -260,6 +260,7 @@ func (s *Server) Handler() http.Handler {
 	s.gruppenAnsichtRoutes(mux, protected)
 	s.besitzerRoutes(mux, protected)
 	s.rezertRoutes(mux, protected)
+	s.rechteantragRoutes(mux, protected)
 	s.antragAblaufRoutes(mux, protected)
 	s.antragAuswahlRoutes(mux, protected)
 	s.mailRoutes(mux, protected)

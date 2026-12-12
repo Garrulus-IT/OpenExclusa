@@ -128,6 +128,13 @@ und Schlüssel erzeugt es selbst. Einzelheiten und Betrieb ohne Internet in `dep
   500. Sind sich zwei Leitungen derselben Einheit uneinig, bleibt die Mitgliedschaft. Was niemand beantwortet, bleibt,
   wie es ist. Abschließen kann nur ein Admin; danach entscheidet niemand mehr. Jede Entscheidung und jede Entfernung
   steht im Protokoll.
+- **Berechtigungen für bestehende Konten:** Unter „Anträge“ beantragt eine Leitung für ein Konto ihrer Einheiten einen
+  oder mehrere Einträge des Katalogs (Konto suchen, ankreuzen, optional ein Grund); Verwalter und Admins können das für
+  alle Konten ihrer Freigaben. Wo das Konto schon Mitglied ist, entsteht kein Antrag; geschützte Konten gehen nicht.
+  Hat die Gruppe einen Besitzer, stimmt zuerst einer von ihnen zu (auf „Heute“ oder unter „Anträge“). Danach liegt der
+  Antrag bei der IT: Verwalter und Admins genehmigen ihn und nehmen das Konto damit sofort auf, mit ihren eigenen
+  Rechten und den Prüfungen des Schutzes, oder lehnen ab. Über den eigenen Antrag entscheidet immer eine andere Person;
+  zurückziehen lässt er sich, solange nichts entschieden ist. Jeder Schritt steht im Protokoll.
 - **Gruppen** (eigener Punkt in der Leiste, für alle mit Zugriff aufs Verzeichnis, nur ansehen): alle Gruppen der
   freigegebenen OUs mit Art, Zahl der Mitglieder und Kennzeichen „geschützt“, „Rolle in OpenExclusa“, „leer“ und
   „ungenutzt“ (leer, in keiner Vorlage, keinem Katalogeintrag und keinem Funktionspostfach, ohne Rolle und nicht

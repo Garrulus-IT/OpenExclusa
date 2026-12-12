@@ -487,6 +487,21 @@ test("Eva Fuchs entscheidet in der Rezertifizierung, Sam führt aus", async () =
   assert.ok(!k.konto.gruppen.some((g) => g.startsWith("CN=Drucker Erdgeschoss,")), JSON.stringify(k.konto.gruppen));
 });
 
+test("Sam Service nimmt Mira nach Evas Berechtigungsantrag in VPN auf", async () => {
+  await alsPerson("Sam Service");
+  const mandant = JSON.parse((await api("GET", "/api/v1/ich")).text).mandanten[0].id;
+  await p.goto(BASE + "/");
+  await p.waitForSelector("#rechte-heute >> text=Zugang von unterwegs (VPN)", { timeout: 20000 });
+  const a = JSON.parse((await api("GET", `/api/v1/rechte/${mandant}`)).text).antraege.find((x) => x.anmeldename === "mira.specht" && x.status === "offen");
+  assert.ok(a);
+  const r = await api("POST", `/api/v1/rechte/${mandant}/${a.id}/entscheiden`, { ja: true, text: "" });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(JSON.parse(r.text).status, "erledigt", r.text);
+  const k = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten?q=mira.specht`)).text).konten.find((x) => x.anmeldename === "mira.specht");
+  const d = JSON.parse((await api("GET", `/api/v1/ad/${mandant}/konten/${k.id}`)).text);
+  assert.ok(d.konto.gruppen.some((g) => g.startsWith("CN=VPN,")), JSON.stringify(d.konto.gruppen));
+});
+
 test("Zurücksetzen: frischer Stand", async () => {
   p.once("dialog", (d) => d.accept());
   await p.locator("#oc-demo button", { hasText: "Zurücksetzen" }).click();

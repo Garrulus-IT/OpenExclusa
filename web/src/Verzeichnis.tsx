@@ -21,6 +21,7 @@ import { MailDomaenen, SchutzEinstellungen } from "./Schutz";
 import { RollenUndGruppen } from "./Rollen";
 import { GruppenWege } from "./Gruppen";
 import { BesitzAnfragen } from "./Besitz";
+import { Rechteantraege } from "./Rechteantrag";
 import { RezertLeitung, RezertVerwaltung } from "./Rezert";
 import { useFrage, useMeldung } from "./Verwaltung";
 
@@ -288,6 +289,7 @@ export function Heute({ mandant, name }: { mandant: string; name: string }) {
       {status.anbindung && <Bestaetigungen mandant={mandant} rolle={status.rolle} />}
       <BesitzAnfragen mandant={mandant} />
       <RezertLeitung mandant={mandant} />
+      <Rechteantraege mandant={mandant} heute />
       {status.anbindung && status.rolle !== "leser" && <RezertVerwaltung mandant={mandant} admin={status.rolle === "admin"} freigaben={status.freigaben} heute />}
       {status.anbindung && <Vorgaenge mandant={mandant} darf={status.rolle !== "leser"} panel />}
       {status.anbindung && <OffeneAuftraege mandant={mandant} darf={status.rolle !== "leser"} />}

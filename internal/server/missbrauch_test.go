@@ -153,4 +153,6 @@ func TestMissbrauchVerwalterAD(t *testing.T) {
 	t.Run("Besitzer", func(t *testing.T) { f.probeBesitzer(t, env, base, ous, groups) })
 	// 14. Rezertifizierung durch die Leitung.
 	t.Run("Rezert", func(t *testing.T) { f.probeRezert(t, env, base, ous, groups) })
+	// 15. Berechtigungsantrag für Bestandskonten.
+	t.Run("Rechte", func(t *testing.T) { f.probeRechte(t, env, base, ous, groups) })
 }

@@ -305,6 +305,12 @@ async function personen(basis, ad) {
   // ihres Vertriebs.
   await admin.rufe("POST", `/api/v1/ad/${mandant}/rezert`, { titel: "Quartal 4", frist: tag(14) });
 
+  // Berechtigungsantrag: Eva Fuchs beantragt für Mira Specht den Zugang von
+  // unterwegs; die Gruppe hat keinen Besitzer, der Antrag liegt bei der IT.
+  const mira = (await eva.rufe("GET", `/api/v1/antraege/${mandant}/kollegen?q=mira.specht`)).kollegen.find((k) => k.anmeldename === "mira.specht");
+  const vpn = (await eva.rufe("GET", `/api/v1/antraege/${mandant}/angebot`)).angebot.find((e) => e.herkunft === "katalog" && e.name === "Zugang von unterwegs (VPN)");
+  await eva.rufe("POST", `/api/v1/rechte/${mandant}`, { konto_id: mira.id, katalog: [vpn.id], grund: "Kundentermine im Außendienst" });
+
   // Eintrittsmeldungen von HR: eine mögliche Dublette (zu
   // klären), eine bei der Leitung, eine eingereicht mit Sonderwunsch, eine
   // angenommen.

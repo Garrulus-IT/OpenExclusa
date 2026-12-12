@@ -16,7 +16,7 @@ Zustände: **fertig** (gebaut, geprüft, im Zweig), **Server fertig** (Datenbank
 | A6 | Befristete Mitgliedschaft | fertig (Feld „bis“ beim Hinzufügen; Vorgang „gruppe_weg“ am Tag danach; Migration 0022) |
 | A7 | Gruppen mit Besitzer | fertig (Besitzer je Gruppe, Aufnahmen als Anfrage, Zustimmung führt im Namen der anfragenden Person aus; Migration 0023) |
 | A8 | Rezertifizierung durch die Leitung | fertig (Runden mit Frist; Leitungen entscheiden je Mitgliedschaft; Verwalter und Admins führen Entfernungen aus; Migration 0024) |
-| A9 | Berechtigungsantrag für Bestandskonten | offen |
+| A9 | Berechtigungsantrag für Bestandskonten | fertig (Katalogeinträge für vorhandene Konten; Besitzer stimmen zuerst zu, dann entscheidet und führt die IT aus; Migration 0025) |
 | A10 | Verteilerlisten pflegen | offen |
 | A11 | Leere und verwaiste Gruppen | fertig (Kennzeichen und Filter „leer“, „ungenutzt“ auf der Seite „Gruppen“; Löschen bleibt im AD) |
 
@@ -66,10 +66,21 @@ Zustände: **fertig** (gebaut, geprüft, im Zweig), **Server fertig** (Datenbank
 - Unbeantwortetes bleibt bestehen; es gibt keine automatische Entfernung nach der Frist.
 - Abweichung: vierte Migration in Block A (0024), aus demselben Grund wie 0022.
 
-### Vorschlag für A9 und A10 (noch nicht gebaut)
+### Festlegungen zu A9
+
+- Beantragen: Leitungen nur für Konten unter Einheiten, die sie heute leiten, und nur mit Katalogeinträgen dieser
+  Einheiten (wie beim Eintritt); Verwalter und Admins für alle Konten ihrer Freigaben und alle aktiven Einträge.
+  Höchstens zehn Einträge je Antrag, 200 Anträge je Person und Tag, 2000 laufende je Mandant.
+- Hat die Gruppe Besitzer (A7), stimmt zuerst einer zu; das allein ändert nichts im AD. Ausgeführt wird immer erst
+  durch Verwalter oder Admins, mit ihren Rechten (H1: niemand bekommt mehr, als ein Verwalter darf). Die IT-Zustimmung
+  ersetzt Vier-Augen, weil der Antrag die erste Person ist; über den eigenen Antrag entscheidet nie dieselbe Person.
+- Anträge verfallen nicht; die beantragende Person kann sie zurückziehen, solange nichts entschieden ist.
+- Keine Mail bei neuen Anträgen (gehört zu B15).
+- Abweichung: fünfte Migration in Block A (0025), aus demselben Grund wie 0022.
+
+### Vorschlag für A10 (noch nicht gebaut)
 
 - A10 (Verteiler) hängt an der Seite „Gruppen“ an.
-- A9 baut auf A7 auf: Ein Berechtigungsantrag für ein Bestandskonto geht an den Besitzer der Gruppe, sonst an die IT.
 
 ## B Anruf am Helpdesk
 

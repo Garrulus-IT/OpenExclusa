@@ -125,6 +125,13 @@ and the key itself. Details and offline operation in `deploy/docker/LIESMICH.md`
   run the removals with their own rights and the protection checks, at most 500 per run. If two unit heads of the
   same unit disagree, the membership stays. Whatever nobody answers stays as it is. Only an admin can close a round;
   after that nobody can decide any more. Every decision and every removal is in the log.
+- **Permissions for existing accounts:** under "Requests" a unit head requests one or more catalogue entries for an
+  account in their units (search the account, tick, optionally a reason); managers and admins can do this for every
+  account in their released OUs. Where the account is already a member, no request is made; protected accounts are not
+  possible. If the group has an owner, one of them approves first (on "Today" or under "Requests"). The request then
+  goes to IT: managers and admins approve it, which adds the account straight away with their own rights and the
+  protection checks, or decline it. Someone else always decides on your own request; it can be withdrawn until a
+  decision is made. Every step is in the log.
 - **Groups** (own entry in the sidebar, for everyone with directory access, read-only): all groups of the released
   OUs with type, number of members and the marks "protected", "role in OpenExclusa", "empty" and "unused" (empty, in
   no template, catalogue entry or shared mailbox, no role and not protected; OpenExclusa cannot see whether file or

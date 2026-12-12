@@ -3622,3 +3622,15 @@ fieldset.wahl-gruppe legend {
 .rezert-start {
   margin-bottom: var(--a3);
 }
+
+/* Berechtigungsanträge */
+.rechte-formular {
+  margin: var(--a3) 0;
+  padding: var(--a3);
+  border: 1px solid var(--linie);
+  border-radius: var(--radius, 6px);
+}
+#rechte h3,
+#rechte-heute h3 {
+  margin-top: var(--a3);
+}

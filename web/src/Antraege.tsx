@@ -13,6 +13,7 @@ import { useFrage, useMeldung } from "./Verwaltung";
 import { AbgleichListe, ouPfad, type Abgleich } from "./Verzeichnis";
 import { Eilig, eilig, ZustandAntrag } from "./Vorgang";
 import { BesitzAnfragen } from "./Besitz";
+import { Rechteantraege } from "./Rechteantrag";
 import { RezertLeitung } from "./Rezert";
 
 export interface Antrag {
@@ -141,6 +142,7 @@ export function Antraege({ mandant, rolle }: { mandant: string; rolle: string })
     <div className="seite">
       <BesitzAnfragen mandant={mandant} />
       <RezertLeitung mandant={mandant} />
+      <Rechteantraege mandant={mandant} />
       <section className="panel">
         <div className="kopfzeile">
           <h2>{bearbeitet ? t("antrag.titel_bearbeiten") : t("antrag.titel_meine")}</h2>
@@ -357,6 +359,7 @@ interface AngebotEintrag {
 }
 
 interface Kollege {
+  id: string;
   name: string;
   anmeldename: string;
   titel?: string;
@@ -367,17 +370,21 @@ interface Kollege {
 
 const ARTEN = ["laufwerk", "postfach", "programm", "verteiler", "sonstiges"];
 
-/** „Rechte wie bei“: Vorschläge aus dem Verzeichnis beim Tippen. */
-function KollegeWaehlen({
+/** „Rechte wie bei“ und Berechtigungsanträge: Vorschläge aus dem Verzeichnis beim Tippen. */
+export function KollegeWaehlen({
   mandant,
   wert,
   name,
   onWahl,
+  listeId = "kollegen-liste",
+  label,
 }: {
   mandant: string;
   wert: string;
   name: string;
-  onWahl: (anmeldename: string, name: string) => void;
+  onWahl: (anmeldename: string, name: string, id?: string) => void;
+  listeId?: string;
+  label?: string;
 }) {
   const t = useT();
   const [text, setText] = useState(name || wert);
@@ -410,13 +417,14 @@ function KollegeWaehlen({
     setText(k.name);
     setOffen(false);
     setListe([]);
-    onWahl(k.anmeldename, k.name);
+    onWahl(k.anmeldename, k.name, k.id);
   };
-  const id = "kollegen-liste";
+  const id = listeId;
   return (
     <div className="vorschlag">
       <input
         role="combobox"
+        aria-label={label}
         aria-expanded={offen && liste.length > 0}
         aria-controls={id}
         aria-autocomplete="list"
