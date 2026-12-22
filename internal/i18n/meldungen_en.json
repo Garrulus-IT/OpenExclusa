@@ -782,5 +782,6 @@
   "Prüfen kann nur das Programm, das den Antrag gestellt hat.": "Only the program that made the request can check the connection.",
   "Unbekannte Angabe.": "Unknown detail.",
   "Unbekanntes Recht.": "Unknown permission.",
-  "Zu viele offene Anträge. Bitte erst einige bestätigen oder ablehnen.": "Too many open requests. Please confirm or reject some first."
+  "Zu viele offene Anträge. Bitte erst einige bestätigen oder ablehnen.": "Too many open requests. Please confirm or reject some first.",
+  "Der Vorschlag nennt keine anderen Programme.": "The suggestion does not name any other programs."
 }

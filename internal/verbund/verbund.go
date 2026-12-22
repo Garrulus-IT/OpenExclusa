@@ -51,6 +51,7 @@ const (
 	typeCard    = "karte"
 	skew        = 5 * time.Minute
 	maxRoot     = 16 << 10
+	maxData     = 8 << 10 // Zeichen je Angabe; eine Wurzel als base64 passt hinein
 )
 
 // Fehler, die ein Programm unterscheiden muss.
@@ -382,7 +383,11 @@ func (r *Request) seal(from Party, s Secret, k *ecdh.PrivateKey, nonce []byte) (
 	}
 	a := Answer{Contract: Version, Type: typeAnswer, ID: r.ID, Kind: r.Kind, From: from, Request: r.hash(), Key: b64(k.PublicKey().Bytes()), Nonce: b64(nonce)}
 	a.Box = b64(g.Seal(nil, nonce, plain, a.bind()))
-	return encode(a), nil
+	b := encode(a)
+	if len(b) > MaxSize {
+		return nil, ErrFormat
+	}
+	return b, nil
 }
 
 func (s Secret) check() error {
@@ -391,7 +396,7 @@ func (s Secret) check() error {
 		return ErrFormat
 	}
 	for k, v := range s.Data {
-		if !dataRE.MatchString(k) || !cleanText(v, 500) {
+		if !dataRE.MatchString(k) || !cleanText(v, maxData) {
 			return ErrFormat
 		}
 	}

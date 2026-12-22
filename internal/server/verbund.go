@@ -16,7 +16,14 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -65,6 +72,12 @@ type verbundArt struct {
 	// (Dienst) und prüfen.
 	herstellen func(ctx context.Context, s *Server, id, tenant, url string, g *verbund.Secret) error
 	pruefen    func(ctx context.Context, s *Server, id, tenant string) error
+	// Antragsteller, statt herstellen: mit den Rechten der bestätigenden Person
+	// einrichten. Für Vorschläge, deren Inhalt sie vorher sieht (Angebot).
+	einrichten func(ctx context.Context, s *Server, user string, z *verbundZeile, tenant string, g *verbund.Secret) error
+	// ziel: Adresse, die dieses Programm danach aufruft, falls es nicht die des
+	// anderen Programms ist.
+	ziel func(g *verbund.Secret) string
 	// Beide: beim Trennen zurücknehmen (in der Transaktion der Person).
 	zuruecknehmen func(ctx context.Context, tx pgx.Tx, z *verbundZeile) error
 }
@@ -101,6 +114,9 @@ type verbundZeile struct {
 	// Kennzeichen zum Vergleichen mit dem anderen Programm.
 	Kennzeichen string `json:"kennzeichen"`
 	NetzFehlt   bool   `json:"netz_fehlt"`
+	// Was der Vorschlag enthält, ohne Geheimnis; nur solange er offen ist.
+	Angebot map[string]string `json:"angebot,omitempty"`
+	Ziel    string            `json:"ziel,omitempty"`
 }
 
 const verbundSpalten = `id, role, kind, product, name, url, ca_pem, request, answer IS NOT NULL,
@@ -130,6 +146,57 @@ func (s *Server) verbundLesen(ctx context.Context, tx pgx.Tx, id string) (*verbu
 		return nil, errNotFound
 	}
 	return z, err
+}
+
+// verbundInhalt liest bei Vorschlägen, die der Admin sehen soll, die Angaben.
+func (s *Server) verbundInhalt(ctx context.Context, z *verbundZeile, art *verbundArt) (*verbund.Secret, error) {
+	if art.einrichten == nil || !z.Antwort || z.Zustand != "vorschlag" && z.Zustand != "bestaetigt" {
+		return nil, nil
+	}
+	o, err := s.verbundOeffnen(ctx, z.ID)
+	if err != nil || o.antwort == nil {
+		return nil, err
+	}
+	a, err := verbund.ParseAnswer([]byte(*o.antwort))
+	if err != nil {
+		return nil, verbundFehler(err)
+	}
+	g, err := s.verbundGeheim(z.ID, o, a)
+	if err != nil {
+		return nil, err
+	}
+	z.Angebot = map[string]string{}
+	for k, v := range g.Data {
+		if k == "wurzel" {
+			v = verbundWurzelText(v)
+		}
+		z.Angebot[k] = v
+	}
+	if art.ziel != nil {
+		z.Ziel = art.ziel(g)
+	}
+	return g, nil
+}
+
+// verbundWurzelText: eine Wurzel (base64) so, dass man sie vergleichen kann.
+func verbundWurzelText(b string) string {
+	der, err := base64.StdEncoding.DecodeString(b)
+	if err != nil {
+		return "–"
+	}
+	c, err := x509.ParseCertificate(der)
+	if err != nil {
+		return "–"
+	}
+	return fmt.Sprintf("%s, SHA-256 %x", c.Subject.CommonName, sha256.Sum256(der))
+}
+
+// netzAdresse: das Ziel für die Netzfreigabe.
+func (z *verbundZeile) netzAdresse() string {
+	if z.Ziel != "" {
+		return z.Ziel
+	}
+	return *z.Adresse
 }
 
 func verbundArtZu(rolle, art, partner string) (*verbundArt, bool) {
@@ -292,7 +359,7 @@ func (s *Server) verbundHerstellen(ctx context.Context, id string) error {
 		return badRequest("Diese Verbindung ist noch nicht bestätigt oder die Antwort fehlt.")
 	}
 	art, ok := verbundArtZu(verbundAntragsteller, o.art, o.produkt)
-	if !ok {
+	if !ok || art.herstellen == nil {
 		return badRequest("Diese Verbindung gibt es hier nicht.")
 	}
 	a, err := verbund.ParseAnswer([]byte(*o.antwort))
@@ -304,6 +371,83 @@ func (s *Server) verbundHerstellen(ctx context.Context, id string) error {
 		return err
 	}
 	return art.herstellen(ctx, s, id, *o.tenant, *o.url, g)
+}
+
+// verbundEinrichten: ein Vorschlag des Einrichters, gerade bestätigt. Gelingt er
+// nicht, ist er wieder offen, damit die Person es nach der Korrektur noch einmal
+// versuchen kann.
+func (s *Server) verbundEinrichten(ctx context.Context, user string, z *verbundZeile, art *verbundArt, tenant string) error {
+	z.Zustand = "bestaetigt"
+	g, err := s.verbundInhalt(ctx, z, art)
+	if err == nil && g == nil {
+		err = badRequest("Diese Verbindung ist noch nicht bestätigt oder die Antwort fehlt.")
+	}
+	if err == nil {
+		err = art.einrichten(ctx, s, user, z, tenant, g)
+	}
+	if err != nil {
+		if e := s.withUser(context.WithoutCancel(ctx), user, func(tx pgx.Tx) error {
+			_, err := tx.Exec(context.WithoutCancel(ctx), `SELECT openexclusa.verbund_reopen($1)`, z.ID)
+			return err
+		}); e != nil {
+			slog.Error("Verbund: Vorschlag nicht wieder geöffnet", "fehler", e)
+		}
+	}
+	return err
+}
+
+// verbundUmschalter: Menü mit den anderen Programmen in der Kopfleiste. Nur
+// Namen und Adressen; kein Schlüssel, keine Abfrage.
+var verbundUmschalter = verbundArt{Art: "umschalter", Rolle: verbundAntragsteller, Partner: []string{"einrichter"}, Extras: []verbundExtra{},
+	Braucht: map[string]string{},
+	einrichten: func(ctx context.Context, s *Server, user string, z *verbundZeile, _ string, g *verbund.Secret) error {
+		l, err := verbundVerweise(g)
+		if err != nil {
+			return err
+		}
+		return s.withUser(ctx, user, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `SELECT openexclusa.verbund_finish($1, NULL, $2)`, z.ID, map[string]any{"verweise": l})
+			return err
+		})
+	}}
+
+type verbundVerweis struct {
+	Name    string `json:"name"`
+	Adresse string `json:"adresse"`
+}
+
+// verbundVerweise: je Programm eine Angabe „Name https://adresse“.
+func verbundVerweise(g *verbund.Secret) ([]verbundVerweis, error) {
+	l := []verbundVerweis{}
+	for _, k := range slices.Sorted(maps.Keys(g.Data)) {
+		i := strings.LastIndexByte(g.Data[k], ' ')
+		if i < 1 || g.Value != "" {
+			return nil, verbundFehler(verbund.ErrFormat)
+		}
+		v := verbundVerweis{Name: g.Data[k][:i], Adresse: g.Data[k][i+1:]}
+		if err := (verbund.Party{Product: k, Name: v.Name, URL: v.Adresse}).Check(); err != nil {
+			return nil, verbundFehler(verbund.ErrFormat)
+		}
+		if k != verbundProdukt {
+			l = append(l, v)
+		}
+	}
+	if len(l) == 0 {
+		return nil, badRequest("Der Vorschlag nennt keine anderen Programme.")
+	}
+	return l, nil
+}
+
+// handleVerbundVerweise: der Umschalter für die angemeldete Person. Er gilt für
+// den Mandanten, für den er bestätigt wurde, und alles darunter.
+func (s *Server) handleVerbundVerweise(w http.ResponseWriter, r *http.Request) {
+	s.handle(w, r, "verbund", func(ctx context.Context, tx pgx.Tx) (int, any, error) {
+		var l json.RawMessage
+		if err := tx.QueryRow(ctx, `SELECT openexclusa.verbund_links()`).Scan(&l); err != nil {
+			return 0, nil, err
+		}
+		return http.StatusOK, map[string]any{"verweise": l}, nil
+	})
 }
 
 // --- Oberfläche -----------------------------------------------------------------
@@ -327,7 +471,15 @@ func (s *Server) handleVerbundList(w http.ResponseWriter, r *http.Request) {
 			return 0, nil, err
 		}
 		for _, z := range list {
-			if art, ok := verbundArtZu(z.Rolle, z.Art, z.Produkt); ok && art.Netz && z.Adresse != nil {
+			art, ok := verbundArtZu(z.Rolle, z.Art, z.Produkt)
+			if !ok {
+				continue
+			}
+			// Ein unlesbarer Vorschlag bleibt sichtbar, damit man ihn ablehnen kann.
+			if _, err := s.verbundInhalt(ctx, z, art); err != nil {
+				slog.Warn("Verbund: Vorschlag nicht lesbar", "id", z.ID, "fehler", err)
+			}
+			if art.Netz && z.Adresse != nil {
 				z.NetzFehlt = !s.verbundNetzFrei(ctx, z)
 			}
 		}
@@ -539,6 +691,9 @@ func (s *Server) handleVerbundBestaetigen(w http.ResponseWriter, r *http.Request
 			if e.Netz && (!art.Netz || z.Adresse == nil) {
 				return badRequest("Diese Verbindung braucht keine Netzfreigabe.")
 			}
+			if _, err := s.verbundInhalt(r.Context(), z, art); err != nil {
+				return err
+			}
 			zeilen[i], arten[i] = z, art
 		}
 		return nil
@@ -601,7 +756,13 @@ func (s *Server) handleVerbundBestaetigen(w http.ResponseWriter, r *http.Request
 	fehler := map[string]string{}
 	for i, z := range zeilen {
 		if z.Rolle == verbundAntragsteller && z.Antwort {
-			if err := s.verbundHerstellen(r.Context(), in.Eintraege[i].ID); err != nil {
+			err := error(nil)
+			if arten[i].einrichten != nil {
+				err = s.verbundEinrichten(r.Context(), user, z, arten[i], in.Eintraege[i].Mandant)
+			} else {
+				err = s.verbundHerstellen(r.Context(), z.ID)
+			}
+			if err != nil {
 				fehler[z.ID] = verbundMeldung(err)
 			}
 		}

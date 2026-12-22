@@ -25,6 +25,8 @@ interface Eintrag {
   ablauf: string;
   kennzeichen: string;
   netz_fehlt: boolean;
+  angebot?: Record<string, string>;
+  ziel?: string;
 }
 interface Art {
   art: string;
@@ -59,6 +61,14 @@ const PROGRAMME: Record<string, string> = {
   openexclusa: "OpenExclusa",
 };
 const programm = (p: string) => PROGRAMME[p] ?? p;
+
+// Was der Einrichter vorschlägt, stellt niemand von Hand als Antrag.
+const stellbar = (a: Art) => a.rolle === "antragsteller" && !a.partner.includes("einrichter");
+
+const netzziel = (e: Eintrag) => {
+  const a = e.ziel || e.adresse;
+  return a ? new URL(a.replace(/^ldaps:/, "https:")).hostname : "";
+};
 
 function speichern(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
@@ -211,7 +221,7 @@ export function Verbund({ auswahlLaden = {} }: { auswahlLaden?: Record<string, (
                 mandant={mandantWahl(wahlVon(e).mandant, (v) => setze(e, { mandant: v, angaben: {} }))}
                 mandantName={e.mandant ? name(e.mandant) : ""}
                 onWahl={(neu) => setze(e, neu)}
-                onDatei={e.rolle === "antragsteller" ? () => holen(e) : undefined}
+                onDatei={e.rolle === "antragsteller" && e.produkt !== "einrichter" ? () => holen(e) : undefined}
                 onAblehnen={() =>
                   setFrage({
                     text: t("verbund.ablehnen_frage", e.name ?? programm(e.produkt)),
@@ -323,7 +333,7 @@ export function Verbund({ auswahlLaden = {} }: { auswahlLaden?: Record<string, (
         <section className="panel verbund">
           <h2>{t("verbund.datei_titel")}</h2>
           <p className="leise">{t("verbund.datei_hinweis")}</p>
-          {d.arten.some((a) => a.rolle === "antragsteller") && (<form
+          {d.arten.some(stellbar) && (<form
             className="reihe"
             onSubmit={(ev) => {
               ev.preventDefault();
@@ -340,7 +350,7 @@ export function Verbund({ auswahlLaden = {} }: { auswahlLaden?: Record<string, (
               <select value={neu.art} onChange={(e) => setNeu({ ...neu, art: e.target.value })} required>
                 <option value="">{t("verbund.bitte_waehlen")}</option>
                 {d.arten
-                  .filter((a) => a.rolle === "antragsteller")
+                  .filter(stellbar)
                   .flatMap((a) =>
                     a.partner.map((p) => (
                       <option key={a.art + p} value={`${a.art}|${p}`}>
@@ -453,6 +463,7 @@ function Vorschlag({
         <br />
         {t("verbund.kennzeichen")} <code>{e.kennzeichen}</code> · {t("verbund.gilt_bis", datum(e.ablauf, sprache))}
       </p>
+      {e.angebot && <Angebot e={e} />}
       {e.zustand === "bestaetigt" && <p className="leise">{t("verbund.wartet_antwort", anderes, mandantName)}</p>}
       {e.zustand === "vorschlag" && !e.adresse && <p className="leise">{t("verbund.erst_antwort", anderes)}</p>}
       {e.zustand === "vorschlag" && e.adresse && !darf && !freigabe && <p className="leise">{t("verbund.freigabe_noetig")}</p>}
@@ -506,10 +517,10 @@ function Vorschlag({
             (betreiber ? (
               <label className="schalter">
                 <input type="checkbox" checked={w.netz} onChange={(ev) => onWahl({ netz: ev.target.checked })} />
-                <span>{t("verbund.netz", e.adresse ? new URL(e.adresse).hostname : "")}</span>
+                <span>{t("verbund.netz", netzziel(e))}</span>
               </label>
             ) : (
-              <p className="meldung warnung">{t("verbund.netz_fehlt", e.adresse ? new URL(e.adresse).hostname : "")}</p>
+              <p className="meldung warnung">{t("verbund.netz_fehlt", netzziel(e))}</p>
             ))}
         </div>
       )}
@@ -525,6 +536,17 @@ function Vorschlag({
         </button>
       </div>
     </li>
+  );
+}
+
+/** Was ein Vorschlag des Einrichters enthält. */
+function Angebot({ e }: { e: Eintrag }) {
+  return (
+    <ul>
+      {Object.values(e.angebot ?? {}).map((x) => (
+        <li key={x}>{x}</li>
+      ))}
+    </ul>
   );
 }
 

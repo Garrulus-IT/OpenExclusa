@@ -320,6 +320,9 @@ aus der App. Ablauf, Dateiformat und Befehl stehen in `docs/verbund.md`.
 
 - Das Ergebnis steht unter Verwaltung › Active Directory › Anbindungen und lässt sich dort weiter einstellen (etwa, bei
   welchen Vorgängen Tickets entstehen). Vorhandene Anbindungen überschreibt der Verbund nie.
+- **Umschalter:** Ist OpenExclusa mit dem Einrichter installiert, kann er ein Menü mit den anderen Programmen vorschlagen. Es
+  enthält nur Verweise und erscheint nach dem Bestätigen oben in der Kopfleiste. Das Verzeichnis schlägt er hier nie vor:
+  OpenExclusa verwaltet es und braucht ein eigenes Konto mit eigenen Rechten.
 - Die Netzfreigabe bestätigt der Betreiber mit einem Haken; aufgenommen werden nur die Adressen dieses einen Programms.
 - **Prüfen** fragt das andere Programm. **Trennen** entfernt Adresse und Schlüssel hier sofort; bitte auch dort trennen.
 - OpenExclusa selbst bietet keine Schnittstelle an: Kein anderes Programm bekommt hier einen Schlüssel.

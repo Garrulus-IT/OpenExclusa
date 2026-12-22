@@ -9,6 +9,7 @@ import { GruppenSeite } from "./Gruppen";
 import { ZeichenKlein, Wortmarke } from "./Zeichen";
 import { logoAdresse, MARKE_EREIGNIS, MarkeKontext, useMarke, useMarkeLaden } from "./markeLaufzeit";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Umschalter } from "./Umschalter";
 import { api, ApiError, setCsrf, setSprache, type Ich, type MandantWahl } from "./api";
 import { Anmeldung } from "./Anmeldung";
 import { Einrichtung } from "./Einrichtung";
@@ -288,6 +289,7 @@ function Rahmen({
             </h1>
             {mandant && !ohneVerzeichnis(mandant.rolle) && <Suche />}
             {mandant && <span className="mandant-hinweis">{mandant.name}</span>}
+            <Umschalter />
           </header>
           <main className="inhalt" id="inhalt" tabIndex={-1}>
             {children}

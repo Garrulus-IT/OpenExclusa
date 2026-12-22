@@ -631,3 +631,156 @@ func (f *fixture) verbundRegelnAntragsteller(t *testing.T, p verbundFall, unter 
 		t.Error("verbunden ohne Bestätigung")
 	}
 }
+
+// --- Vorschläge des Einrichters ---------------------------------------------------
+
+func einrichter() verbund.Party {
+	return verbund.Party{Product: "einrichter", Name: "Einrichter", URL: "https://einrichter.firma.example:8480"}
+}
+
+// verbundAngebot: Antrag an den Einrichter und seine Antwort, wie er sie zustellt.
+func (f *fixture) verbundAngebot(t *testing.T, art string, g verbund.Secret) string {
+	t.Helper()
+	out, err := f.verbundCLI(t, nil, "antrag", "-art", art, "-an", "einrichter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := verbund.ParseRequest(out, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := r.Seal(einrichter(), g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := f.verbundCLI(t, b, "zustellen"); err != nil {
+		t.Fatalf("zustellen: %v %s", err, out)
+	}
+	if out, err := f.verbundCLI(t, b, "zustellen"); err == nil {
+		t.Errorf("Antwort zweimal zugestellt: %s", out)
+	}
+	return r.ID
+}
+
+type verbundAufrufer interface {
+	do(method, path string, body any) (int, string)
+}
+
+// verbundBestaetigt meldet den Fehler, mit dem das Einrichten scheiterte.
+func verbundBestaetigt(t *testing.T, c verbundAufrufer, code, id, mandant string) (int, string) {
+	t.Helper()
+	st, b := c.do(http.MethodPost, vWeg+"/bestaetigen", verbundOK(code, verbundEintrag(id, mandant, nil, nil)))
+	var r struct {
+		Fehler map[string]string `json:"fehler"`
+	}
+	if st == http.StatusOK {
+		if err := json.Unmarshal([]byte(b), &r); err != nil {
+			t.Fatal(err)
+		}
+		return st, r.Fehler[id]
+	}
+	return st, b
+}
+
+func TestVerbundUmschalter(t *testing.T) {
+	f := verbundVorbereiten(t)
+	p := verbundProbe(f)
+	h, sub, bruder := f.login("H"), f.login(p.unterAdmin), f.login(p.geschwister)
+	codeH, codeSub := f.totp(t, "H"), f.totp(t, p.unterAdmin)
+	unter := f.tenants[p.unter]
+	verweise := func(c verbundAufrufer) string { _, b := c.do(http.MethodGet, vWeg+"/verweise", nil); return b }
+	andere := map[string]string{"openandere": "Open Andere https://andere.firma.example/unter", verbundProdukt: "Selbst " + verbundEigen}
+
+	if b := verweise(sub); !strings.Contains(b, `"verweise":[]`) {
+		t.Fatalf("ohne Umschalter: %s", b)
+	}
+	if req, _ := http.NewRequest(http.MethodGet, f.ts.URL+vWeg+"/verweise", nil); req != nil {
+		if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusUnauthorized {
+			t.Errorf("Verweise ohne Anmeldung: %v %v", res, err)
+		}
+	}
+	id := f.verbundAngebot(t, "umschalter", verbund.Secret{Data: andere})
+	if _, b := h.do(http.MethodGet, vWeg, nil); !strings.Contains(b, "https://andere.firma.example/unter") {
+		t.Errorf("Inhalt des Vorschlags fehlt: %s", b)
+	}
+	if b := verweise(sub); strings.Contains(b, "andere") {
+		t.Error("Vorschlag wirkt ohne Bestätigung")
+	}
+	// Ohne Code, durch den Untermandanten ohne Freigabe, durch Nicht-Admins: nichts.
+	if c, _ := verbundBestaetigt(t, h, "", id, unter); c < 400 {
+		t.Errorf("ohne Code: %d", c)
+	}
+	if c, _ := verbundBestaetigt(t, sub, codeSub(), id, unter); c < 400 {
+		t.Errorf("Untermandant ohne Freigabe: %d", c)
+	}
+	if c, _ := verbundBestaetigt(t, f.login(p.keinAdmin), "123456", id, unter); c < 400 {
+		t.Errorf("ohne Adminrecht: %d", c)
+	}
+	if c, err := verbundBestaetigt(t, h, codeH(), id, unter); c != http.StatusOK || err != "" || f.verbundZustand(t, id) != "verbunden" {
+		t.Fatalf("bestätigen: %d %s (%s)", c, err, f.verbundZustand(t, id))
+	}
+	if b := verweise(sub); !strings.Contains(b, `"Open Andere"`) || strings.Contains(b, "Selbst") {
+		t.Errorf("Umschalter: %s", b)
+	}
+	if b := verweise(bruder); strings.Contains(b, "andere") {
+		t.Errorf("Geschwistermandant sieht den Umschalter: %s", b)
+	}
+	if c, b := h.do(http.MethodPost, vWeg+"/"+id+"/pruefen", nil); c != http.StatusOK || !strings.Contains(b, `"ok":true`) {
+		t.Errorf("prüfen: %d %s", c, b)
+	}
+	// Zweimal verwendet.
+	if c, _ := verbundBestaetigt(t, h, codeH(), id, unter); c < 400 {
+		t.Errorf("zweimal bestätigt: %d", c)
+	}
+	// Unbrauchbarer Inhalt: abgelehnt, der Vorschlag bleibt offen und der alte Umschalter steht.
+	for name, g := range map[string]verbund.Secret{
+		"mit Geheimnis": {Value: "abc", Data: andere},
+		"kein https":    {Data: map[string]string{"openandere": "Andere http://andere.firma.example"}},
+		"Skript":        {Data: map[string]string{"openandere": "Andere javascript:alert(1)"}},
+		"Anmeldedaten":  {Data: map[string]string{"openandere": "Andere https://a:b@andere.firma.example"}},
+		"ohne Name":     {Data: map[string]string{"openandere": "https://andere.firma.example"}},
+		"nur selbst":    {Data: map[string]string{verbundProdukt: "Selbst " + verbundEigen}},
+		"leer":          {},
+	} {
+		x := f.verbundAngebot(t, "umschalter", g)
+		if c, err := verbundBestaetigt(t, h, codeH(), x, unter); c != http.StatusOK || err == "" || f.verbundZustand(t, x) != "vorschlag" {
+			t.Errorf("%s: %d %q (%s)", name, c, err, f.verbundZustand(t, x))
+		}
+	}
+	if b := verweise(sub); !strings.Contains(b, `"Open Andere"`) {
+		t.Errorf("alter Umschalter weg: %s", b)
+	}
+	// Ein neuer löst den alten ab.
+	neu := f.verbundAngebot(t, "umschalter", verbund.Secret{Data: map[string]string{"opendritte": "Dritte https://dritte.firma.example"}})
+	if c, err := verbundBestaetigt(t, h, codeH(), neu, unter); c != http.StatusOK || err != "" {
+		t.Fatalf("zweiter Umschalter: %d %s", c, err)
+	}
+	if b := verweise(sub); strings.Contains(b, "Andere") || !strings.Contains(b, "Dritte") || f.verbundZustand(t, id) != "getrennt" {
+		t.Errorf("abgelöst: %s (%s)", b, f.verbundZustand(t, id))
+	}
+	// Den Weg über den Dienst gibt es für Vorschläge nicht, auch nicht an der Datenbank vorbei.
+	offen := f.verbundAngebot(t, "umschalter", verbund.Secret{Data: andere})
+	if err := f.srv.verbundHerstellen(context.Background(), offen); err == nil {
+		t.Error("Vorschlag ohne Bestätigung hergestellt")
+	}
+	for _, sql := range []string{`SELECT openexclusa.verbund_finish($1, NULL, '{}')`} {
+		if err := f.asUser(context.Background(), "H", func(tx pgx.Tx) error { _, err := tx.Exec(context.Background(), sql, offen); return err }); err == nil {
+			t.Error("abgeschlossen ohne Bestätigung")
+		}
+	}
+	// Abgelaufen.
+	f.exec(context.Background(), `UPDATE openexclusa.verbund SET expires_at = now() - interval '1 minute' WHERE id = $1`, offen)
+	if c, _ := verbundBestaetigt(t, h, codeH(), offen, unter); c < 400 {
+		t.Errorf("abgelaufen bestätigt: %d", c)
+	}
+	// Trennen durch den Geschwistermandanten geht nicht, durch den eigenen Admin schon.
+	if c, _ := bruder.do(http.MethodPost, vWeg+"/"+neu+"/trennen", nil); c != http.StatusNotFound {
+		t.Errorf("fremd getrennt: %d", c)
+	}
+	if c, b := sub.do(http.MethodPost, vWeg+"/"+neu+"/trennen", nil); c != http.StatusNoContent {
+		t.Errorf("trennen: %d %s", c, b)
+	}
+	if b := verweise(sub); !strings.Contains(b, `"verweise":[]`) {
+		t.Errorf("nach dem Trennen: %s", b)
+	}
+}

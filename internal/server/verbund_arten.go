@@ -77,6 +77,7 @@ func init() {
 	}
 	weg := errors.New("Die Anbindung ist abgeschaltet oder wurde von Hand entfernt.")
 	verbundArten = []verbundArt{
+		verbundUmschalter,
 		art("tickets-person", "openpforte", "ticket", func(ctx context.Context, s *Server, l *linkRow) error {
 			if !l.TicketAktiv {
 				return weg
@@ -104,7 +105,7 @@ func (s *Server) verbundNetzFrei(ctx context.Context, z *verbundZeile) bool {
 	if err != nil {
 		return false
 	}
-	ips, err := verbundAdressen(ctx, *z.Adresse)
+	ips, err := verbundAdressen(ctx, z.netzAdresse())
 	if err != nil {
 		return false
 	}
@@ -151,7 +152,7 @@ func (s *Server) verbundNetzAufnehmen(ctx context.Context, tx pgx.Tx, z *verbund
 	} else if err != nil {
 		return err
 	}
-	ips, err := verbundAdressen(ctx, *z.Adresse)
+	ips, err := verbundAdressen(ctx, z.netzAdresse())
 	if err != nil {
 		return err
 	}

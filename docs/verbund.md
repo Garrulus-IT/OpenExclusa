@@ -34,6 +34,24 @@ in beiden Programmen derselbe Antrag.
 - Verbindungen lassen sich weiter auch ganz von Hand einrichten.
 - Fällt ein Programm aus, arbeiten die anderen weiter und zeigen „unbekannt“.
 
+## Vorschläge des Einrichters
+
+Ein Einrichter, der mehrere Programme auf einem Server installiert, kann ihnen etwas vorschlagen, damit es nur einmal
+einzugeben ist. Auch das läuft über Antrag und Antwort: Das Programm stellt den Antrag an `einrichter`, die Antwort
+enthält den Vorschlag, verschlüsselt für genau dieses Programm.
+
+- Der Admin sieht vor dem Bestätigen den ganzen Inhalt; statt des Kennworts steht dort nur, dass eines beiliegt.
+- Eingerichtet wird mit den Rechten der Person, die bestätigt, und nach denselben Prüfungen wie von Hand. Scheitert es
+  (falsches Kennwort, Server nicht erreichbar), bleibt der Vorschlag offen.
+- Vorhandenes wird nicht überschrieben.
+
+| Art | Angaben | Wirkung |
+| --- | --- | --- |
+| `verzeichnis` | `anbindung` (`ldap` oder `oidc`), `name`, `server` (`ldaps://…` oder Aussteller), `konto` (DN oder Client-ID), `domaenen` (durch Komma), dazu je nach Bedarf `basis`, `netbios`, `verschachtelt` (`ja`), `wurzel` (ein CA-Zertifikat, DER in base64), `admin_gruppe`, `gruppen_claim`, `adress_claim`; `geheimnis` ist das Kennwort in UTF-8, base64 | Anbindung für die Anmeldung. Die Admin-Gruppe wird Admin am gewählten Mandanten. |
+| `umschalter` | je Programm eine Angabe: Kennung = `Name https://adresse` | Menü mit Verweisen auf die anderen Programme, für den gewählten Mandanten und alles darunter. Kein Schlüssel, keine Abfrage. |
+
+Nicht jedes Programm nimmt jeden Vorschlag an; was es annimmt, nennt `verbund stand`.
+
 ## Format
 
 JSON in UTF-8, höchstens 64 KiB, keine doppelten und keine unbekannten Felder. `vertrag` ist `1`.
@@ -58,7 +76,7 @@ JSON in UTF-8, höchstens 64 KiB, keine doppelten und keine unbekannten Felder. 
 | `nonce`, `chiffrat` | AES-256-GCM, base64 |
 
 Verschlüsselt ist ein JSON-Objekt mit `geheimnis` (leer bei reinen Verweisen), `mandant` (Kennung beim Anbieter, wenn der
-Antragsteller sie braucht) und `angaben` (kurze Texte je Art).
+Antragsteller sie braucht) und `angaben` (höchstens 20 Texte je Art, je höchstens 8192 Zeichen).
 
 - Schlüssel: X25519 zwischen Antwort- und Antragsschlüssel, dann HKDF-SHA256 mit beiden öffentlichen Schlüsseln als Salz
   (erst Antwort, dann Antrag) und `garrulus-verbund v1 aes-256-gcm` als Info, 32 Bytes.

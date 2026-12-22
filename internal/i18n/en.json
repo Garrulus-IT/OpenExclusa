@@ -1581,5 +1581,7 @@
   "verbund.satz_antragsteller_wissen-lesen": "OpenExclusa would like to search and read knowledge in {1}.",
   "verbund.kurz_tickets-person": "tickets about a person",
   "verbund.kurz_geraete-person": "devices of a person",
-  "verbund.kurz_wissen-lesen": "read knowledge"
+  "verbund.kurz_wissen-lesen": "read knowledge",
+  "verbund.umschalter": "Other programs",
+  "verbund.satz_antragsteller_umschalter": "{1} suggests a menu with the other programs. It contains links only."
 }

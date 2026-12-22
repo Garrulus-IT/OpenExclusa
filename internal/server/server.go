@@ -229,6 +229,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/einstellungen", protected(s.handleSettingsGet))
 	mux.Handle("PUT /api/v1/einstellungen", protected(s.handleSettingsPut))
 	// Verbund: Anträge und Antworten (docs/verbund.md)
+	mux.Handle("GET /api/v1/verbund/verweise", protected(s.handleVerbundVerweise))
 	mux.Handle("GET /api/v1/verbund", protected(s.handleVerbundList))
 	mux.Handle("POST /api/v1/verbund/antrag", protected(s.handleVerbundAntrag))
 	mux.Handle("POST /api/v1/verbund/datei", protected(s.handleVerbundDatei))
