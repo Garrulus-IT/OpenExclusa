@@ -22,8 +22,9 @@ import { AuditAnker } from "./Sicherheit";
 import { Zst, type ZstForm } from "./Zustand";
 import { datum, useT, useTexte, type T } from "./texte";
 import { adresse } from "./basis";
+import { Verbund } from "./Verbund";
 
-type Reiter = "mandanten" | "konten" | "verzeichnisse" | "ad" | "mail" | "erscheinungsbild" | "benennungen" | "audit" | "installation";
+type Reiter = "mandanten" | "konten" | "verzeichnisse" | "ad" | "mail" | "erscheinungsbild" | "benennungen" | "audit" | "verbund" | "installation";
 
 // --- kleine Bausteine -------------------------------------------------------
 
@@ -123,12 +124,14 @@ export function Verwaltung({
       ["mandanten", t("verw.reiter_mandanten")],
       ["verzeichnisse", t("verw.reiter_verzeichnisse")],
       ["ad", t("ad.reiter")],
+      ["verbund", t("verw.reiter_verbund")],
       ["mail", t("mail.reiter")],
       ["erscheinungsbild", t("marke.reiter")],
       ["benennungen", t("verw.reiter_benennungen")],
       ["audit", t("verw.reiter_audit")],
     );
   }
+  if (!adminMandanten.length && ich.betreiber) reiterListe.push(["verbund", t("verw.reiter_verbund")]);
   if (ich.betreiber) reiterListe.push(["installation", t("verw.reiter_installation")]);
   if (!reiterListe.length) {
     return (
@@ -142,7 +145,7 @@ export function Verwaltung({
   return (
     <div className="seite">
 
-      {adminMandanten.length > 0 && reiter !== "installation" && !adminMandanten.some((m) => m.id === gewaehlt) && (
+      {adminMandanten.length > 0 && reiter !== "installation" && reiter !== "verbund" && !adminMandanten.some((m) => m.id === gewaehlt) && (
         <label className="feld">
           <span>{t("verw.mandant")}</span>
           <select value={mandant} onChange={(e) => setMandant(e.target.value)}>
@@ -179,6 +182,7 @@ export function Verwaltung({
       {reiter === "ad" && mandant && <AdEinstellungen key={mandant} mandant={mandant} />}
       {reiter === "mail" && mandant && <MailMandant key={mandant} mandant={mandant} />}
       {reiter === "erscheinungsbild" && mandant && <Erscheinungsbild key={mandant} ebene={mandant} />}
+      {reiter === "verbund" && <Verbund />}
       {reiter === "installation" && ich.betreiber && <Installation />}
     </div>
   );

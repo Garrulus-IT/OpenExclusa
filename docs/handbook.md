@@ -77,6 +77,8 @@ and the key itself. Details and offline operation in `deploy/docker/LIESMICH.md`
     reveal this right), as is an OU without accounts.
 12. **Connections** (Administration › Active Directory, admins only): enter the DMS and ticket system
     (OpenPforte) and test them with "Test connection". See "Records, DMS and ticket system".
+    OpenPforte, OpenInventar and OpenChronik can be connected without typing under Administration › Connections, see
+    "Connections without typing".
 13. **Create groups** (admins only): create a new, empty security group or distribution list in an OU released for
     "change". The name starts with a configurable prefix (default `OE-`). The service account needs the right to
     create groups in that OU: `tools/ad/rechte-delegieren.ps1 -Modus GruppenAnlegen`; the rights check shows whether
@@ -291,6 +293,24 @@ PDF carries a checksum (SHA-256) of its content.
 - **Errors:** if delivery fails, OpenExclusa retries with growing intervals, up to twelve times; after that the state
   is "given up", and "Send to DMS anyway" or "Retry ticket" starts again. The state shows in the list and in the record.
 
+## Connections without typing
+
+Under **Administration › Connections** admins connect OpenExclusa to OpenPforte, OpenInventar and OpenChronik without
+typing addresses, certificates or keys. OpenExclusa makes the request; it is confirmed in both programs with a fresh code
+from the app. Procedure, file format and command are described in `docs/verbund.md` (German).
+
+| Kind | Asks | What OpenExclusa may do afterwards |
+| --- | --- | --- |
+| `tickets-person` | OpenPforte | what is confirmed individually there: see tickets about a person, create tickets |
+| `geraete-person` | OpenInventar | see the devices of a person |
+| `wissen-lesen` | OpenChronik | search and read knowledge, as far as the level chosen there reaches |
+
+- The result appears under Administration › Active Directory › Connections and can be adjusted there (for example which
+  operations create tickets). Existing connections are never overwritten.
+- The operator confirms the network allowlist with a checkbox; only the addresses of this one program are added.
+- **Check** asks the other program. **Disconnect** removes address and key here immediately; please disconnect there too.
+- OpenExclusa itself offers no interface: no other program gets a key here.
+
 ## Person record
 
 On the account page, **Person record** shows on request what the other programs know about the person, queried live
@@ -426,5 +446,5 @@ after it has been corrected. It writes mail addresses only from the mail domains
 `mitteilung.erfasst|zu_klaeren|zugeordnet|berichtigt|verworfen|storniert|anonymisiert|einstellungen`, `mitteilung.import`,
 `mitteilung.kennung.eingetragen|entfernt`, `ad.katalog.*`, `mail.*`, `erscheinungsbild.*`,
 `ad.konto.fehlgeschlagen.<action>` (with error), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`,
-`ad.anbindung.geaendert` (DMS and ticket system, without keys), `ad.protokoll.angelegt|dms|ticket|anonymisiert`, `ad.personenakte.angesehen`;
+`verbund.*` (request, confirmation, disconnecting), `ad.anbindung.geaendert` (DMS and ticket system, without keys), `ad.protokoll.angelegt|dms|ticket|anonymisiert`, `ad.personenakte.angesehen`;
 each with person, account (DN, logon name, objectGUID) and reason. Passwords never appear.

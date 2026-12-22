@@ -64,6 +64,12 @@ type containerConfig struct {
 	namen      []string
 }
 
+// imContainerUmgebung: läuft der Befehl im Container (docker compose exec)?
+func imContainerUmgebung() bool {
+	_, err := os.Stat("/.dockerenv")
+	return err == nil || os.Getenv("OPENEXCLUSA_GEHEIM") != ""
+}
+
 func containerFromEnv() containerConfig {
 	c := containerConfig{
 		geheim:     envOr("OPENEXCLUSA_GEHEIM", "/geheim"),

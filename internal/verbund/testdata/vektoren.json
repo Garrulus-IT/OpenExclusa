@@ -1,0 +1,15 @@
+{
+  "jetzt": "2027-01-15T09:30:00Z",
+  "privat": "qhzcHUgc3kMwAa3WzRlrDyOuk32DlXdPCNxTFONlkb8=",
+  "privat_antwort": "b6SRPhqIHTGZPia34pGYdmcRBUMETTFTBhWN37Ko4Bc=",
+  "antrag": "{\n  \"vertrag\": 1,\n  \"typ\": \"antrag\",\n  \"id\": \"psYCW4hqgfd8m9lBbbB2bg\",\n  \"art\": \"beispiel-lesen\",\n  \"von\": {\n    \"produkt\": \"beispiela\",\n    \"name\": \"Beispiel A\",\n    \"adresse\": \"https://a.firma.example:8443\",\n    \"wurzel\": \"-----BEGIN CERTIFICATE-----\\nMIIBRTCB7aADAgECAgEBMAoGCCqGSM49BAMCMBMxETAPBgNVBAMTCEJlaXNwaWVs\\nMB4XDTI3MDExNTA5MzAwMFoXDTM3MDExNTA5MzAwMFowEzERMA8GA1UEAxMIQmVp\\nc3BpZWwwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASPSy6AN8tKkfuKsTLUiJAk\\n/3eknrbUGIj9QYVyvkSoVfENrFWlvbO4LK8pTewj1kmHZJbMmeDpmuQ/xLV/GoZS\\nozIwMDAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBTFT/Hn6htSDcJwnNeWGGer\\nwJibbzAKBggqhkjOPQQDAgNHADBEAiBJNW/eONIs2is4oWTYyfNi8slwLurC7W5O\\na/j6qF2+VgIgLhrTftLzdj84BXVefvAHXAubzTk8Nj8NQkRFZrFi3wI=\\n-----END CERTIFICATE-----\\n\"\n  },\n  \"an\": \"beispielb\",\n  \"schluessel\": \"N/1blnMGP79SQfLcBQqbZl4BWR3Qyg7E08kxVT1Zn08=\",\n  \"erstellt\": \"2027-01-15T09:30:00Z\",\n  \"ablauf\": \"2027-01-16T09:30:00Z\"\n}\n",
+  "kennzeichen": "E453-920D-732F-5852-5E4D",
+  "antwort": "{\n  \"vertrag\": 1,\n  \"typ\": \"antwort\",\n  \"id\": \"psYCW4hqgfd8m9lBbbB2bg\",\n  \"art\": \"beispiel-lesen\",\n  \"von\": {\n    \"produkt\": \"beispielb\",\n    \"name\": \"Beispiel B\",\n    \"adresse\": \"https://b.firma.example/pfad\",\n    \"wurzel\": \"-----BEGIN CERTIFICATE-----\\nMIIBRTCB7aADAgECAgEBMAoGCCqGSM49BAMCMBMxETAPBgNVBAMTCEJlaXNwaWVs\\nMB4XDTI3MDExNTA5MzAwMFoXDTM3MDExNTA5MzAwMFowEzERMA8GA1UEAxMIQmVp\\nc3BpZWwwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATuPVwpTe4x38pAdetnGNxS\\noYCUIM6uk6NHnBUx93D1v9XUbu66BGzBtn0m0YjandprpygoBeZ/42BoPGgaADlX\\nozIwMDAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQWBBSJiirKi0ewaFWU1nLJj5mN\\nshUImTAKBggqhkjOPQQDAgNHADBEAiAOeVWriIT3iW40nIB+8rd87kOzWlQjTqWo\\nsDhKwBveQAIge+6kQYx8t0SyKmSTRoW27hsREZJko8S0fAjLnTDIxRg=\\n-----END CERTIFICATE-----\\n\"\n  },\n  \"antrag\": \"e453920d732f58525e4d44b772714356d8528db9f75518b8fa899416f9555ee2\",\n  \"schluessel\": \"vMHDkU7o5x197FSQjLyGw7oPtDAq/ydF0J+kDpH8vj4=\",\n  \"nonce\": \"AAAAAAAAAAAAAAAA\",\n  \"chiffrat\": \"KgvQO2zcegdc8xYP17quMN+cyLLB/7YLt9x9RZBdGT64mOX/wbaMLwV/U03dxTlDJpqXZaugADfneugQheSWo4BRUtpk9DCzesSj7+ClSrE3jHhXWfa3KbiTd1YDyFXHW0de7TeNhd8yNnOAXkFgKSuPJeeYKYFpBZ/8wfY=\"\n}\n",
+  "geheim": {
+    "geheimnis": "bsp_0123456789",
+    "mandant": "11111111-2222-4333-8444-555555555555",
+    "angaben": {
+      "bereich": "Büro"
+    }
+  }
+}

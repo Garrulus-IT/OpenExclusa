@@ -3649,3 +3649,40 @@ fieldset.wahl-gruppe legend {
 .mitglieder-liste > li > .klein.gefahr {
   margin-top: var(--a1);
 }
+
+/* ---- Verbund (Verbindungen zu anderen Programmen) -------------------------- */
+.verbund-liste {
+  list-style: none;
+  margin: 0 0 var(--a4);
+  padding: 0;
+}
+.verbund-liste > li {
+  padding: var(--a3) 0;
+  border-top: 1px solid var(--linie-zart);
+}
+.verbund-liste p {
+  margin: 0 0 var(--a2);
+}
+.verbund code {
+  overflow-wrap: anywhere;
+}
+.verbund-wahl {
+  display: grid;
+  gap: var(--a3);
+  max-width: 34rem;
+  margin: var(--a3) 0;
+}
+.verbund-wahl > * {
+  min-width: 0;
+}
+.verbund-wahl fieldset {
+  border: 1px solid var(--linie);
+  border-radius: var(--r);
+  margin: 0;
+  padding: var(--a2) var(--a3);
+}
+.verbund-knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--a2);
+}

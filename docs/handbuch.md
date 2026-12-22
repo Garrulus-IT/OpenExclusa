@@ -77,6 +77,7 @@ und Schlüssel erzeugt es selbst. Einzelheiten und Betrieb ohne Internet in `dep
     dieses Recht nicht), ebenso bei OUs ohne Konten.
 12. **Anbindungen** (Verwaltung › Active Directory, nur Admins): DMS und Ticketsystem (OpenPforte)
     eintragen und mit „Verbindung prüfen“ testen. Siehe „Protokolle, DMS und Ticketsystem“.
+    Ohne Abtippen geht es für OpenPforte, OpenInventar und OpenChronik unter Verwaltung › Verbund, siehe „Verbund“.
 13. **Gruppen anlegen** (nur Admins): eine neue, leere Sicherheitsgruppe oder einen Verteiler in einer OU mit Freigabe
     „Ändern“ anlegen. Der Name beginnt mit einem einstellbaren Präfix (ab Werk `OE-`). Das Dienstkonto braucht dafür
     das Recht, in dieser OU Gruppen anzulegen: `tools/ad/rechte-delegieren.ps1 -Modus GruppenAnlegen`; die
@@ -305,6 +306,24 @@ PDF trägt eine Prüfsumme (SHA-256) seines Inhalts.
 - **Fehler:** Klappt die Übergabe nicht, versucht OpenExclusa es mit wachsendem Abstand wieder, bis zu zwölf Mal;
   danach steht „aufgegeben“, und „Doch ans DMS“ oder „Ticket erneut versuchen“ startet neu. Der Stand steht in der Liste und im Protokoll.
 
+## Verbund
+
+Unter **Verwaltung › Verbund** verbinden Admins OpenExclusa mit OpenPforte, OpenInventar und OpenChronik, ohne Adresse,
+Zertifikat und Schlüssel abzutippen. OpenExclusa stellt den Antrag; bestätigt wird in beiden Programmen, mit frischem Code
+aus der App. Ablauf, Dateiformat und Befehl stehen in `docs/verbund.md`.
+
+| Art | Fragt bei | Was OpenExclusa danach darf |
+| --- | --- | --- |
+| `tickets-person` | OpenPforte | was dort einzeln bestätigt wird: Tickets zu einer Person sehen, Tickets anlegen |
+| `geraete-person` | OpenInventar | Geräte einer Person sehen |
+| `wissen-lesen` | OpenChronik | Wissen suchen und lesen, soweit die dort gewählte Stufe reicht |
+
+- Das Ergebnis steht unter Verwaltung › Active Directory › Anbindungen und lässt sich dort weiter einstellen (etwa, bei
+  welchen Vorgängen Tickets entstehen). Vorhandene Anbindungen überschreibt der Verbund nie.
+- Die Netzfreigabe bestätigt der Betreiber mit einem Haken; aufgenommen werden nur die Adressen dieses einen Programms.
+- **Prüfen** fragt das andere Programm. **Trennen** entfernt Adresse und Schlüssel hier sofort; bitte auch dort trennen.
+- OpenExclusa selbst bietet keine Schnittstelle an: Kein anderes Programm bekommt hier einen Schlüssel.
+
 ## Personenakte
 
 Im Konto unter **Personenakte** steht auf Knopfdruck, was die anderen Programme über die Person wissen, live
@@ -442,5 +461,5 @@ Mail-Domänen der Anbindung.
 `mitteilung.erfasst|zu_klaeren|zugeordnet|berichtigt|verworfen|storniert|anonymisiert|einstellungen`, `mitteilung.import`,
 `mitteilung.kennung.eingetragen|entfernt`, `ad.katalog.*`, `mail.*`, `erscheinungsbild.*`,
 `ad.konto.fehlgeschlagen.<aktion>` (mit Fehler), `ad.freigabe.angelegt|geaendert|entfernt`, `ad.anbindung.gesetzt`,
-`ad.anbindung.geaendert` (DMS und Ticketsystem, ohne Schlüssel), `ad.protokoll.angelegt|dms|ticket|anonymisiert`, `ad.personenakte.angesehen`;
+`verbund.*` (Antrag, Bestätigung, Trennen), `ad.anbindung.geaendert` (DMS und Ticketsystem, ohne Schlüssel), `ad.protokoll.angelegt|dms|ticket|anonymisiert`, `ad.personenakte.angesehen`;
 jeweils mit Person, Konto (DN, Anmeldename, objectGUID) und Grund. Kennwörter stehen nie darin.

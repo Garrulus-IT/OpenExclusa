@@ -42,6 +42,8 @@ Befehle:
   installieren alles einrichten bzw. aktualisieren (root): Systembenutzer, Schlüssel,
                PostgreSQL-Rollen und Datenbank, Migrationen, Dienste; gibt den Link zur
                Einrichtung im Browser aus. Läuft beim Installieren des Pakets von selbst.
+  verbund      Anträge für Verbindungen zu anderen Programmen stellen, annehmen und zustellen;
+               bestätigt wird nur im Browser (docs/verbund.md)
   einrichtungslink  neuen Link zur Einrichtung im Browser ausgeben (root)
   migrieren    Datenbankschema anlegen oder aktualisieren (OPENEXCLUSA_DB_EIGENTUEMER)
   einrichten   Hauptmandant und ersten Admin anlegen (OPENEXCLUSA_DB_EIGENTUEMER),
@@ -88,6 +90,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = cmdInstall(ctx, args[1:], stdout)
 	case "intern-postgres":
 		err = cmdInternPostgres(ctx, args[1:], stdout)
+	case "verbund":
+		err = cmdVerbund(ctx, args[1:], stdin, stdout)
 	case "einrichtungslink":
 		err = cmdSetupLink(ctx, args[1:], stdout)
 	case "migrieren":
