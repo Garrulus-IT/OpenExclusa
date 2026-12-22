@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ type setupLink struct {
 	Fingerabdruck string
 	Namen         []string
 	Adresse       string
+	Port          string // Port des Docker-Hosts, leer = 443
 }
 
 func printSetupLink(out io.Writer, l setupLink, proxy bool) {
@@ -53,10 +55,17 @@ func printSetupLink(out io.Writer, l setupLink, proxy bool) {
 		if a, err := netip.ParseAddr(h); err == nil && a.Is6() {
 			h = "[" + h + "]"
 		}
+		if l.Port != "" && l.Port != "443" {
+			h += ":" + l.Port
+		}
 		fmt.Fprintf(out, "    https://%s/einrichtung#%s\n", h, l.Token)
 	}
 	if l.Fingerabdruck != "" {
 		fmt.Fprintf(out, "\nDer Browser warnt vor dem vorläufigen Zertifikat. Weiter nur, wenn er diesen\nSHA-256-Fingerabdruck zeigt:\n\n    %s\n", l.Fingerabdruck)
+	}
+	if l.Port != "" {
+		fmt.Fprintln(out, "\nNeuer Link: docker compose exec openexclusa openexclusa einrichtungslink")
+		return
 	}
 	fmt.Fprintln(out, "\nNeuer Link: sudo openexclusa einrichtungslink")
 }
@@ -121,6 +130,16 @@ func cmdSetupLink(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	dsn := os.Getenv("OPENEXCLUSA_DB_EIGENTUEMER")
+	container := dsn == "" && imContainerUmgebung()
+	if container {
+		// docker compose exec openexclusa openexclusa einrichtungslink
+		c := containerFromEnv()
+		b, err := os.ReadFile(filepath.Join(c.geheim, "eigentuemer"))
+		if err != nil {
+			return err
+		}
+		dsn = dsnFuer(c.host, "openexclusa_owner", strings.TrimSpace(string(b)))
+	}
 	system := dsn == "" // Installation aus dem Paket: Betriebsart aus /etc/openexclusa
 	if system {
 		e, err := readEnv(ownerEnvFile)
@@ -140,6 +159,12 @@ func cmdSetupLink(ctx context.Context, args []string, out io.Writer) error {
 	l, err := newSetupLink(ctx, conn, 0)
 	if err != nil {
 		return err
+	}
+	if container {
+		c := containerFromEnv()
+		if l.Namen, l.Port = c.namen, c.portAussen; len(l.Namen) == 0 {
+			l.Namen = []string{"<Adresse des Docker-Hosts>"}
+		}
 	}
 	proxy := false
 	if system {
