@@ -30,6 +30,13 @@ type vector struct {
 	Mark    string    `json:"kennzeichen"`
 	Answer  string    `json:"antwort"`
 	Secret  Secret    `json:"geheim"`
+	// Arten: Schreibweise der Arten, die Programme heute sprechen, je ein Antrag.
+	Kinds []struct {
+		Kind    string `json:"art"`
+		To      string `json:"an"`
+		Request string `json:"antrag"`
+		Mark    string `json:"kennzeichen"`
+	} `json:"arten"`
 }
 
 var now = time.Date(2027, 1, 15, 9, 30, 0, 0, time.UTC)
@@ -59,6 +66,19 @@ func TestVektoren(t *testing.T) {
 			t.Fatal(err)
 		}
 		v.Private, v.Ephem, v.Request, v.Mark, v.Answer = b64(priv), b64(eph.Bytes()), string(r.Bytes()), r.Mark(), string(a)
+		for _, k := range [][2]string{{"sensoren-lesen", "openwacht"}, {"alarme-senden", "openpforte"}, {"wissen-lesen", "openchronik"},
+			{"tickets-person", "openpforte"}, {"verzeichnis", "einrichter"}, {"umschalter", "einrichter"}} {
+			r, _, err := NewRequest(k[0], k[1], Party{"beispiela", "Beispiel A", "https://a.firma.example:8443", ""}, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v.Kinds = append(v.Kinds, struct {
+				Kind    string `json:"art"`
+				To      string `json:"an"`
+				Request string `json:"antrag"`
+				Mark    string `json:"kennzeichen"`
+			}{k[0], k[1], string(r.Bytes()), r.Mark()})
+		}
 		b, _ := json.MarshalIndent(v, "", "  ")
 		os.WriteFile(file, append(b, '\n'), 0o644)
 	}
@@ -92,6 +112,34 @@ func TestVektoren(t *testing.T) {
 	nonce, _ := unb64(a.Nonce, 12)
 	if got, err := r.seal(a.From, v.Secret, eph, nonce); err != nil || string(got) != v.Answer {
 		t.Fatalf("schreiben: %v\n%s", err, got)
+	}
+}
+
+// Je Art ein Antrag: gleiche Bytes, gleiche Schreibweise, gleiches Kennzeichen.
+func TestVektorenArten(t *testing.T) {
+	b, err := os.ReadFile("testdata/vektoren.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v vector
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Kinds) == 0 {
+		t.Fatal("keine Arten in den Prüfvektoren")
+	}
+	for _, k := range v.Kinds {
+		r, err := ParseRequest([]byte(k.Request), v.Now)
+		if err != nil {
+			t.Errorf("%s: %v", k.Kind, err)
+			continue
+		}
+		if r.Kind != k.Kind || r.To != k.To || r.Mark() != k.Mark {
+			t.Errorf("%s an %s: %s %s %s", k.Kind, k.To, r.Kind, r.To, r.Mark())
+		}
+		if string(r.Bytes()) != k.Request {
+			t.Errorf("%s: andere Bytes", k.Kind)
+		}
 	}
 }
 

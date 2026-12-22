@@ -23,6 +23,8 @@ in beiden Programmen derselbe Antrag.
 
 - **Rechte stehen je Art fest im Code** des Anbieters. Ein Antrag nennt nur die Art und kann keine Rechte verlangen;
   unbekannte Felder machen ihn ungültig.
+- **Offene Arten:** Eine rein lesende Art kann ein Anbieter jedem Programm anbieten, das genau diese Art stellt. Name und
+  Adresse des Antragstellers sieht der Admin vor dem Bestätigen; die Rechte bleiben dieselben.
 - **24 Stunden gültig, einmal verwendbar.** Danach ist ein neuer Antrag nötig.
 - **Der Mandant wird immer gewählt**, nie aus einem Namen im Antrag abgeleitet.
 - **Untermandanten:** Admins eines Untermandanten bestätigen nur, was der Betreiber für genau ihren Mandanten

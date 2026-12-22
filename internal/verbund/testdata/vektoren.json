@@ -11,5 +11,43 @@
     "angaben": {
       "bereich": "Büro"
     }
-  }
+  },
+  "arten": [
+    {
+      "art": "sensoren-lesen",
+      "an": "openwacht",
+      "antrag": "{\n  \"vertrag\": 1,\n  \"typ\": \"antrag\",\n  \"id\": \"UsK6vfO55Z-uR595QWkzIQ\",\n  \"art\": \"sensoren-lesen\",\n  \"von\": {\n    \"produkt\": \"beispiela\",\n    \"name\": \"Beispiel A\",\n    \"adresse\": \"https://a.firma.example:8443\"\n  },\n  \"an\": \"openwacht\",\n  \"schluessel\": \"2k3XMfuJ3c3qE2/HYGrmtKdVRcuUV0JEqKHK1Q7B2Es=\",\n  \"erstellt\": \"2027-01-15T09:30:00Z\",\n  \"ablauf\": \"2027-01-16T09:30:00Z\"\n}\n",
+      "kennzeichen": "DBE9-284F-A421-549C-55DE"
+    },
+    {
+      "art": "alarme-senden",
+      "an": "openpforte",
+      "antrag": "{\n  \"vertrag\": 1,\n  \"typ\": \"antrag\",\n  \"id\": \"nkuXcz6jFsBX3FUrDFDXlg\",\n  \"art\": \"alarme-senden\",\n  \"von\": {\n    \"produkt\": \"beispiela\",\n    \"name\": \"Beispiel A\",\n    \"adresse\": \"https://a.firma.example:8443\"\n  },\n  \"an\": \"openpforte\",\n  \"schluessel\": \"dGTnolMrjL2+s/SBF8JO4UKXHNhZctEkpeXwHHIY0gw=\",\n  \"erstellt\": \"2027-01-15T09:30:00Z\",\n  \"ablauf\": \"2027-01-16T09:30:00Z\"\n}\n",
+      "kennzeichen": "261B-B238-9CE7-C093-5E00"
+    },
+    {
+      "art": "wissen-lesen",
+      "an": "openchronik",
+      "antrag": "{\n  \"vertrag\": 1,\n  \"typ\": \"antrag\",\n  \"id\": \"rV2gyEywEyV6gwwFbEjHAQ\",\n  \"art\": \"wissen-lesen\",\n  \"von\": {\n    \"produkt\": \"beispiela\",\n    \"name\": \"Beispiel A\",\n    \"adresse\": \"https://a.firma.example:8443\"\n  },\n  \"an\": \"openchronik\",\n  \"schluessel\": \"hhEhYXOPCpQmGw3o6Khv1pBgE4g+7sAHceKPpPDUk2c=\",\n  \"erstellt\": \"2027-01-15T09:30:00Z\",\n  \"ablauf\": \"2027-01-16T09:30:00Z\"\n}\n",
+      "kennzeichen": "A12F-3DE3-B6A6-FD48-59C2"
+    },
+    {
+      "art": "tickets-person",
+      "an": "openpforte",
+      "antrag": "{\n  \"vertrag\": 1,\n  \"typ\": \"antrag\",\n  \"id\": \"VPWmVeYxl3qIgx2jHmQbLg\",\n  \"art\": \"tickets-person\",\n  \"von\": {\n    \"produkt\": \"beispiela\",\n    \"name\": \"Beispiel A\",\n    \"adresse\": \"https://a.firma.example:8443\"\n  },\n  \"an\": \"openpforte\",\n  \"schluessel\": \"kfXrDKs3XwKNYFPVhneDMEzgbm9+NdXsVdEXkMW/+1M=\",\n  \"erstellt\": \"2027-01-15T09:30:00Z\",\n  \"ablauf\": \"2027-01-16T09:30:00Z\"\n}\n",
+      "kennzeichen": "31A5-92DF-6301-FD91-669D"
+    },
+    {
+      "art": "verzeichnis",
+      "an": "einrichter",
+      "antrag": "{\n  \"vertrag\": 1,\n  \"typ\": \"antrag\",\n  \"id\": \"SLtaLAqBaz0EaLa8a0Lrng\",\n  \"art\": \"verzeichnis\",\n  \"von\": {\n    \"produkt\": \"beispiela\",\n    \"name\": \"Beispiel A\",\n    \"adresse\": \"https://a.firma.example:8443\"\n  },\n  \"an\": \"einrichter\",\n  \"schluessel\": \"w9ZqlPcjA6K5vyi7kbUTsdKpxUk2poegB83SF0lEamk=\",\n  \"erstellt\": \"2027-01-15T09:30:00Z\",\n  \"ablauf\": \"2027-01-16T09:30:00Z\"\n}\n",
+      "kennzeichen": "62BB-AB5D-7134-9196-F49E"
+    },
+    {
+      "art": "umschalter",
+      "an": "einrichter",
+      "antrag": "{\n  \"vertrag\": 1,\n  \"typ\": \"antrag\",\n  \"id\": \"ndOo5C5cGA_kRKwcUVpgOg\",\n  \"art\": \"umschalter\",\n  \"von\": {\n    \"produkt\": \"beispiela\",\n    \"name\": \"Beispiel A\",\n    \"adresse\": \"https://a.firma.example:8443\"\n  },\n  \"an\": \"einrichter\",\n  \"schluessel\": \"Uy7wRgIDGGpawfCluo6Ce1QtM1LGPcWwb2VX5MJFmxo=\",\n  \"erstellt\": \"2027-01-15T09:30:00Z\",\n  \"ablauf\": \"2027-01-16T09:30:00Z\"\n}\n",
+      "kennzeichen": "F4ED-0D46-696E-7719-B020"
+    }
+  ]
 }

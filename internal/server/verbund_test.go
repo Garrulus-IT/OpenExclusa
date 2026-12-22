@@ -106,6 +106,30 @@ func (f *fixture) verbundZustand(t *testing.T, id string) string {
 
 const vWeg = "/api/v1/verbund"
 
+// Eine offene Art („*“) gilt nur beim Anbieter, nur für genau diese Art und nie
+// für den Einrichter.
+func TestVerbundOffeneArt(t *testing.T) {
+	alt := verbundArten
+	t.Cleanup(func() { verbundArten = alt })
+	verbundArten = []verbundArt{
+		{Art: "offen-lesen", Rolle: verbundAnbieter, Partner: []string{"beispiela", "*"}},
+		{Art: "eng-lesen", Rolle: verbundAnbieter, Partner: []string{"beispiela"}},
+		{Art: "fragt-offen", Rolle: verbundAntragsteller, Partner: []string{"*"}},
+	}
+	for _, c := range []struct {
+		rolle, art, partner string
+		soll                bool
+	}{
+		{verbundAnbieter, "offen-lesen", "beispiela", true}, {verbundAnbieter, "offen-lesen", "beispielb", true},
+		{verbundAnbieter, "offen-lesen", "einrichter", false}, {verbundAnbieter, "eng-lesen", "beispielb", false},
+		{verbundAntragsteller, "offen-lesen", "beispielb", false}, {verbundAntragsteller, "fragt-offen", "beispielb", false},
+	} {
+		if _, ok := verbundArtZu(c.rolle, c.art, c.partner); ok != c.soll {
+			t.Errorf("%s %s %s: %v", c.rolle, c.art, c.partner, ok)
+		}
+	}
+}
+
 // Ohne Bestätigung, ohne Code, falsche Person, falscher Mandant: kein Schlüssel.
 func TestVerbundBestaetigungNoetig(t *testing.T) {
 	f := verbundVorbereiten(t)
@@ -264,6 +288,14 @@ func TestVerbundAntragUngueltig(t *testing.T) {
 		"zusätzliches Recht":  bytes.Replace(ok.Bytes(), []byte("{"), []byte(`{"rechte":["alles"],`), 1),
 		"leer":                nil,
 	} {
+		if _, offen := verbundArtZu(verbundAnbieter, p.art, "openfremd"); offen && name == "falsches Programm" {
+			// Offene Art: angenommen, aber nur als Vorschlag, und nie vom Einrichter.
+			if out, err := f.verbundCLI(t, b, "annehmen"); err != nil || f.verbundZustand(t, fremder.ID) != "vorschlag" {
+				t.Errorf("offene Art: %v %s", err, out)
+			}
+			fremder, _, _ = verbund.NewRequest(p.art, verbundProdukt, fremd("einrichter"), time.Now())
+			b = fremder.Bytes()
+		}
 		if out, err := f.verbundCLI(t, b, "annehmen"); err == nil {
 			t.Errorf("%s angenommen: %s", name, out)
 		}

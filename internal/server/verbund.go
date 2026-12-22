@@ -54,7 +54,7 @@ type verbundExtra struct {
 type verbundArt struct {
 	Art     string         `json:"art"`
 	Rolle   string         `json:"rolle"`
-	Partner []string       `json:"partner"`
+	Partner []string       `json:"partner"` // „*“ beim Anbieter: jedes Programm, das genau diese Art stellt
 	Extras  []verbundExtra `json:"zusatz"`
 	// EinsVon: mindestens eines der Extras muss gewählt sein.
 	EinsVon bool `json:"eins_von"`
@@ -202,7 +202,8 @@ func (z *verbundZeile) netzAdresse() string {
 func verbundArtZu(rolle, art, partner string) (*verbundArt, bool) {
 	for i := range verbundArten {
 		a := &verbundArten[i]
-		if a.Rolle == rolle && a.Art == art && slices.Contains(a.Partner, partner) {
+		if a.Rolle == rolle && a.Art == art && (slices.Contains(a.Partner, partner) ||
+			rolle == verbundAnbieter && partner != "einrichter" && slices.Contains(a.Partner, "*")) {
 			return a, true
 		}
 	}
