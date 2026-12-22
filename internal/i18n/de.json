@@ -1526,7 +1526,7 @@
   "verbund.offen": "Offene Anträge",
   "verbund.offen_leer": "Keine offenen Anträge.",
   "verbund.verbunden": "Verbunden",
-  "verbund.verbunden_leer": "Noch keine Verbindung über den Verbund. Von Hand eingerichtete stehen unter Schnittstellen.",
+  "verbund.verbunden_leer": "Noch keine Verbindung über den Verbund. Von Hand eingerichtete stehen unter Active Directory › Anbindungen.",
   "verbund.erledigt": "Erledigt und abgelaufen ({1})",
   "verbund.mandant": "Mandant",
   "verbund.bitte_waehlen": "Bitte wählen",
